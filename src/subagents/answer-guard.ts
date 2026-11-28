@@ -124,8 +124,8 @@ function editedPaths(text: string): string[] {
 // Non-paths that look like paths. Each list is closed; a token must match a whole entry, case-insensitively.
 /** Prose alternations written with a slash: `and/or`, `true/false`. */
 const ALTERNATION_WORDS = new Set(["and/or", "either/or", "true/false", "yes/no", "on/off", "read/write", "input/output", "client/server", "before/after", "start/end", "open/close", "enable/disable"]);
-/** Product names with a dot in them: `Node.js`, `ASP.NET`. */
-const PRODUCT_NAMES = new Set(["node.js", "vue.js", "next.js", "nuxt.js", "deno.js", "three.js", "d3.js", "chart.js", "express.js", "asp.net", "vb.net"]);
+/** .NET product names, which no file can be named as. `.js` names are left out: `express.js` and `chart.js` are real files. */
+const PRODUCT_NAMES = new Set(["asp.net", "vb.net"]);
 /** Latin abbreviations followed by a dot in prose. `e.ts` and `i.ts` remain paths. */
 const ABBREVIATIONS = new Set(["e.g", "i.e"]);
 

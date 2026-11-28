@@ -146,9 +146,21 @@ describe("Path-shaped tokens are not prose", () => {
 		expect(checkAnswer(input({ topic: "fact" }, "Stop-gap measures are in src/x"))).toEqual({ ok: true, basis: "fact" });
 	});
 
-	test("Node.js and ASP.NET product names pass", () => {
-		expect(checkAnswer(input({ topic: "fact" }, "Add Node.js support"))).toEqual({ ok: true, basis: "fact" });
+	test("ASP.NET product name passes", () => {
 		expect(checkAnswer(input({ topic: "fact" }, "Use ASP.NET for the host"))).toEqual({ ok: true, basis: "fact" });
+	});
+
+	test("bare .js files are paths, not product names", () => {
+		const cases: Array<[string, string]> = [
+			["Edit express.js", "express.js"],
+			["Change chart.js", "chart.js"],
+			["Add Node.js support", "Node.js"],
+		];
+		for (const [answer, path] of cases) {
+			const v = checkAnswer(input({ topic: "fact" }, answer));
+			expect(v).toMatchObject({ ok: false, check: "grounding" });
+			expect(v.ok === false && v.reason).toContain(path);
+		}
 	});
 
 	test("each non-product path shape is detected as an outside edit", () => {
