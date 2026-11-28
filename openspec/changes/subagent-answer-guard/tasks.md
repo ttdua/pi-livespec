@@ -10,8 +10,8 @@ Blocked by: none
 
 Blocked by: 1
 
-- [ ] 2.1 `src/subagents/answer-guard.ts`: `checkAnswer` with the effective topic, then budget, basis, stop-order and grounding checks in that order, returning the effective basis or one refusal reason
-- [ ] 2.2 Unit tests covering every scenario of "Answer checks", "Effective topic", "Answer basis", "Stop orders refused", "Grounded answers" and "Question budget", including the six iroh-tunnel#268 answers and ordinary answers that must pass
+- [x] 2.1 `src/subagents/answer-guard.ts`: `checkAnswer` with the effective topic, then budget, basis, stop-order and grounding checks in that order, returning the effective basis or one refusal reason
+- [x] 2.2 Unit tests covering every scenario of "Answer checks", "Effective topic", "Answer basis", "Stop orders refused", "Grounded answers" and "Question budget", including the six iroh-tunnel#268 answers and ordinary answers that must pass
 
 ## 3. Ledger readers and default pack
 
