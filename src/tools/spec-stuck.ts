@@ -136,7 +136,8 @@ export function stuckRequest(state: ChangeState, id: string, report: StuckReport
 	const snapshot: StuckSnapshot = { id };
 	const summary = reportSummary(state.issue.number, id, report);
 	const options = report.options.map((o) => (o.description === undefined ? { ...o, description: `Option ${o.id} of stuck report ${id}.` } : o));
-	const briefing = { summary: report.hypothesis, recommended: report.recommended, rationale: report.rationale ?? `Recommended in stuck report ${id}.`, author: "agent" as const };
+	const filled = report.rationale === undefined || report.options.some((o) => o.description === undefined);
+	const briefing = { summary: report.hypothesis, recommended: report.recommended, rationale: report.rationale ?? `Recommended in stuck report ${id}.`, author: filled ? ("stored" as const) : ("agent" as const) };
 	const record = prepareRequest({ kind: "stuck", subject, mode: "blocking", options, head: state.git.head, body: "", snapshot, summary, now, briefing });
 	const phase = state.phase.kind === "ok" ? state.phase.id : "";
 	return { id: record.id, kind: "stuck", subject, record, change: state.issue.number, phase, summary: record.summary, links: [], files: [], mode: "blocking", options, briefing };
