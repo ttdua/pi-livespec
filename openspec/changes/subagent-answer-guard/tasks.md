@@ -24,8 +24,8 @@ Blocked by: 1, 2
 
 Blocked by: 2, 3
 
-- [ ] 4.1 `subagent_answer` takes `basis`, runs `checkAnswer` before any write, and records `basis` on `ANSWERED` (`src/tools/subagent-answer.ts`)
-- [ ] 4.2 The pending question on the state carries `asked`, `overBudget` and `topic` (`Caps.childQuestions` filled in `src/hooks/card-input.ts` and `src/interaction/complete-validate.ts`); `childQuestion` routes by topic and says to send a stuck report when the budget is spent; the dispatch and `spec_review` question texts say the same (`src/engine/{snapshot,state-types,next-step}.ts`, `src/subagents/records.ts`, `src/tools/subagent-outcome.ts`, `src/review/stages.ts`)
+- [x] 4.1 `subagent_answer` takes `basis`, runs `checkAnswer` before any write, and records `basis` on `ANSWERED` (`src/tools/subagent-answer.ts`)
+- [x] 4.2 The pending question on the state carries `asked`, `overBudget` and `topic` (`Caps.childQuestions` filled in `src/hooks/card-input.ts` and `src/interaction/complete-validate.ts`); `childQuestion` routes by topic and says to send a stuck report when the budget is spent; the dispatch and `spec_review` question texts say the same (`src/engine/{snapshot,state-types,next-step}.ts`, `src/subagents/records.ts`, `src/tools/subagent-outcome.ts`, `src/review/stages.ts`)
 
 ## 5. subagent_abort
 
