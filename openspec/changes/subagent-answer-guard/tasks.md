@@ -2,9 +2,9 @@
 
 Blocked by: none
 
-- [ ] 1.1 Add `QUESTION_SCHEMA` and `QuestionTopic` (`src/subagents/roles.ts`), pass `questionSchema` in `spawnOptions` (`src/subagents/launch.ts`), and add `questionSchema?` / `structuredQuestion?` to `SpawnOptionsLike` / `RecordLike` (`src/subagents/executor.ts`)
-- [ ] 1.2 `interpret` reads a valid `topic` from `structuredQuestion` (`src/subagents/result.ts`); `finish` stores it on the `QUESTION` entry (`src/subagents/dispatch.ts`, `src/subagents/records.ts` type)
-- [ ] 1.3 Protocol text asks for a `topic` and names the eight topics; `PROTOCOL_VERSION` 3 (`src/subagents/protocol.ts`)
+- [x] 1.1 Add `QUESTION_SCHEMA` and `QuestionTopic` (`src/subagents/roles.ts`), pass `questionSchema` in `spawnOptions` (`src/subagents/launch.ts`), and add `questionSchema?` / `structuredQuestion?` to `SpawnOptionsLike` / `RecordLike` (`src/subagents/executor.ts`)
+- [x] 1.2 `interpret` reads a valid `topic` from `structuredQuestion` (`src/subagents/result.ts`); `finish` stores it on the `QUESTION` entry (`src/subagents/dispatch.ts`, `src/subagents/records.ts` type)
+- [x] 1.3 Protocol text asks for a `topic` and names the eight topics; `PROTOCOL_VERSION` 3 (`src/subagents/protocol.ts`)
 
 ## 2. Pure answer guard
 
