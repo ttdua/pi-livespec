@@ -220,3 +220,17 @@ export function closers(marked: MarkedComment[]): Map<string, Closer> {
 	}
 	return out;
 }
+
+const AMEND_SUBJECT_PREFIX = "amend:";
+
+/** Request id → `amend:<n>` subject: forge requests leave a `request` comment, in-session answers only an `answer` comment carrying the request. */
+export function amendRequestSubjects(marked: MarkedComment[]): Map<string, Subject> {
+	const subjects = new Map<string, Subject>();
+	for (const r of allRequests(marked)) if (r.subject.startsWith(AMEND_SUBJECT_PREFIX)) subjects.set(r.id, r.subject);
+	for (const m of marked) {
+		const data = m.kind === ANSWER_KIND ? (m.data as { request?: { subject?: unknown } } | null) : undefined;
+		const subject = data?.request?.subject;
+		if (typeof subject === "string" && isSubject(subject) && subject.startsWith(AMEND_SUBJECT_PREFIX)) subjects.set(m.id, subject);
+	}
+	return subjects;
+}
