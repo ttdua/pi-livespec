@@ -58,6 +58,19 @@
 
 The three public entries are the ones the approved brainstorm and specs define; no other public change.
 
+Internal additions during apply (recorded in apply.md "Contract deviations"):
+
+| Name | new / modified | Shape | public |
+|---|---|---|---|
+| `AnswerVerdict` | new | the return union of `checkAnswer`, exported by name (`answer-guard.ts`) | no |
+| `amendRequestSubjects` | new | `(marked: MarkedComment[]) => Map<string, Subject>` request id → `amend:<n>` subject, shared by `amendSubject` and `basisFacts` (`src/interaction/requests.ts`); reason: one source for amendment numbering | no |
+| `stuckAfter` | new | `(marked, index: number) => boolean` (`answer-basis.ts`); `basisFacts.stuckSince` delegates to it; reason: the snapshot needs it without a full `ChangeState` | no |
+| `latestQuestionIndex` | new | `(marked, agentId) => number` (`records.ts`), latest `QUESTION` of the RETRY chain | no |
+| `questionRoute`, `DEFAULT_CHILD_QUESTIONS`, `childQuestionBudget` | new | one text helper for card, dispatch and `spec_review` question routing, and the single budget default (`src/subagents/question-route.ts`); reason: card and result texts disagreed | no |
+| `ChangeState.subagents.pending` | modified | adds `stuckSent?: boolean` | no |
+| `DispatchOutcome` question | modified | adds `topic?: QuestionTopic` and `overBudget?: true`; `overBudget` is set in the tool layer (`withBudget`), not in `finish`, which has no records | no |
+
+
 ---
 
 ## Task 1: Question topic on launch and record — implements 1
