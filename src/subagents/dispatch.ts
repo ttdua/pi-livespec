@@ -14,7 +14,7 @@ export type Respawn = { from: string; to: string; reason: string };
 
 export type DispatchOutcome = (
 	| { kind: "result"; result: SubagentResult; facts: LaunchFacts; sourcesNamed?: string[] }
-	| { kind: "question"; id: string; text: string }
+	| { kind: "question"; id: string; text: string; overBudget?: true }
 	| { kind: "inline"; reason: string; packet: Packet }
 	| { kind: "sequential"; reason: string }
 	| { kind: "blocked"; reason: string; result?: SubagentResult }

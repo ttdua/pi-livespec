@@ -767,7 +767,7 @@ describe("build loop with subagents", () => {
 	});
 
 	test("an unanswered child question is the next step", () => {
-		const question = { unit: "U3", agentId: "a1", question: "Which config file?" };
+		const question = { unit: "U3", agentId: "a1", question: "Which config file?", asked: 1, overBudget: false, topic: "fact" as const };
 		const step = nextStep(pack, build("U3", [], { subagents: ok({ pending: question }) }));
 		expect(step.pendingChild).toEqual({ agentId: "a1", question: "Which config file?" });
 		expect(step.next).toContain("a1");

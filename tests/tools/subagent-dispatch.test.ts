@@ -68,7 +68,7 @@ describe("cancelling a dispatch or an answer", () => {
 		const signals: (AbortSignal | undefined)[] = [];
 		const cancel = new AbortController();
 		hangUntilAborted(h, signals, cancel);
-		const call = h.call("subagent_answer", { id: "agent-1", answer: "this one" }, cancel.signal);
+		const call = h.call("subagent_answer", { id: "agent-1", answer: "this one", basis: "fact" }, cancel.signal);
 		const out = await call;
 		expect(signals[0]).toBeDefined();
 		expect(h.fake.aborted).toEqual(["agent-1"]);

@@ -5,7 +5,7 @@ import { type MarkedComment } from "../forge/markers.ts";
 import type { AppendInput } from "../ledger/entry.ts";
 import { canonicalKey, canonicalRef } from "../ledger/alias.ts";
 import { isDispatchData, isSummaryData } from "./validate.ts";
-import type { Finding, QuestionTopic, ReviewSubject, Role, SubagentResult } from "./roles.ts";
+import { type Finding, isQuestionTopic, type QuestionTopic, type ReviewSubject, type Role, type SubagentResult } from "./roles.ts";
 
 
 export type Thinking = "low" | "medium" | "high";
@@ -41,7 +41,7 @@ export const isLaunchMismatch = (d: unknown): boolean => (d as { launchMismatch?
 /** A child's question, or its answer; both carry the agent id that links them to the later result. */
 export type DispatchQuestionData =
 	| { status: "QUESTION"; role: Role; unit?: string; subject?: ReviewSubject; finding?: string; agentId: string; attempt?: number; question: string; topic?: QuestionTopic; launch?: QuestionLaunch }
-	| { status: "ANSWERED"; role: Role; unit?: string; agentId: string; attempt?: number; answer: string }
+	| { status: "ANSWERED"; role: Role; unit?: string; agentId: string; attempt?: number; answer: string; basis?: string }
 	| { status: "RETRY"; role: Role; unit?: string; subject?: ReviewSubject; finding?: string; agentId: string; newAgentId: string; attempt: number; reason: string }
 	| { status: "ABORTED"; role: Role; unit?: string; subject?: ReviewSubject; finding?: string; agentId: string; attempt?: number; reason: string };
 
@@ -101,7 +101,7 @@ export type AggregateFinding = Finding & {
 
 export type RebuttalData = { rebuts: string; items: { index: number; reason: string; evidence: string }[] };
 
-export type PendingQuestion = { unit?: string; role: Role; agentId: string; question: string };
+export type PendingQuestion = { unit?: string; role: Role; agentId: string; question: string; topic?: QuestionTopic };
 
 export type UnresolvedFinding = { comment: string; index: number; finding: Finding };
 
@@ -365,7 +365,7 @@ export function openQuestions(marked: MarkedComment[]): QuestionData[] {
 	return [...lastByAgent.values()].filter((m) => m.kind === "dispatch" && (m.data as { status?: unknown }).status === "QUESTION").map((m) => m.data as QuestionData);
 }
 
-const toPending = (data: QuestionData): PendingQuestion => ({ ...(data.unit === undefined ? {} : { unit: data.unit }), role: data.role, agentId: data.agentId, question: data.question });
+const toPending = (data: QuestionData): PendingQuestion => ({ ...(data.unit === undefined ? {} : { unit: data.unit }), role: data.role, agentId: data.agentId, question: data.question, ...(isQuestionTopic(data.topic) ? { topic: data.topic } : {}) });
 
 /** The latest open question of any target. */
 export function pendingQuestion(marked: MarkedComment[]): PendingQuestion | undefined {

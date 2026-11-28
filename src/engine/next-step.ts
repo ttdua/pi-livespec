@@ -263,11 +263,22 @@ const blockedUnit: Rule = ({ state, phase }) => {
 	return { next: `${blocked.id} is BLOCKED (${blocked.reason}): send a stuck report with spec_stuck.` };
 };
 
+type PendingChild = NonNullable<ChangeState["subagents"]["pending"]>;
+
+/** What to do with a child's question: over budget → stuck; a fact → answer; scope over files → amend; the rest → ask the user. */
+function childQuestionNext(agentId: string, question: string, p: PendingChild): string {
+	const head = `Child ${agentId} asks: ${question}`;
+	if (p.overBudget) return `${head} The child has asked ${p.asked} questions, past its budget: send a stuck report with spec_stuck, then stop the child with subagent_abort ${agentId} "<reason>".`;
+	if (p.topic === "fact") return `${head} Answer it with subagent_answer ${agentId} "<answer>".`;
+	if (p.topic === "files") return `${head} It asks to change files outside the unit: raise it with unit_amend, then answer with subagent_answer ${agentId} "<answer>" and basis amend:<n>.`;
+	return `${head} Only the user can decide: raise it with spec_question, then answer with subagent_answer ${agentId} "<answer>" and basis question:Q<n>.`;
+}
+
 /** Rule 11a: a child waiting on an answer, whatever the phase. */
 const childQuestion: Rule = ({ state }) => {
 	const pending = state.subagents.pending;
 	if (!pending) return undefined;
-	return { next: `Child ${pending.agentId} asks: ${pending.question} Answer it with subagent_answer ${pending.agentId} "<answer>", or raise it with spec_question when only the user can decide.` };
+	return { next: childQuestionNext(pending.agentId, pending.question, pending) };
 };
 
 /** Rule 11a': outside `per: unit`, a scout or whole-change reviewer the policy holds that has not run, before the gate is requested. */

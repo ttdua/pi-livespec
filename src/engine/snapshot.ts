@@ -13,7 +13,8 @@ import { readPullRequest } from "../ship/pull-request.ts";
 import { readRequests } from "../interaction/requests.ts";
 import { reviewRounds } from "../review/status.ts";
 import { findExecutor } from "../subagents/executor.ts";
-import { invalidRecords, pendingQuestion } from "../subagents/records.ts";
+import { effectiveTopic } from "../subagents/answer-guard.ts";
+import { invalidRecords, type PendingQuestion, pendingQuestion, questionsAsked } from "../subagents/records.ts";
 import { invalidLanes, openLanes } from "../subagents/state.ts";
 import type { CommentsCache } from "./comments-cache.ts";
 import { deriveUnitEvidence } from "../evidence/unit-state.ts";
@@ -26,10 +27,10 @@ import { parkedRecord } from "./parked.ts";
 import type { ChangeState, PhaseState, SectionName } from "./state-types.ts";
 
 /** The pack's `loops.change_iterations`, `loops.unit_attempts`, `loops.review_rounds` and `loops.discovered_deps`; a missing cap never blocks. */
-export type Caps = { iterations: number | undefined; unitAttempts: number | undefined; reviewRounds: number | undefined; discoveredDeps?: number | undefined };
+export type Caps = { iterations: number | undefined; unitAttempts: number | undefined; reviewRounds: number | undefined; discoveredDeps?: number | undefined; childQuestions?: number | undefined };
 
 /** `fetch`: run the first ledger fetch of the session before reading (ledger-store "Ledger fetched before use"). */
-export type SnapshotDeps = { forge: Forge; ledger: Ledger; fetch: boolean; isReadOnly(): boolean; git: Git; comments: CommentsCache; caps?: { iterations?: number; unitAttempts?: number; reviewRounds?: number; discoveredDeps?: number } };
+export type SnapshotDeps = { forge: Forge; ledger: Ledger; fetch: boolean; isReadOnly(): boolean; git: Git; comments: CommentsCache; caps?: { iterations?: number; unitAttempts?: number; reviewRounds?: number; discoveredDeps?: number; childQuestions?: number } };
 
 const PHASE_PREFIX = phaseLabel("");
 const BODY_SECTIONS = ["Proposal", "Design", "Units"] as const;
@@ -94,13 +95,16 @@ export function deriveCommentFacts(
 		requests: readRequests(marked),
 		lock: deriveLocks(change, marked),
 		iterations,
-		subagents: deriveSubagents(marked),
+		subagents: deriveSubagents(marked, change, caps.childQuestions),
 		...(parkedCore === undefined ? {} : { parkedCore }),
 	};
 }
 
 /** Executor facts come from the live service; lanes and the pending question only from own comments. */
-function deriveSubagents(marked: MarkedComment[]): ChangeState["subagents"] {
+/** Questions a child may ask per dispatch when the pack sets no `loops.child_questions`. */
+const DEFAULT_CHILD_QUESTIONS = 3;
+
+function deriveSubagents(marked: MarkedComment[], change: Change, cap: number | undefined): ChangeState["subagents"] {
 	const found = findExecutor();
 	const pending = pendingQuestion(marked);
 	return {
@@ -108,8 +112,15 @@ function deriveSubagents(marked: MarkedComment[]): ChangeState["subagents"] {
 		turnsCompleted: 0,
 		lanes: openLanes(marked),
 		unfamiliar: { change: false, units: {} },
-		...(pending === undefined ? {} : { pending: { ...(pending.unit === undefined ? {} : { unit: pending.unit }), agentId: pending.agentId, question: pending.question } }),
+		...(pending === undefined ? {} : { pending: pendingOf(marked, change, cap, pending) }),
 	};
+}
+
+function pendingOf(marked: MarkedComment[], change: Change, cap: number | undefined, p: PendingQuestion): NonNullable<NonNullable<ChangeState["subagents"]["pending"]>> {
+	const asked = questionsAsked(marked, p.agentId);
+	const files = p.unit === undefined ? undefined : change.units.find((u) => u.id === p.unit)?.files;
+	const topic = effectiveTopic({ status: "QUESTION", role: p.role, ...(p.unit === undefined ? {} : { unit: p.unit }), agentId: p.agentId, question: p.question, ...(p.topic === undefined ? {} : { topic: p.topic }) }, files);
+	return { ...(p.unit === undefined ? {} : { unit: p.unit }), agentId: p.agentId, question: p.question, asked, overBudget: asked > (cap ?? DEFAULT_CHILD_QUESTIONS), ...(topic === undefined ? {} : { topic }) };
 }
 
 /** Own records from the cached comments and the local ledger, after the first fetch when `d.fetch`. */
@@ -119,7 +130,7 @@ async function readCommentFacts(d: SnapshotDeps, issue: Issue, change: Change): 
 	const read = await d.comments.list(d.forge, issue);
 	const own = await readOwnRecords(d.forge, d.ledger, issue.number, { comments: read.comments });
 	return {
-		...deriveCommentFacts(own.records, change, { iterations: d.caps?.iterations, unitAttempts: d.caps?.unitAttempts, reviewRounds: d.caps?.reviewRounds, discoveredDeps: d.caps?.discoveredDeps }),
+		...deriveCommentFacts(own.records, change, { iterations: d.caps?.iterations, unitAttempts: d.caps?.unitAttempts, reviewRounds: d.caps?.reviewRounds, discoveredDeps: d.caps?.discoveredDeps, childQuestions: d.caps?.childQuestions }),
 		stale: read.stale || own.stale,
 		warnings: [...fetched, ...own.warnings, ...invalidWarnings(own.records)],
 		...(fetchState === undefined ? {} : { fetchState }),

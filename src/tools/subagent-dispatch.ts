@@ -12,7 +12,7 @@ import { closeLane } from "../subagents/lane-ops.ts";
 import { afterForgeWrite, prepareWrite, requireChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
 import { registerLivespecTool } from "./register.ts";
 import { withStep } from "./request-flow.ts";
-import { inlineText, outcomeOptions, outcomeText } from "./subagent-outcome.ts";
+import { inlineText, outcomeOptions, outcomeText, withBudget } from "./subagent-outcome.ts";
 import { appendRecord, defaultSubagentDeps, dispatchDeps, dispatchRequest, findingOf, packetContext, type SubagentToolDeps } from "./subagent-request.ts";
 import { argsOf, checkTarget, childRefusal, ignoreInapplicable, PARAMS_BY_ROLE, withWarnings, refusal, TARGET_PROPERTIES, type Target, type TargetParams, type ToolCtx, warn } from "./subagent-target.ts";
 
@@ -73,7 +73,7 @@ async function claimedDispatch(e: DispatchEnv, key: string): Promise<ToolResult<
 	const d = { ...dispatchDeps(e.pi, w, state.issue.number, executor.service, warn(e.ctx)), onLaunch: (id: string) => update(key, id), ...(e.signal === undefined ? {} : { signal: e.signal }) };
 	const outcome = await runDispatch(d, request);
 	if (outcome.kind === "sequential") await closeMovedLane(w, state, target.unit);
-	return toolResult(withStep(w.session, outcomeText(target, outcome, outcomeOptions(state, w.pack))), undefined, outcome.kind === "cancelled");
+	return toolResult(withStep(w.session, outcomeText(target, withBudget(outcome, state, w.pack), outcomeOptions(state, w.pack))), undefined, outcome.kind === "cancelled");
 }
 
 /** A refusal naming the child of this target that still waits on an answer and that the executor still knows. */

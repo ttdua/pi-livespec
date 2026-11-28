@@ -38,9 +38,9 @@ test("two concurrent answers to one child resume it once", async () => {
 	let open = (): void => undefined;
 	const inRead = new Promise<void>((r) => { gate.entered = r as never; });
 	gate.hold = new Promise<void>((r) => { open = r; });
-	const b = h.call("subagent_answer", { id: "agent-1", answer: "B" });
+	const b = h.call("subagent_answer", { id: "agent-1", answer: "B", basis: "fact" });
 	await inRead;
-	const a = await h.call("subagent_answer", { id: "agent-1", answer: "A" });
+	const a = await h.call("subagent_answer", { id: "agent-1", answer: "A", basis: "fact" });
 	open();
 	const outs = [a, await b];
 	expect(outs.filter((o) => o.isError), outs.map(textOf).join("\n")).toHaveLength(1);

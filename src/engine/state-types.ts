@@ -9,7 +9,7 @@ import type { MarkedComment } from "../forge/markers.ts";
 import type { IssueState } from "../forge/types.ts";
 import type { AdapterName } from "../interaction/approver.ts";
 import type { RequestsState } from "../interaction/requests.ts";
-import type { ReviewSubject, Role } from "../subagents/roles.ts";
+import type { QuestionTopic, ReviewSubject, Role } from "../subagents/roles.ts";
 import type { LaneRecord } from "../subagents/state.ts";
 import type { UnfamiliarFacts } from "../subagents/unfamiliar.ts";
 import type { DepFact, ParkedUnit } from "./deps-facts.ts";
@@ -93,7 +93,8 @@ export type ChangeState = {
 		laneLimit?: number;
 		/** The `unfamiliar-code` fact, read from the living specs at refresh. */
 		unfamiliar: UnfamiliarFacts;
-		pending?: { unit?: string; agentId: string; question: string };
+		/** `topic` is the effective topic (a path outside the unit's `Files` makes it `files`); `asked` counts the questions of the dispatch. */
+		pending?: { unit?: string; agentId: string; question: string; asked: number; overBudget: boolean; topic?: QuestionTopic };
 	};
 };
 

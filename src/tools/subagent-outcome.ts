@@ -5,6 +5,7 @@ import type { Pack } from "../engine/pack-types.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import { untrusted } from "../hooks/phase-card.ts";
 import type { DispatchOutcome } from "../subagents/dispatch.ts";
+import { questionsAsked } from "../subagents/records.ts";
 import { isMissingPrerequisite } from "../subagents/result.ts";
 import type { SubagentResult } from "../subagents/roles.ts";
 import type { Packet } from "../subagents/source-types.ts";
@@ -29,6 +30,20 @@ export type OutcomeOptions = { depsCapped?: boolean };
 
 /** The options of `state` under `pack`: whether the `discovered_deps` cap blocks now. */
 export const outcomeOptions = (state: Pick<ChangeState, "marked">, pack: Pick<Pack, "loops">): OutcomeOptions => ({ depsCapped: discoveredDeps(state.marked, pack.loops.discovered_deps).blocking });
+
+/** The question budget of a dispatch: `loops.child_questions`, else 3. */
+export const questionBudget = (pack: Pick<Pack, "loops">): number => pack.loops.child_questions ?? 3;
+
+/**
+ * Marks a question outcome `overBudget` when it is the child's question number `asked + 1` and that exceeds the budget.
+ * Computed here, from the state read before the run, because `finish` has no records to count (`countFrom` is the id whose chain the earlier questions belong to).
+ */
+export function withBudget(outcome: DispatchOutcome, state: Pick<ChangeState, "marked">, pack: Pick<Pack, "loops">, countFrom?: string): DispatchOutcome {
+	if (outcome.kind !== "question") return outcome;
+	return questionsAsked(state.marked, countFrom ?? outcome.id) + 1 > questionBudget(pack) ? { ...outcome, overBudget: true } : outcome;
+}
+
+const STUCK_QUESTION = (id: string): string => `The child is past its question budget: send a stuck report with spec_stuck, then stop the child with subagent_abort ${id} "<reason>". Do not answer it.`;
 
 /** The next step of a missing prerequisite: `new_dependency` with the child's evidence, or `spec_stuck` at the cap. Not a failed attempt. */
 function prerequisiteHint(t: Target, r: SubagentResult | undefined, o: OutcomeOptions & { evidenceShown?: boolean }): string {
@@ -82,6 +97,7 @@ function outcomeBody(t: Target, outcome: DispatchOutcome, o: OutcomeOptions): st
 		case "result":
 			return resultText(t, outcome.result, outcome.sourcesNamed, false, o);
 		case "question":
+			if (outcome.overBudget === true) return `Child ${outcome.id} asks: ${untrusted(outcome.text)}\n${STUCK_QUESTION(outcome.id)}`;
 			return `Child ${outcome.id} asks: ${untrusted(outcome.text)}\nAnswer it with subagent_answer ${outcome.id} "<answer>". If only the user can decide (scope, a requirement, a public contract or an acceptance criterion), raise it with spec_question first and answer the child with the user's answer.`;
 		case "inline":
 			return inlineText(t, outcome.reason, outcome.packet);
