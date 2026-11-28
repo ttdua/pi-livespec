@@ -45,6 +45,12 @@ describe("Answer basis", () => {
 		expect(checkAnswer(input({ topic: "files" }, "Yes, edit it", { basis: "amend:2" }))).toEqual({ ok: true, basis: "amend:2" });
 	});
 
+	// The facts carry only amend → unit, not the action: an approved `drop` of the unit is an approved amendment of it. Known gap, pinned here.
+	test("files question with basis amend:<n> that is an approved drop of its unit still resumes", () => {
+		const drop = facts({ approvedAmends: new Map([["amend:3", "U2"]]) });
+		expect(checkAnswer(input({ topic: "files" }, "Yes, edit it", { basis: "amend:3", facts: drop }))).toEqual({ ok: true, basis: "amend:3" });
+	});
+
 	test("amend of another unit is refused", () => {
 		const v = checkAnswer(input({ topic: "files" }, "Yes, edit it", { basis: "amend:1", facts: facts({ approvedAmends: new Map([["amend:1", "U1"]]) }) }));
 		expect(v).toMatchObject({ ok: false, check: "basis" });
