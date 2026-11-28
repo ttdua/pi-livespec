@@ -29,7 +29,7 @@ In a child session of an initialized project, the `livespec` system prompt secti
 - **THEN** the child's `livespec` section is the child note and its context holds no phase card
 
 ### Requirement: Child resources
-In a child session, livespec's `resources_discover` handler SHALL return no skill paths, and `forge_read`, `subagent_dispatch`, `subagent_answer`, `subagent_packet`, `subagent_record` and `finding_rebut` MUST refuse. The `tool_call` guard SHALL run in a child exactly as in the main session.
+In a child session, livespec's `resources_discover` handler SHALL return no skill paths, and `forge_read`, `subagent_dispatch`, `subagent_answer`, `subagent_abort`, `subagent_packet`, `subagent_record` and `finding_rebut` MUST refuse. The `tool_call` guard SHALL run in a child exactly as in the main session.
 
 #### Scenario: Guard in a child
 - **WHEN** a child runs `git push`

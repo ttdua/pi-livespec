@@ -244,7 +244,7 @@ Loop counters SHALL be ledger entries of kind `counter` with id `<loop>` or `<lo
 - `review_rounds` SHALL be derived from aggregate review records, as review-phase "Review round cap" defines;
 - `discovered_deps` SHALL be derived from `new-dependency` gate results, as discovered-dependencies "Discovered dependencies counter" defines.
 
-A `counter` entry for a derived loop MUST be ignored. The engine SHALL report each counter with its cap from the pack's `loops`.
+A `counter` entry for a derived loop MUST be ignored. `child_questions` SHALL be a per-dispatch cap, not a counter: it is counted from `QUESTION` records as subagent-dispatch "Question budget" defines, a `counter` entry `child_questions` MUST be ignored, and the engine SHALL NOT report it among the counters. The engine SHALL report each counter with its cap from the pack's `loops`.
 
 #### Scenario: Counter shown with cap
 - **WHEN** a `counter` entry `custom_loop` has value 1 and the pack sets `loops.custom_loop: 2`
@@ -269,6 +269,10 @@ A `counter` entry for a derived loop MUST be ignored. The engine SHALL report ea
 #### Scenario: Derived unit attempts
 - **WHEN** U2 has two `progress.U2` records after its latest `unit-start`, and a `counter` entry `unit_attempts.U2` with value 9
 - **THEN** `nextStep` reports `unit_attempts.U2` as 2 of 3
+
+#### Scenario: Child questions is not a counter
+- **WHEN** the pack sets `loops.child_questions: 3` and a `counter` entry `child_questions` has value 9
+- **THEN** `nextStep` reports no `child_questions` counter
 
 ### Requirement: Comments cache
 The engine SHALL cache the raw comments of a change issue and reuse them while the issue's `updatedAt` is unchanged, for at most 5 minutes, and MUST drop the entry after any livespec forge write to that issue; a ledger append is not a forge write and SHALL NOT drop it. Own marked comments MUST be filtered from the cached comments by the current `whoami` login on every read, never stored pre-filtered.
