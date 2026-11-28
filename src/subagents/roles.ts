@@ -138,3 +138,16 @@ function objectErrors(schema: JsonSchema, value: unknown, path: string): string[
 	const nested = Object.entries(properties).flatMap(([key, sub]) => (record[key] === undefined ? [] : schemaErrors(sub, record[key], `${path}.${key}`)));
 	return [...missing, ...extra, ...nested];
 }
+
+export const QUESTION_TOPICS = ["fact", "scope", "requirement", "contract", "acceptance", "phase", "files", "other"] as const;
+export type QuestionTopic = (typeof QUESTION_TOPICS)[number];
+
+/** The `ask_parent` shape every launch requests: the child classifies its question. */
+export const QUESTION_SCHEMA: JsonSchema = {
+	type: "object",
+	properties: { topic: { type: "string", enum: [...QUESTION_TOPICS] } },
+	required: ["topic"],
+	additionalProperties: false,
+};
+
+export const isQuestionTopic = (v: unknown): v is QuestionTopic => typeof v === "string" && (QUESTION_TOPICS as readonly string[]).includes(v);

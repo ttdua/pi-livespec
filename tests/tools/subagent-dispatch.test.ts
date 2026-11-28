@@ -78,6 +78,18 @@ describe("cancelling a dispatch or an answer", () => {
 });
 
 describe("subagent-dispatch tools", () => {
+	test("topic is stored on the QUESTION record", async () => {
+		const h = await subagentHarness({ executor: { records: [{ pendingQuestion: "Expand U2?", structuredQuestion: { topic: "files" } }] } });
+		await h.call("subagent_dispatch", { role: "implementer", unit: "U1" });
+		expect((await h.latest("dispatch"))?.data).toMatchObject({ status: "QUESTION", topic: "files" });
+	});
+
+	test("a question without structuredQuestion has no topic key", async () => {
+		const h = await subagentHarness({ executor: { records: [{ pendingQuestion: "Expand U2?" }] } });
+		await h.call("subagent_dispatch", { role: "implementer", unit: "U1" });
+		expect((await h.latest("dispatch"))?.data).not.toHaveProperty("topic");
+	});
+
 	test("capable executor launches through the new key", async () => {
 		const h = await subagentHarness({ executor: {} });
 		next(h, citing(h));

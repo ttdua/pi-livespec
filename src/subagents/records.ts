@@ -5,7 +5,7 @@ import { type MarkedComment } from "../forge/markers.ts";
 import type { AppendInput } from "../ledger/entry.ts";
 import { canonicalKey, canonicalRef } from "../ledger/alias.ts";
 import { isDispatchData, isSummaryData } from "./validate.ts";
-import type { Finding, ReviewSubject, Role, SubagentResult } from "./roles.ts";
+import type { Finding, QuestionTopic, ReviewSubject, Role, SubagentResult } from "./roles.ts";
 
 
 export type Thinking = "low" | "medium" | "high";
@@ -40,7 +40,7 @@ export const isLaunchMismatch = (d: unknown): boolean => (d as { launchMismatch?
 
 /** A child's question, or its answer; both carry the agent id that links them to the later result. */
 export type DispatchQuestionData =
-	| { status: "QUESTION"; role: Role; unit?: string; subject?: ReviewSubject; finding?: string; agentId: string; attempt?: number; question: string; launch?: QuestionLaunch }
+	| { status: "QUESTION"; role: Role; unit?: string; subject?: ReviewSubject; finding?: string; agentId: string; attempt?: number; question: string; topic?: QuestionTopic; launch?: QuestionLaunch }
 	| { status: "ANSWERED"; role: Role; unit?: string; agentId: string; attempt?: number; answer: string }
 	| { status: "RETRY"; role: Role; unit?: string; subject?: ReviewSubject; finding?: string; agentId: string; newAgentId: string; attempt: number; reason: string };
 

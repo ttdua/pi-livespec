@@ -19,10 +19,20 @@ describe("protocol", () => {
 	});
 });
 
+describe("protocol v3", () => {
+	test("question topic explained", () => {
+		const text = protocolText();
+		expect(text).toContain("topic");
+		for (const topic of ["fact", "scope", "requirement", "contract", "acceptance", "phase", "files", "other"]) expect(text).toContain(topic);
+		expect(text).toMatch(/`fact` only/);
+		expect(PROTOCOL_VERSION).toBe(3);
+	});
+});
+
 describe("protocol v2", () => {
 	test("explains optional sources", () => {
 		expect(protocolText()).toContain("every required source");
 		expect(protocolText()).toContain("optional");
-		expect(PROTOCOL_VERSION).toBe(2);
+		expect(PROTOCOL_VERSION).toBe(3);
 	});
 });

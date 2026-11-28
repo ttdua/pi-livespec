@@ -1,6 +1,8 @@
 // The livespec protocol text every packet starts with, its version and the prohibitions every task repeats.
 
-export const PROTOCOL_VERSION = 2;
+import { QUESTION_TOPICS } from "./roles.ts";
+
+export const PROTOCOL_VERSION = 3;
 
 /** Repeated in the task layer of every packet, so the rule sits next to the work. */
 export const PROHIBITIONS = [
@@ -24,7 +26,7 @@ Each source has an id and a version. Sources too large for the packet are spille
 ${PROHIBITIONS.map((p) => `- ${p}`).join("\n")}
 
 ## When something is missing
-If you lack information, call \`ask_parent\` with one specific question. If you cannot continue without it, return the status \`NEEDS_CONTEXT\` and name the source ids you needed.
+If you lack information, call \`ask_parent\` with one specific question and a \`topic\`: ${QUESTION_TOPICS.join(", ")}. Use \`fact\` only for a fact the parent can know from the change; use another topic for anything only the user decides. If you cannot continue without it, return the status \`NEEDS_CONTEXT\` and name the source ids you needed.
 
 ## Result
 Submit your result once through \`submit_result\`. List by id in \`sources_used\` every required source. A source marked optional is listed only if you used it. Record in \`discoveries\` anything a later unit needs to know.

@@ -193,7 +193,7 @@ function questionLaunch(facts: RunFacts): QuestionLaunch {
 export async function finish(deps: DispatchDeps, run: RunFacts, cwd: string, facts: LaunchFacts, decision: Exclude<ResultDecision, { kind: "retry" } | { kind: "return" }>): Promise<DispatchOutcome> {
 	switch (decision.kind) {
 		case "question":
-			await deps.record(dispatchComment({ status: "QUESTION", role: run.role, ...(run.unit === undefined ? {} : { unit: run.unit }), ...(run.subject === undefined ? {} : { subject: run.subject }), ...(run.finding === undefined ? {} : { finding: run.finding }), agentId: run.agentId as string, attempt: run.attempt, question: decision.text, launch: questionLaunch(run) }));
+			await deps.record(dispatchComment({ status: "QUESTION", role: run.role, ...(run.unit === undefined ? {} : { unit: run.unit }), ...(run.subject === undefined ? {} : { subject: run.subject }), ...(run.finding === undefined ? {} : { finding: run.finding }), agentId: run.agentId as string, attempt: run.attempt, question: decision.text, ...(decision.topic === undefined ? {} : { topic: decision.topic }), launch: questionLaunch(run) }));
 			return { kind: "question", id: run.agentId as string, text: decision.text };
 		case "blocked":
 			await recordResult(deps, run, cwd, blockedResult(decision.reason));

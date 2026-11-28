@@ -2,7 +2,7 @@
 
 import { untrusted } from "../hooks/phase-card.ts";
 import type { RecordLike } from "./executor.ts";
-import { checkSchema, resultSchema, type Role, type SubagentResult } from "./roles.ts";
+import { checkSchema, isQuestionTopic, type QuestionTopic, resultSchema, type Role, type SubagentResult } from "./roles.ts";
 import type { Packet } from "./source-types.ts";
 
 /** Retry and cap constants of the plan's Global Constraints. */
@@ -23,7 +23,7 @@ export type ResultDecision =
 	| { kind: "retry"; reason: string; shown: string }
 	| { kind: "return"; missing: string[] }
 	| { kind: "more-context"; ids: string[]; result: SubagentResult }
-	| { kind: "question"; text: string }
+	| { kind: "question"; text: string; topic?: QuestionTopic }
 	| { kind: "blocked"; reason: string }
 	| { kind: "stuck"; reason: string; result?: SubagentResult; prerequisite?: true };
 
@@ -80,9 +80,15 @@ function statusDecision(result: SubagentResult, history: DispatchHistory): Resul
 	return { kind: "accept", result };
 }
 
+/** The topic of a child's structured question; anything malformed reads as no topic. */
+function topicOf(structured: unknown): { topic: QuestionTopic } | Record<string, never> {
+	const topic = typeof structured === "object" && structured !== null ? (structured as { topic?: unknown }).topic : undefined;
+	return isQuestionTopic(topic) ? { topic } : {};
+}
+
 /** Decides what the parent does with a settled run; reads nothing but its arguments. */
 export function interpret(record: RecordLike, packet: Packet, role: Role, history: DispatchHistory): ResultDecision {
-	if (record.pendingQuestion !== undefined) return { kind: "question", text: record.pendingQuestion };
+	if (record.pendingQuestion !== undefined) return { kind: "question", text: record.pendingQuestion, ...topicOf(record.structuredQuestion) };
 	const missing = missingReason(record, role);
 	if (missing !== undefined) return retryOrBlock(missing, history);
 	const result = record.structuredResult as SubagentResult;
