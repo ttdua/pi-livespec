@@ -42,7 +42,8 @@ export const isLaunchMismatch = (d: unknown): boolean => (d as { launchMismatch?
 export type DispatchQuestionData =
 	| { status: "QUESTION"; role: Role; unit?: string; subject?: ReviewSubject; finding?: string; agentId: string; attempt?: number; question: string; topic?: QuestionTopic; launch?: QuestionLaunch }
 	| { status: "ANSWERED"; role: Role; unit?: string; agentId: string; attempt?: number; answer: string }
-	| { status: "RETRY"; role: Role; unit?: string; subject?: ReviewSubject; finding?: string; agentId: string; newAgentId: string; attempt: number; reason: string };
+	| { status: "RETRY"; role: Role; unit?: string; subject?: ReviewSubject; finding?: string; agentId: string; newAgentId: string; attempt: number; reason: string }
+	| { status: "ABORTED"; role: Role; unit?: string; subject?: ReviewSubject; finding?: string; agentId: string; attempt?: number; reason: string };
 
 /** An open or settled `QUESTION` record. */
 export type QuestionData = Extract<DispatchQuestionData, { status: "QUESTION" }>;
@@ -51,7 +52,7 @@ export type QuestionData = Extract<DispatchQuestionData, { status: "QUESTION" }>
 export type QuestionTarget = { role: Role; unit?: string; subject?: ReviewSubject; finding?: string };
 
 /** Statuses of parent-made records that are no settled run and no attempt. */
-export const NON_RUN_STATUSES: readonly string[] = ["QUESTION", "ANSWERED", "RETRY"];
+export const NON_RUN_STATUSES: readonly string[] = ["QUESTION", "ANSWERED", "RETRY", "ABORTED"];
 
 /** What `subagent_answer` needs to record the resumed run as the dispatch would have: the packet and the launch facts. */
 export type QuestionLaunch = { packet: string; agentSource: string; requested: { thinking: Thinking }; effective: { model?: string; thinking?: string }; advisory?: boolean };
@@ -123,7 +124,7 @@ export function dispatchComment(data: DispatchData | DispatchQuestionData): Appe
 	const scope = token(data.unit ?? CHANGE_LEVEL);
 	if (data.status === "RETRY") return { kind: "dispatch", id: `dispatch.${scope}.${data.role}.retry.${token(data.newAgentId)}`, data };
 	// A question and its answer name their child: two children of one role and attempt (verifiers of other findings) must not supersede each other. Older comments without the child still read.
-	const suffix = data.status === "QUESTION" || data.status === "ANSWERED" ? `.${data.status.toLowerCase()}.${token(data.agentId)}` : runSuffix(data);
+	const suffix = data.status === "QUESTION" || data.status === "ANSWERED" || data.status === "ABORTED" ? `.${data.status.toLowerCase()}.${token(data.agentId)}` : runSuffix(data);
 	return { kind: "dispatch", id: `dispatch.${scope}.${data.role}.${data.attempt ?? 0}${suffix}`, data };
 }
 
@@ -388,4 +389,26 @@ export function pendingQuestionOf(marked: MarkedComment[], agentId: string): Ext
 	const last = current(marked).filter((m) => (m.kind === "dispatch" || m.kind === "finding-summary") && (m.data as { agentId?: unknown } | null)?.agentId === agentId).at(-1);
 	const data = last?.kind === "dispatch" ? (last.data as DispatchQuestionData) : undefined;
 	return data?.status === "QUESTION" ? data : undefined;
+}
+
+/** `QUESTION` records of `agentId`'s dispatch: its own and those of every agent linked to it by `RETRY`, raw (a resumed child's questions share one id). */
+export function questionsAsked(marked: MarkedComment[], agentId: string): number {
+	const records = marked.filter((m) => m.kind === "dispatch" && isDispatchData(m.data)).map((m) => m.data as DispatchQuestionData);
+	const chain = retryChain(records, agentId);
+	return records.filter((d) => d.status === "QUESTION" && chain.has(d.agentId)).length;
+}
+
+/** `agentId` and every agent linked to it by `RETRY` records, followed both ways. */
+function retryChain(records: DispatchQuestionData[], agentId: string): Set<string> {
+	const links = records.filter((d): d is Extract<DispatchQuestionData, { status: "RETRY" }> => d.status === "RETRY");
+	const chain = new Set([agentId]);
+	for (let grew = true; grew; ) {
+		grew = false;
+		for (const { agentId: from, newAgentId: to } of links) {
+			if (chain.has(from) === chain.has(to)) continue;
+			chain.add(from).add(to);
+			grew = true;
+		}
+	}
+	return chain;
 }

@@ -2,7 +2,7 @@ name: agent-skills
 version: 1
 content: agent-skills
 limits: { max_units: 8, max_capabilities: 3 }
-loops: { unit_attempts: 3, unit_rebuilds: 2, review_rounds: 3, change_iterations: 5, discovered_deps: 2 }
+loops: { unit_attempts: 3, unit_rebuilds: 2, review_rounds: 3, change_iterations: 5, discovered_deps: 2, child_questions: 3 }
 decisions:
   tags:
     mode: rule

@@ -11,7 +11,8 @@
 		"unit_rebuilds": 2,
 		"review_rounds": 3,
 		"change_iterations": 5,
-		"discovered_deps": 2
+		"discovered_deps": 2,
+		"child_questions": 3
 	},
 	"decisions": {
 		"tags": {

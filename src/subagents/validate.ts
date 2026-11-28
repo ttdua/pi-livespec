@@ -50,6 +50,7 @@ export function isDispatchData(d: unknown): boolean {
 	if (d.status === "QUESTION") return isStr(d.agentId) && isStr(d.question) && optional(d.finding, isStr);
 	if (d.status === "RETRY") return isStr(d.agentId) && isStr(d.newAgentId) && isNum(d.attempt) && isStr(d.reason) && optional(d.finding, isStr);
 	if (d.status === "ANSWERED") return isStr(d.agentId) && isStr(d.answer);
+	if (d.status === "ABORTED") return isStr(d.agentId) && isStr(d.reason) && optional(d.finding, isStr);
 	return isResultDispatch(d);
 }
 
