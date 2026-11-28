@@ -17,8 +17,8 @@ Blocked by: 1
 
 Blocked by: 1, 2
 
-- [ ] 3.1 `ABORTED` record type, its `isDispatchData` branch (`src/subagents/validate.ts`), its own `dispatchComment` id `.aborted.<agentId>`, and `NON_RUN_STATUSES`; `ANSWERED` gains `basis`; `questionsAsked(marked, agentId)` counting `QUESTION` records of one dispatch across `RETRY` links (`src/subagents/records.ts`); the seam `src/subagents/answer-basis.ts` with `basisFacts(state)` (answered questions, approved amendments, unit `Files`)
-- [ ] 3.2 `loops.child_questions: 3` in `src/packs/agent-skills.yaml` and `tests/fixtures/agent-skills.pack.json`; `child_questions` in `DERIVED_COUNTERS` (`src/engine/counters.ts`)
+- [x] 3.1 `ABORTED` record type, its `isDispatchData` branch (`src/subagents/validate.ts`), its own `dispatchComment` id `.aborted.<agentId>`, and `NON_RUN_STATUSES`; `ANSWERED` gains `basis`; `questionsAsked(marked, agentId)` counting `QUESTION` records of one dispatch across `RETRY` links (`src/subagents/records.ts`); the seam `src/subagents/answer-basis.ts` with `basisFacts(state)` (answered questions, approved amendments, unit `Files`)
+- [x] 3.2 `loops.child_questions: 3` in `src/packs/agent-skills.yaml` and `tests/fixtures/agent-skills.pack.json`; `child_questions` in `DERIVED_COUNTERS` (`src/engine/counters.ts`)
 
 ## 4. subagent_answer and the next step
 
