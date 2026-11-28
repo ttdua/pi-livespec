@@ -31,5 +31,5 @@ Blocked by: 2, 3
 
 Blocked by: 3
 
-- [ ] 5.1 `src/tools/subagent-abort.ts`: refusals (including the loop bound via `stuckSince`), in-flight claim, executor `abort`, one `ABORTED` entry; register in `src/tools/change-tools.ts`
-- [ ] 5.2 Tests: stop a child, unknown id, not an attempt and no respawn, no forge write
+- [x] 5.1 `src/tools/subagent-abort.ts`: refusals (including the loop bound via `stuckSince`), in-flight claim, executor `abort`, one `ABORTED` entry; register in `src/tools/change-tools.ts`
+- [x] 5.2 Tests: stop a child, unknown id, not an attempt and no respawn, no forge write
