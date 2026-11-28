@@ -102,3 +102,34 @@ describe("subagent_abort", () => {
 		expect(await statuses(h)).not.toContain("RETRY");
 	});
 });
+
+describe("abort loop bound anchors", () => {
+	test("a fresh child's abort after abort, stuck report and redispatch is allowed", async () => {
+		const h = await asked({ more: 1 });
+		expect((await h.call("subagent_abort", { id: "agent-1", reason: "r" })).isError).toBeFalsy();
+		await stuckReport(h);
+		await h.call("subagent_dispatch", { role: "implementer", unit: "U1" });
+		const second = h.fake.spawned.at(-1)?.id as string;
+		const ok = await h.call("subagent_abort", { id: second, reason: "r" });
+		expect(ok.isError, textOf(ok)).toBeFalsy();
+	});
+
+	test("an over-budget child needs a stuck report after its latest question, not only after an old abort", async () => {
+		const h = await asked({ more: 3 });
+		await stuckReport(h);
+		for (const n of [1, 2, 3]) await h.call("subagent_answer", { id: "agent-1", answer: `a${n}` });
+		const refused = await h.call("subagent_abort", { id: "agent-1", reason: "r" });
+		expect(refused.isError).toBe(true);
+	});
+
+	test("the card names only subagent_abort once a stuck report follows the over-budget question", async () => {
+		const h = await asked({ more: 3 });
+		for (const n of [1, 2, 3]) await h.call("subagent_answer", { id: "agent-1", answer: `a${n}` });
+		expect(cardState(h).step.next).toContain("spec_stuck");
+		await stuckReport(h);
+		await h.seed("stuck", "S1-answer", { request: "stuck-S1.x", outcome: "approved", choice: "A", notes: "", by: "alice", at: "t", adapter: "forge" });
+		const next = cardState(h).step.next;
+		expect(next).toContain("subagent_abort agent-1");
+		expect(next).not.toContain("spec_stuck");
+	});
+});

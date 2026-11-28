@@ -19,7 +19,7 @@ import { afterForgeWrite, type WriteContext } from "../tools/guard.ts";
 import { runSpecQuestion, type SpecQuestionParams } from "../tools/spec-question.ts";
 import type { AppendInput } from "../ledger/entry.ts";
 import { appendRecord, dispatchDeps, dispatchRequest, findingOf, packetContext, type SubagentToolDeps } from "../tools/subagent-request.ts";
-import { respawnLine, withBudget } from "../tools/subagent-outcome.ts";
+import { questionOutcomeRoute, respawnLine, withBudget } from "../tools/subagent-outcome.ts";
 import { argsOf, type Target, type ToolCtx, warn } from "../tools/subagent-target.ts";
 import { mergeFindings, withRoutes } from "./aggregate.ts";
 import { applyRoutes, QuestionNotSent, type RouteEffects } from "./effects.ts";
@@ -90,8 +90,7 @@ function settledLine(t: Target, outcome: DispatchOutcome): { line: string; stop:
 		case "result":
 			return { line: `${args} settled with ${outcome.result.status} and was recorded.`, stop: !COMPLETED.has(outcome.result.status) };
 		case "question":
-			if (outcome.overBudget === true) return { line: `Child ${outcome.id} (${args}) asks: ${untrusted(outcome.text)}\nIt is past its question budget: send a stuck report with spec_stuck, then stop it with subagent_abort ${outcome.id} "<reason>".`, stop: true };
-			return { line: `Child ${outcome.id} (${args}) asks: ${untrusted(outcome.text)}\nAnswer it with subagent_answer ${outcome.id} "<answer>", then call spec_review again.`, stop: true };
+			return { line: `Child ${outcome.id} (${args}) asks: ${untrusted(outcome.text)}\n${questionOutcomeRoute(outcome)}${outcome.overBudget === true ? "" : " Then call spec_review again."}`, stop: true };
 		case "inline":
 		case "sequential":
 			return { line: `${args} runs inline: ${outcome.reason}. Run ${inlineArgs(t)}.`, stop: true, inline: inlineArgs(t) };

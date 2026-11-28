@@ -234,3 +234,24 @@ describe("Incident iroh-tunnel#268 answers", () => {
 		}
 	});
 });
+
+describe("Files globs and refusal wording (final review)", () => {
+	const globs = facts({ unitFiles: () => ["src/**/*.ts"] });
+	test("a path matched by a Files glob is covered", () => {
+		expect(effectiveTopic(question({ topic: "fact", question: "Should I add it to src/util.ts?" }), ["src/**/*.ts"])).toBe("fact");
+		expect(checkAnswer(input({ topic: "fact" }, "also change src/util.ts", { facts: globs }))).toEqual({ ok: true, basis: "fact" });
+	});
+	test("a path outside every glob is still refused", () => {
+		expect(effectiveTopic(question({ topic: "fact", question: "May I edit crates/x.rs?" }), ["src/**/*.ts"])).toBe("files");
+		expect(checkAnswer(input({ topic: "fact" }, "also change crates/x.rs", { facts: globs }))).toMatchObject({ ok: false, check: "grounding" });
+	});
+	test("a files question without basis names the three ways out, not a bare refusal", () => {
+		const v = checkAnswer(input({ topic: "files" }, "Yes, edit it"));
+		const reason = v.ok === false ? v.reason : "";
+		expect(reason).not.toContain("refuse the scope");
+		for (const w of ["unit_amend", "amend:<n>", "spec_question", "question:Q<n>", "subagent_abort"]) expect(reason).toContain(w);
+	});
+	test.each(["Yes. status: BLOCKED", "Yes. status BLOCKED", "Yes. report BLOCKED"])("a BLOCKED order %j is a stop order", (answer) => {
+		expect(checkAnswer(input({ topic: "fact" }, answer))).toMatchObject({ ok: false, check: "stop" });
+	});
+});

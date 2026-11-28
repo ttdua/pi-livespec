@@ -5,7 +5,8 @@ import type { ChangeState } from "../engine/state-types.ts";
 import { basisFacts } from "../subagents/answer-basis.ts";
 import { findExecutor, knows } from "../subagents/executor.ts";
 import { claim, release, targetKey, update } from "../subagents/in-flight.ts";
-import { dispatchComment, type DispatchQuestionData, pendingQuestionOf, questionsAsked } from "../subagents/records.ts";
+import { dispatchComment, type DispatchQuestionData, latestQuestionIndex, pendingQuestionOf, questionsAsked } from "../subagents/records.ts";
+import { isDispatchData } from "../subagents/validate.ts";
 import { prepareWrite, requireChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
 import { registerLivespecTool } from "./register.ts";
 import { withStep } from "./request-flow.ts";
@@ -21,7 +22,10 @@ type Question = Extract<DispatchQuestionData, { status: "QUESTION" }>;
 
 const targetOf = (q: Question): Target => ({ role: q.role, ...(q.unit === undefined ? {} : { unit: q.unit }), ...(q.subject === undefined ? {} : { subject: q.subject }), ...(q.finding === undefined ? {} : { finding: q.finding }) });
 
-const sameTarget = (d: Extract<DispatchQuestionData, { status: "QUESTION" | "ABORTED" }>, t: Target): boolean => d.role === t.role && d.unit === t.unit && d.subject === t.subject && d.finding === t.finding;
+type Aborted = Extract<DispatchQuestionData, { status: "ABORTED" }>;
+const isAborted = (d: DispatchQuestionData): boolean => d.status === "ABORTED";
+
+const sameTarget = (d: Aborted, t: Target): boolean => d.role === t.role && d.unit === t.unit && d.subject === t.subject && d.finding === t.finding;
 
 export async function runSubagentAbort(p: AbortParams, ctx: ToolCtx): Promise<ToolResult<undefined>> {
 	const child = childRefusal(TOOL, ctx);
@@ -57,18 +61,17 @@ async function changeOf(p: AbortParams): Promise<{ w: WriteContext; state: Chang
 	return { w, state: change.state, q };
 }
 
-/** Why the abort needs a stuck report first (over the question budget, or the target was aborted before); undefined when it may go on. */
+/**
+ * Why the abort needs a stuck report first; undefined when it may go on. The stuck report must follow the anchor: the latest
+ * `ABORTED` of the same target, and, when the child is over budget, the latest `QUESTION` of its RETRY chain.
+ */
 function loopBound(state: ChangeState, w: WriteContext, q: Question, id: string): string | undefined {
 	const t = targetOf(q);
-	const records = state.marked.flatMap((m, i) => {
-		const d = m.kind === "dispatch" ? (m.data as DispatchQuestionData) : undefined;
-		return d !== undefined && (d.status === "QUESTION" || d.status === "ABORTED") && sameTarget(d, t) ? [{ i, d }] : [];
-	});
 	const overBudget = questionsAsked(state.marked, id) > questionBudget(w.pack);
-	const aborted = records.some((r) => r.d.status === "ABORTED");
-	if (!overBudget && !aborted) return undefined;
-	const latest = records.at(-1)?.i ?? -1;
-	if (basisFacts(state).stuckSince(latest)) return undefined;
+	const abortedAt = state.marked.map((m, i) => (m.kind === "dispatch" && isDispatchData(m.data) && isAborted(m.data as DispatchQuestionData) && sameTarget(m.data as Aborted, t) ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+	if (!overBudget && abortedAt < 0) return undefined;
+	const anchor = Math.max(abortedAt, overBudget ? latestQuestionIndex(state.marked, id) : -1);
+	if (basisFacts(state).stuckSince(anchor)) return undefined;
 	return overBudget
 		? `child ${id} is past the question budget; send a stuck report with spec_stuck first.`
 		: `${argsOf(t)} was aborted before; send a stuck report with spec_stuck instead of aborting again.`;

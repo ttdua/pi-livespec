@@ -19,6 +19,7 @@ import { phaseEntryStep, reviewEntriesRunBySpecReview } from "../subagents/phase
 import { dependencyFollowUp } from "../deps/follow-up.ts";
 import { parkedStep } from "../deps/parked.ts";
 import { reviewStep } from "../review/next.ts";
+import { questionRoute } from "../subagents/question-route.ts";
 import { reconcileIncomplete } from "./incomplete-items.ts";
 import { effectiveMode } from "./request-mode.ts";
 import type { ChangeState, CheckResult, Decision, NextStep, SectionName } from "./state-types.ts";
@@ -268,10 +269,8 @@ type PendingChild = NonNullable<ChangeState["subagents"]["pending"]>;
 /** What to do with a child's question: over budget → stuck; a fact → answer; scope over files → amend; the rest → ask the user. */
 function childQuestionNext(agentId: string, question: string, p: PendingChild): string {
 	const head = `Child ${agentId} asks: ${question}`;
-	if (p.overBudget) return `${head} The child has asked ${p.asked} questions, past its budget: send a stuck report with spec_stuck, then stop the child with subagent_abort ${agentId} "<reason>".`;
-	if (p.topic === "fact") return `${head} Answer it with subagent_answer ${agentId} "<answer>".`;
-	if (p.topic === "files") return `${head} It asks to change files outside the unit: raise it with unit_amend, then answer with subagent_answer ${agentId} "<answer>" and basis amend:<n>.`;
-	return `${head} Only the user can decide: raise it with spec_question, then answer with subagent_answer ${agentId} "<answer>" and basis question:Q<n>.`;
+	const route = questionRoute({ id: agentId, overBudget: p.overBudget, stuckSent: p.stuckSent === true, ...(p.topic === undefined ? {} : { topic: p.topic }) });
+	return p.overBudget ? `${head} The child has asked ${p.asked} questions. ${route}` : `${head} ${route}`;
 }
 
 /** Rule 11a: a child waiting on an answer, whatever the phase. */

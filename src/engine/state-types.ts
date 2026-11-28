@@ -94,7 +94,7 @@ export type ChangeState = {
 		/** The `unfamiliar-code` fact, read from the living specs at refresh. */
 		unfamiliar: UnfamiliarFacts;
 		/** `topic` is the effective topic (a path outside the unit's `Files` makes it `files`); `asked` counts the questions of the dispatch. */
-		pending?: { unit?: string; agentId: string; question: string; asked: number; overBudget: boolean; topic?: QuestionTopic };
+		pending?: { unit?: string; agentId: string; question: string; asked: number; overBudget: boolean; stuckSent?: boolean; topic?: QuestionTopic };
 	};
 };
 

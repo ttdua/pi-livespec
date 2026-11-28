@@ -52,7 +52,7 @@ describe("questions from a child", () => {
 	test("question for the user goes to spec_question", async () => {
 		const { out } = await asked("Should the rate limit apply to admins?");
 		expect(textOf(out)).toContain("spec_question");
-		expect(textOf(out)).toContain("only the user can decide");
+		expect(textOf(out)).toContain("Only the user can decide");
 	});
 
 	test("subagent_answer finds a pending child after a session reload", async () => {

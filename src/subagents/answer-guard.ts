@@ -1,5 +1,6 @@
 // Pure answer guard for `subagent_answer`: budget, basis, stop order, then grounding. The first refusal wins.
 // Reads facts only through `BasisFacts`; no I/O.
+import { matchGlob } from "../core/glob.ts";
 import type { BasisFacts } from "./answer-basis.ts";
 import type { QuestionData } from "./records.ts";
 import type { QuestionTopic } from "./roles.ts";
@@ -58,7 +59,7 @@ function basisCheck(i: AnswerCheckInput): string | undefined {
 }
 
 function missingBasis(topic: QuestionTopic): string {
-	if (topic === "files") return "unit_amend: the question asks to change files outside the unit; answer with basis amend:<n> of this unit or refuse the scope";
+	if (topic === "files") return "unit_amend: the question asks to change files outside the unit; raise it with unit_amend and answer with basis amend:<n>, ask spec_question and answer with basis question:Q<n>, or stop the child with subagent_abort";
 	return `spec_question: topic ${topic} needs basis question:Q<n> of a checked question; ask spec_question first`;
 }
 
@@ -75,7 +76,7 @@ function existsCheck(i: AnswerCheckInput, basis: string): string | undefined {
 
 const STOP_START = /^(stop|abort|end)(?![\w-])/i;
 const STOP_PHRASES = [/end this dispatch/i, /end the dispatch/i, /stop this dispatch/i, /do not edit anything/i, /status report only/i];
-const BLOCKED_ORDER = /\b(?:with|report|return|status)\s+BLOCKED\b/;
+const BLOCKED_ORDER = /\b(?:with|report|return|status:?)\s+BLOCKED\b/;
 
 function stopCheck(i: AnswerCheckInput): string | undefined {
 	const order = sentences(i.answer).some((s) => STOP_START.test(s) || STOP_PHRASES.some((p) => p.test(s)) || BLOCKED_ORDER.test(s));
@@ -140,9 +141,9 @@ function isPathShaped(raw: string): boolean {
 	return token.includes("/") || /^[\w-]+\.[A-Za-z0-9]{1,5}$/.test(token);
 }
 
-/** A path is covered when a `Files` entry names it or a directory entry (trailing `/`) contains it. */
+/** A path is covered when a `Files` entry names it, matches it as a glob, or is a directory entry (trailing `/`) containing it. */
 function isCovered(path: string, files: string[]): boolean {
-	return files.some((f) => f === path || (f.endsWith("/") && path.startsWith(f)));
+	return files.some((f) => f === path || (f.endsWith("/") && path.startsWith(f)) || matchGlob(f, path));
 }
 
 function phaseClaim(phase: string): RegExp {

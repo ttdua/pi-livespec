@@ -32,9 +32,12 @@ export function basisFacts(state: ChangeState): BasisFacts {
 		answeredQuestions,
 		approvedAmends: approvedAmends(state.marked),
 		unitFiles: (unit) => files.get(unit),
-		stuckSince: (index) => state.marked.some((m, j) => j > index && isStuckReport(m)),
+		stuckSince: (index) => stuckAfter(state.marked, index),
 	};
 }
+
+/** Whether an own stuck report follows the record at `index` in `marked`. */
+export const stuckAfter = (marked: MarkedComment[], index: number): boolean => marked.some((m, j) => j > index && isStuckReport(m));
 
 /** Approved, not superseded `amendment` results, by their request's `amend:<n>` subject, mapped to the amended unit. */
 function approvedAmends(marked: MarkedComment[]): Map<string, string> {

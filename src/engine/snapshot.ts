@@ -14,7 +14,9 @@ import { readRequests } from "../interaction/requests.ts";
 import { reviewRounds } from "../review/status.ts";
 import { findExecutor } from "../subagents/executor.ts";
 import { effectiveTopic } from "../subagents/answer-guard.ts";
-import { invalidRecords, type PendingQuestion, pendingQuestion, questionsAsked } from "../subagents/records.ts";
+import { stuckAfter } from "../subagents/answer-basis.ts";
+import { childQuestionBudget } from "../subagents/question-route.ts";
+import { invalidRecords, latestQuestionIndex, type PendingQuestion, pendingQuestion, questionsAsked } from "../subagents/records.ts";
 import { invalidLanes, openLanes } from "../subagents/state.ts";
 import type { CommentsCache } from "./comments-cache.ts";
 import { deriveUnitEvidence } from "../evidence/unit-state.ts";
@@ -101,9 +103,6 @@ export function deriveCommentFacts(
 }
 
 /** Executor facts come from the live service; lanes and the pending question only from own comments. */
-/** Questions a child may ask per dispatch when the pack sets no `loops.child_questions`. */
-const DEFAULT_CHILD_QUESTIONS = 3;
-
 function deriveSubagents(marked: MarkedComment[], change: Change, cap: number | undefined): ChangeState["subagents"] {
 	const found = findExecutor();
 	const pending = pendingQuestion(marked);
@@ -118,9 +117,10 @@ function deriveSubagents(marked: MarkedComment[], change: Change, cap: number | 
 
 function pendingOf(marked: MarkedComment[], change: Change, cap: number | undefined, p: PendingQuestion): NonNullable<NonNullable<ChangeState["subagents"]["pending"]>> {
 	const asked = questionsAsked(marked, p.agentId);
+	const overBudget = asked > childQuestionBudget(cap);
 	const files = p.unit === undefined ? undefined : change.units.find((u) => u.id === p.unit)?.files;
 	const topic = effectiveTopic({ status: "QUESTION", role: p.role, ...(p.unit === undefined ? {} : { unit: p.unit }), agentId: p.agentId, question: p.question, ...(p.topic === undefined ? {} : { topic: p.topic }) }, files);
-	return { ...(p.unit === undefined ? {} : { unit: p.unit }), agentId: p.agentId, question: p.question, asked, overBudget: asked > (cap ?? DEFAULT_CHILD_QUESTIONS), ...(topic === undefined ? {} : { topic }) };
+	return { ...(p.unit === undefined ? {} : { unit: p.unit }), agentId: p.agentId, question: p.question, asked, overBudget: overBudget, stuckSent: overBudget && stuckAfter(marked, latestQuestionIndex(marked, p.agentId)), ...(topic === undefined ? {} : { topic }) };
 }
 
 /** Own records from the cached comments and the local ledger, after the first fetch when `d.fetch`. */

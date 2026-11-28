@@ -412,3 +412,10 @@ function retryChain(records: DispatchQuestionData[], agentId: string): Set<strin
 	}
 	return chain;
 }
+
+/** Index in `marked` of the latest `QUESTION` of `agentId`'s dispatch chain (see {@link questionsAsked}); -1 when none. */
+export function latestQuestionIndex(marked: MarkedComment[], agentId: string): number {
+	const dispatches = marked.flatMap((m, i) => (m.kind === "dispatch" && isDispatchData(m.data) ? [{ i, d: m.data as DispatchQuestionData }] : []));
+	const chain = retryChain(dispatches.map((r) => r.d), agentId);
+	return dispatches.filter((r) => r.d.status === "QUESTION" && chain.has(r.d.agentId)).at(-1)?.i ?? -1;
+}

@@ -574,3 +574,30 @@ describe("guard race", () => {
 		expect(claim(targetKey(h.n, { role: "implementer", unit: "U1" }))).toBeUndefined();
 	});
 });
+
+describe("question outcome routing by topic", () => {
+	const t = { role: "implementer" as const, unit: "U1" };
+	const q = (topic?: "fact" | "files" | "requirement", overBudget = false) => ({ kind: "question" as const, id: "agent-1", text: "which?", ...(topic === undefined ? {} : { topic }), ...(overBudget ? { overBudget: true as const } : {}) });
+	test.each([
+		["fact", ["subagent_answer agent-1"], ["spec_question", "unit_amend"]],
+		["files", ["unit_amend", "amend:<n>"], ["spec_question"]],
+		["requirement", ["spec_question", "question:Q<n>"], ["unit_amend"]],
+		[undefined, ["spec_question", "question:Q<n>"], ["unit_amend"]],
+	] as const)("topic %s", async (topic, has, lacks) => {
+		const { outcomeText } = await import("../../src/tools/subagent-outcome.ts");
+		const { outcomeLine } = await import("../../src/review/stages.ts");
+		for (const text of [outcomeText(t, q(topic)), outcomeLine(t, q(topic)).line]) {
+			for (const w of has) expect(text).toContain(w);
+			for (const w of lacks) expect(text).not.toContain(w);
+		}
+	});
+	test("over budget routes to spec_stuck then subagent_abort in both texts", async () => {
+		const { outcomeText } = await import("../../src/tools/subagent-outcome.ts");
+		const { outcomeLine } = await import("../../src/review/stages.ts");
+		for (const text of [outcomeText(t, q("fact", true)), outcomeLine(t, q("fact", true)).line]) {
+			expect(text).toContain("spec_stuck");
+			expect(text).toContain('subagent_abort agent-1 "<reason>"');
+			expect(text).not.toContain("subagent_answer");
+		}
+	});
+});
