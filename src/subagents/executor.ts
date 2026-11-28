@@ -19,6 +19,7 @@ export type SpawnOptionsLike = {
 	excludeExtensionPackages: string[];
 	cwd: string;
 	resultSchema: JsonSchema;
+	questionSchema?: JsonSchema;
 };
 
 export type RecordLike = {
@@ -28,6 +29,8 @@ export type RecordLike = {
 	error?: string;
 	/** The question the child ended its turn with (`ask_parent`); the executor reports it as plain text. */
 	pendingQuestion?: string;
+	/** The child's `ask_parent` payload shaped by `questionSchema`; unvalidated, an older executor omits it. */
+	structuredQuestion?: unknown;
 	structuredResult?: unknown;
 	structuredResultError?: "missing" | "invalid";
 };

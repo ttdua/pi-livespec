@@ -2,7 +2,7 @@
 
 import { type LaunchFacts, parseLaunchFacts, type SpawnOptionsLike } from "./executor.ts";
 import type { Thinking } from "./records.ts";
-import { resultSchema, type Role, type SubagentEntry } from "./roles.ts";
+import { QUESTION_SCHEMA, resultSchema, type Role, type SubagentEntry } from "./roles.ts";
 import type { Packet } from "./source-types.ts";
 
 export const SESSION_CREATED = "subagents:child:session-created";
@@ -48,6 +48,7 @@ export function spawnOptions(
 		excludeExtensionPackages: [...exclusions],
 		cwd: packet.cwd,
 		resultSchema: resultSchema(role),
+		questionSchema: QUESTION_SCHEMA,
 	};
 }
 

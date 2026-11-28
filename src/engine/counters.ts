@@ -8,8 +8,9 @@ export const COUNTER_KIND = "counter" as const;
 /**
  * Derived from own `stale` comments (src/engine/iterations.ts), aggregate review records (src/review/status.ts)
  * and `new-dependency` gate results (src/engine/deps-facts.ts); a counter entry for them is ignored.
+ * `child_questions` is a per-dispatch cap counted from `QUESTION` records (src/subagents/records.ts), never a counter.
  */
-const DERIVED_COUNTERS = new Set(["change_iterations", "review_rounds", "discovered_deps"]);
+const DERIVED_COUNTERS = new Set(["change_iterations", "review_rounds", "discovered_deps", "child_questions"]);
 /** Derived from `progress` decision records (src/evidence/unit-state.ts); a counter entry for it is ignored. */
 const DERIVED_PREFIX = "unit_attempts.";
 

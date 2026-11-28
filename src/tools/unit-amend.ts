@@ -18,8 +18,8 @@ import type { MarkedComment } from "../forge/markers.ts";
 import { untrusted } from "../hooks/phase-card.ts";
 import { validateRequiredBriefing } from "../interaction/briefing.ts";
 import { amendedBody } from "../interaction/amend-body.ts";
-import { type AmendSnapshot, ANSWER_KIND, type ApprovalRequest, type Briefing, type Difficulty, type Subject } from "../interaction/approver.ts";
-import { allRequests, prepareRequest } from "../interaction/requests.ts";
+import { type AmendSnapshot, type ApprovalRequest, type Briefing, type Difficulty, type Subject } from "../interaction/approver.ts";
+import { amendRequestSubjects, prepareRequest } from "../interaction/requests.ts";
 import type { ApproverCtx } from "./approver-for.ts";
 import { blockingStateRefusal } from "../engine/gates.ts";
 import { blockingRequests } from "../engine/request-mode.ts";
@@ -39,7 +39,6 @@ export type AmendPlan = { snapshot: AmendSnapshot; summary: string; current?: { 
 type Contract = { snapshot: AmendSnapshot; current: NonNullable<AmendPlan["current"]> };
 
 const TOOL = "unit_amend";
-const AMEND_PREFIX = "amend:";
 const FORMS = "Call unit_amend as { unit, replacement } to edit, { add: true, replacement } to add, or { drop: true, unit } to drop.";
 
 const BRIEFING_CHOICES = ["approve", "changes", "dismiss"];
@@ -186,12 +185,7 @@ export async function planAmend(state: ChangeState, body: string, form: AmendFor
  * `request` comment, in-session answers only an `answer` comment carrying the request.
  */
 export function amendSubject(state: ChangeState): Subject {
-	const ids = new Set(allRequests(state.marked).filter((r) => r.subject.startsWith(AMEND_PREFIX)).map((r) => r.id));
-	for (const m of state.marked) {
-		const subject = m.kind === ANSWER_KIND ? (m.data as { request?: { subject?: unknown } } | null)?.request?.subject : undefined;
-		if (typeof subject === "string" && subject.startsWith(AMEND_PREFIX)) ids.add(m.id);
-	}
-	return `amend:${ids.size + 1}`;
+	return `amend:${amendRequestSubjects(state.marked).size + 1}`;
 }
 
 /** The light gate request: only the affected unit, with its classification overridable unless it is dropped. */

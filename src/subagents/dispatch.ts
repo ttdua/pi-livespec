@@ -5,7 +5,7 @@ import { checkLaunch, type EventsLike, type Mismatch, spawnOptions, watchLaunch 
 import { dispatchComment, type QuestionLaunch, type Thinking } from "./records.ts";
 import { retryRun, resumeChild } from "./resume.ts";
 import { type DispatchHistory, interpret, type ResultDecision } from "./result.ts";
-import { AGENT_OF, type ReviewSubject, type Role, type SubagentEntry, type SubagentResult } from "./roles.ts";
+import { AGENT_OF, type ReviewSubject, type QuestionTopic, type Role, type SubagentEntry, type SubagentResult } from "./roles.ts";
 import { blockedResult, LAUNCH_MISMATCH, mismatchComment, recordResult, type RecordDeps, type RunFacts } from "./run-record.ts";
 import type { Packet } from "./source-types.ts";
 
@@ -14,7 +14,7 @@ export type Respawn = { from: string; to: string; reason: string };
 
 export type DispatchOutcome = (
 	| { kind: "result"; result: SubagentResult; facts: LaunchFacts; sourcesNamed?: string[] }
-	| { kind: "question"; id: string; text: string }
+	| { kind: "question"; id: string; text: string; topic?: QuestionTopic; overBudget?: true }
 	| { kind: "inline"; reason: string; packet: Packet }
 	| { kind: "sequential"; reason: string }
 	| { kind: "blocked"; reason: string; result?: SubagentResult }
@@ -193,8 +193,8 @@ function questionLaunch(facts: RunFacts): QuestionLaunch {
 export async function finish(deps: DispatchDeps, run: RunFacts, cwd: string, facts: LaunchFacts, decision: Exclude<ResultDecision, { kind: "retry" } | { kind: "return" }>): Promise<DispatchOutcome> {
 	switch (decision.kind) {
 		case "question":
-			await deps.record(dispatchComment({ status: "QUESTION", role: run.role, ...(run.unit === undefined ? {} : { unit: run.unit }), ...(run.subject === undefined ? {} : { subject: run.subject }), ...(run.finding === undefined ? {} : { finding: run.finding }), agentId: run.agentId as string, attempt: run.attempt, question: decision.text, launch: questionLaunch(run) }));
-			return { kind: "question", id: run.agentId as string, text: decision.text };
+			await deps.record(dispatchComment({ status: "QUESTION", role: run.role, ...(run.unit === undefined ? {} : { unit: run.unit }), ...(run.subject === undefined ? {} : { subject: run.subject }), ...(run.finding === undefined ? {} : { finding: run.finding }), agentId: run.agentId as string, attempt: run.attempt, question: decision.text, ...(decision.topic === undefined ? {} : { topic: decision.topic }), launch: questionLaunch(run) }));
+			return { kind: "question", id: run.agentId as string, text: decision.text, ...(decision.topic === undefined ? {} : { topic: decision.topic }) };
 		case "blocked":
 			await recordResult(deps, run, cwd, blockedResult(decision.reason));
 			return { kind: "blocked", reason: decision.reason };

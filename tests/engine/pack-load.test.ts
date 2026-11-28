@@ -73,6 +73,10 @@ describe("default pack", () => {
 		expect(okPack(await load())).toEqual(fixture);
 	});
 
+	test("Default child question budget", async () => {
+		expect(okPack(await load()).loops.child_questions).toBe(3);
+	});
+
 	test("Spot check", async () => {
 		const r = await load();
 		const define = phase(r, "define");
@@ -195,7 +199,7 @@ describe("override merge", () => {
 
 	test("Merge loops", async () => {
 		const r = await load("extends: agent-skills\nloops: { review_rounds: 5 }\n");
-		expect(okPack(r).loops).toEqual({ unit_attempts: 3, unit_rebuilds: 2, review_rounds: 5, change_iterations: 5, discovered_deps: 2 });
+		expect(okPack(r).loops).toEqual({ unit_attempts: 3, unit_rebuilds: 2, review_rounds: 5, change_iterations: 5, discovered_deps: 2, child_questions: 3 });
 	});
 
 	test("Error points at override", async () => {

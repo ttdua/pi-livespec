@@ -19,7 +19,7 @@ import { afterForgeWrite, type WriteContext } from "../tools/guard.ts";
 import { runSpecQuestion, type SpecQuestionParams } from "../tools/spec-question.ts";
 import type { AppendInput } from "../ledger/entry.ts";
 import { appendRecord, dispatchDeps, dispatchRequest, findingOf, packetContext, type SubagentToolDeps } from "../tools/subagent-request.ts";
-import { respawnLine } from "../tools/subagent-outcome.ts";
+import { questionOutcomeRoute, respawnLine, withBudget } from "../tools/subagent-outcome.ts";
 import { argsOf, type Target, type ToolCtx, warn } from "../tools/subagent-target.ts";
 import { mergeFindings, withRoutes } from "./aggregate.ts";
 import { applyRoutes, QuestionNotSent, type RouteEffects } from "./effects.ts";
@@ -90,7 +90,7 @@ function settledLine(t: Target, outcome: DispatchOutcome): { line: string; stop:
 		case "result":
 			return { line: `${args} settled with ${outcome.result.status} and was recorded.`, stop: !COMPLETED.has(outcome.result.status) };
 		case "question":
-			return { line: `Child ${outcome.id} (${args}) asks: ${untrusted(outcome.text)}\nAnswer it with subagent_answer ${outcome.id} "<answer>", then call spec_review again.`, stop: true };
+			return { line: `Child ${outcome.id} (${args}) asks: ${untrusted(outcome.text)}\n${questionOutcomeRoute(outcome)}${outcome.overBudget === true ? "" : " Then call spec_review again."}`, stop: true };
 		case "inline":
 		case "sequential":
 			return { line: `${args} runs inline: ${outcome.reason}. Run ${inlineArgs(t)}.`, stop: true, inline: inlineArgs(t) };
@@ -124,7 +124,7 @@ async function dispatchAll(c: StageCtx, targets: Target[], label: string): Promi
 	const settled = await fanOut(requests.map((r) => () => runDispatch(d, r.request)), c.signal);
 	const lines = settled.map((s, i) => {
 		const t = (requests[i] as { target: Target }).target;
-		return s.status === "fulfilled" ? outcomeLine(t, s.value) : { line: `${argsOf(t)} failed: ${s.reason instanceof Error ? s.reason.message : String(s.reason)}.`, stop: true };
+		return s.status === "fulfilled" ? outcomeLine(t, withBudget(s.value, c.state, c.w.pack)) : { line: `${argsOf(t)} failed: ${s.reason instanceof Error ? s.reason.message : String(s.reason)}.`, stop: true };
 	});
 	const inline = lines.flatMap((l) => (l.inline === undefined ? [] : [l.inline]));
 	const cancelled = settled.some((s) => s.status === "fulfilled" && s.value.kind === "cancelled");

@@ -609,6 +609,14 @@ describe("unit evidence rules", () => {
 		const s = state("build", NO_QUESTION, { counters: facts.counters, evidence: facts.evidence });
 		expect(nextStep(pack, s).counters).toContainEqual({ name: "unit_attempts.U3", value: 2, cap: 3 });
 	});
+
+	test("Child questions is not a counter", () => {
+		const counter: MarkedComment = { source: "forge", ref: "k", kind: "counter", id: "child_questions", author: "bot", data: { value: 9 } };
+		const facts = deriveCommentFacts([counter], parseChange(NO_QUESTION), { iterations: 5, unitAttempts: 3, reviewRounds: 3 });
+		expect(pack.loops.child_questions).toBe(3);
+		const s = state("build", NO_QUESTION, { counters: facts.counters, evidence: facts.evidence });
+		expect(nextStep(pack, s).counters.map((c) => c.name)).not.toContain("child_questions");
+	});
 });
 
 describe("build loop with subagents", () => {
@@ -759,7 +767,7 @@ describe("build loop with subagents", () => {
 	});
 
 	test("an unanswered child question is the next step", () => {
-		const question = { unit: "U3", agentId: "a1", question: "Which config file?" };
+		const question = { unit: "U3", agentId: "a1", question: "Which config file?", asked: 1, overBudget: false, topic: "fact" as const };
 		const step = nextStep(pack, build("U3", [], { subagents: ok({ pending: question }) }));
 		expect(step.pendingChild).toEqual({ agentId: "a1", question: "Which config file?" });
 		expect(step.next).toContain("a1");

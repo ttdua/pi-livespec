@@ -4,6 +4,7 @@ import type { LedgerKind } from "../../src/core/record-kinds.ts";
 import type { AppendInput } from "../../src/ledger/entry.ts";
 import { ledgerRecord } from "../helpers/ledger.ts";
 import { agg, aggregate } from "../review/review-fixtures.ts";
+import { implemented } from "./helpers.ts";
 import { answeredFindingKeys } from "../../src/subagents/records.ts";
 import { isDispatchData } from "../../src/subagents/validate.ts";
 import { type MarkedComment, parseMarked, writeMarked } from "../../src/forge/markers.ts";
@@ -23,6 +24,7 @@ import {
 	isFallbackChild,
 	pendingQuestionFor,
 	pendingQuestionOf,
+	questionsAsked,
 	latestDispatch,
 	pendingQuestion,
 	rebuttalComment,
@@ -421,5 +423,60 @@ describe("answeredFindingKeys aliases", () => {
 		const entry = { ...aggregate([agg()]), from: "501" };
 		const questions = [{ id: "Q1", checked: true, text: "Review finding:501:0 needs a decision" }] as never;
 		expect([...answeredFindingKeys(questions, [entry])]).toEqual([`${entry.ref}:0`]);
+	});
+});
+
+describe("aborted records and the question budget", () => {
+	const aborted = { status: "ABORTED", role: "implementer", unit: "U1", agentId: "a1", attempt: 1, reason: "over budget" } as const;
+	const q = (agentId: string, over: object = {}) => mark(dispatchComment({ status: "QUESTION", role: "implementer", unit: "U1", agentId, attempt: 1, question: "?", ...over } as never));
+	const retry = (agentId: string, newAgentId: string) => mark(dispatchComment({ status: "RETRY", role: "implementer", unit: "U1", agentId, newAgentId, attempt: 1, reason: "r" }));
+
+	it("validates ABORTED", () => {
+		expect(isDispatchData({ status: "ABORTED", role: "implementer", agentId: "a1", reason: "r" })).toBe(true);
+		expect(isDispatchData({ status: "ABORTED", role: "implementer", agentId: "a1" })).toBe(false);
+		expect(isDispatchData({ status: "ABORTED", role: "implementer", reason: "r" })).toBe(false);
+		expect(isDispatchData({ status: "ABORTED", role: "verifier", agentId: "a1", reason: "r", finding: 3 })).toBe(false);
+	});
+
+	it("an ABORTED record has its own id, apart from the attempt's run record", () => {
+		const id = dispatchComment(aborted).id;
+		expect(id).toBe("dispatch.U1.implementer.1.aborted.a1");
+		expect(id).not.toBe(implemented("U1").id);
+	});
+
+	it("Abort is not an attempt", () => {
+		const marked = [q("a1"), mark(dispatchComment(aborted))];
+		expect(nextAttempt(marked, "implementer", "U1")).toBe(1);
+		expect(latestDispatch(marked, "U1")).toBeUndefined();
+	});
+
+	it("an ABORTED record ends the pending question", () => {
+		const marked = [q("a1"), mark(dispatchComment(aborted))];
+		expect(pendingQuestionOf(marked, "a1")).toBeUndefined();
+		expect(pendingQuestion(marked)).toBeUndefined();
+	});
+
+	it("questionsAsked counts raw records: a resumed child's questions share one id", () => {
+		const marked = [q("a1"), q("a1"), q("a1")];
+		expect(current(marked)).toHaveLength(1);
+		expect(questionsAsked(marked, "a1")).toBe(3);
+	});
+
+	it("questionsAsked follows RETRY links both ways and ignores other dispatches", () => {
+		const marked = [q("a1"), retry("a1", "a2"), q("a2"), q("b1"), q("b1")];
+		expect(questionsAsked(marked, "a1")).toBe(2);
+		expect(questionsAsked(marked, "a2")).toBe(2);
+		expect(questionsAsked(marked, "b1")).toBe(2);
+	});
+
+	it("questionsAsked follows a RETRY chain transitively", () => {
+		const marked = [q("a1"), retry("a1", "a2"), q("a2"), retry("a2", "a3"), q("a3")];
+		expect(questionsAsked(marked, "a1")).toBe(3);
+		expect(questionsAsked(marked, "a3")).toBe(3);
+	});
+
+	it("questionsAsked skips invalid dispatch records", () => {
+		const bad: MarkedComment = { source: "forge", ref: "x", kind: "dispatch", id: "dispatch.U1.implementer.1.question.a1", author: "me", data: { status: "QUESTION", role: "implementer", agentId: "a1" } };
+		expect(questionsAsked([bad, q("a1")], "a1")).toBe(1);
 	});
 });

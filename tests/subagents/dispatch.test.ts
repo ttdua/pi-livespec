@@ -8,7 +8,7 @@ import { needsContextCount, nextAttempt, nextRound } from "../../src/subagents/r
 import { current, dispatchComment, findingSummaryComment, latestDispatch } from "../../src/subagents/records.ts";
 import { mark } from "./helpers.ts";
 import { isDispatchData } from "../../src/subagents/validate.ts";
-import { checkSchema, resultSchema } from "../../src/subagents/roles.ts";
+import { checkSchema, QUESTION_SCHEMA, resultSchema } from "../../src/subagents/roles.ts";
 import type { Packet } from "../../src/subagents/source-types.ts";
 import { applied, done, fakeExecutor, unpublish } from "./fake-executor.ts";
 
@@ -50,6 +50,17 @@ describe("launch options", () => {
 		expect(o.metadata).toEqual({ owner: "livespec", change: "c", role: "implementer", packet: "a".repeat(64), unit: "U3", difficulty: "medium" });
 		expect(o.resultSchema).toEqual(resultSchema("implementer"));
 		expect(o).not.toHaveProperty("model");
+	});
+
+	test("implementer launch asks for a question topic", () => {
+		const o = spawnOptions(packet(), "implementer", undefined, "medium", 0, [], { change: "c", unit: "U3" });
+		expect(o.questionSchema).toEqual(QUESTION_SCHEMA);
+		expect(QUESTION_SCHEMA).toEqual({
+			type: "object",
+			properties: { topic: { type: "string", enum: ["fact", "scope", "requirement", "contract", "acceptance", "phase", "files", "other"] } },
+			required: ["topic"],
+			additionalProperties: false,
+		});
 	});
 
 	test("raised after a failure", () => {
@@ -512,6 +523,27 @@ describe("runDispatch", () => {
 		const out = await runDispatch(d, request());
 		expect(out).toEqual({ kind: "question", id: "agent-1", text: "Which config file?" });
 		expect(posted[0]?.data).toMatchObject({ status: "QUESTION", agentId: "agent-1", question: "Which config file?" });
+	});
+
+	test("topic recorded", async () => {
+		const fake = fakeExecutor({ records: [{ pendingQuestion: "Expand U2?", structuredQuestion: { topic: "files" } }] });
+		const { d, posted } = deps(fake);
+		await runDispatch(d, request());
+		expect(posted[0]?.data).toMatchObject({ status: "QUESTION", question: "Expand U2?", topic: "files" });
+	});
+
+	test("older executor: no topic key", async () => {
+		const fake = fakeExecutor({ records: [{ pendingQuestion: "Expand U2?" }] });
+		const { d, posted } = deps(fake);
+		await runDispatch(d, request());
+		expect(posted[0]?.data).not.toHaveProperty("topic");
+	});
+
+	test("invalid topic ignored", () => {
+		const h = { needsContext: 0, retries: 0, returns: 0, respawned: false };
+		const q = (structuredQuestion?: unknown) => interpret({ id: "a", status: "completed", pendingQuestion: "Expand U2?", structuredQuestion }, packet(), "implementer", h);
+		expect(q({ topic: "files" })).toEqual({ kind: "question", text: "Expand U2?", topic: "files" });
+		for (const bad of [{ topic: "nope" }, 42, undefined, null]) expect(q(bad)).toEqual({ kind: "question", text: "Expand U2?" });
 	});
 
 	test("unreachable commits are not counted", async () => {

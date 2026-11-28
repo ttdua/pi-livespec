@@ -154,7 +154,7 @@ describe("nextStage refusals", () => {
 
 	test("a child question waits for subagent_answer", () => {
 		const s = at([]);
-		expect(reason({ ...s, subagents: { ...s.subagents, pending: { agentId: "agent-3", question: "q?" } } })).toContain("subagent_answer");
+		expect(reason({ ...s, subagents: { ...s.subagents, pending: { agentId: "agent-3", question: "q?", asked: 1, overBudget: false, topic: "fact" } } })).toContain("subagent_answer");
 	});
 
 	test("the cap blocks a start but not the later stages", () => {

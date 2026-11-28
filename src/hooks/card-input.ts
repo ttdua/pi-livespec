@@ -145,7 +145,7 @@ async function changeState(session: Session, pack: Pack, n: number, warning: str
 	const forge = session.forge;
 	const comments = session.comments;
 	if (forge === undefined || comments === undefined) throw new Error(FORGE_NOT_CONNECTED);
-	const caps = { iterations: pack.loops.change_iterations, unitAttempts: pack.loops.unit_attempts, reviewRounds: pack.loops.review_rounds, discoveredDeps: pack.loops.discovered_deps };
+	const caps = { iterations: pack.loops.change_iterations, unitAttempts: pack.loops.unit_attempts, reviewRounds: pack.loops.review_rounds, discoveredDeps: pack.loops.discovered_deps, childQuestions: pack.loops.child_questions };
 	const snapshot = await readChangeSnapshot({ forge, ledger: session.ledger, fetch, isReadOnly: () => forge.isReadOnly(), git: session.git, comments, caps }, n);
 	const ship = await shipFor(session, snapshot);
 	const { checks, unrun } = await evaluateChecks(pack, snapshot, { root: session.cwd, git: session.git, ...(ship === undefined ? {} : { ship }) });
