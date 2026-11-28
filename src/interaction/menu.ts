@@ -30,11 +30,17 @@ export function menuEntries<T>(choices: MenuChoice<T>[], recommended?: string): 
 export const BRIEFING_HEADING: Record<Briefing["author"], string> = {
 	agent: "Agent recommendation (agent-authored, advisory)",
 	rule: "Livespec rule recommendation",
+	stored: "Stored agent report (livespec-filled text, advisory)",
 };
+
+/** The heading of a briefing by `author`; an author this version does not know reads as the agent's. */
+export function briefingHeading(author: string): string {
+	return Object.hasOwn(BRIEFING_HEADING, author) ? BRIEFING_HEADING[author as Briefing["author"]] : BRIEFING_HEADING.agent;
+}
 
 /** The briefing lines, not neutralised; `recommended` is shown by the label of the choice it names. */
 export function briefingLines(b: Briefing, recommendedLabel?: string): string[] {
-	const lines = [BRIEFING_HEADING[b.author], b.summary];
+	const lines = [briefingHeading(b.author), b.summary];
 	if (b.watch && b.watch.length > 0) lines.push("Watch:", ...b.watch.map((w) => `- ${w}`));
 	if (b.recommended !== undefined) lines.push(`Recommended: ${recommendedLabel ?? b.recommended}`);
 	if (b.rationale !== undefined) lines.push(`Why: ${b.rationale}`);

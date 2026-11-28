@@ -6,14 +6,10 @@
 import type { ApprovalRequest, Briefing } from "./approver.ts";
 import { neutralise } from "./briefing.ts";
 import { gateChoices } from "./describe-actions.ts";
+import { briefingHeading } from "./menu.ts";
 import { failingWaivableOf } from "./waive-rule.ts";
 
 type Row = { choice: string; description: string; command: string; recommended: boolean };
-
-const BRIEFING_HEADING: Record<Briefing["author"], string> = {
-	agent: "Agent recommendation (agent-authored, advisory)",
-	rule: "Livespec rule recommendation",
-};
 
 // --- escaping ------------------------------------------------------------------------
 
@@ -130,7 +126,7 @@ function recommendedLabel(r: ApprovalRequest, b: Briefing): string | undefined {
 function briefing(r: ApprovalRequest): string[] {
 	const b = r.briefing ?? r.record.briefing;
 	if (b === undefined) return [];
-	return [`### ${BRIEFING_HEADING[b.author] ?? BRIEFING_HEADING.agent}`, "", ...quote(inert(briefingLines(b, recommendedLabel(r, b)).join("\n")))];
+	return [`### ${briefingHeading(b.author)}`, "", ...quote(inert(briefingLines(b, recommendedLabel(r, b)).join("\n")))];
 }
 
 function questionId(r: ApprovalRequest): string {

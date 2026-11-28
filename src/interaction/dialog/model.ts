@@ -3,7 +3,7 @@
 
 import type { ApprovalRequest, Briefing, Difficulty, RequestOption } from "../approver.ts";
 import { type GateChoice, gateChoices } from "../describe-actions.ts";
-import { BRIEFING_HEADING, briefingLines, ENTRY_LABELS, orderRecommended } from "../menu.ts";
+import { briefingHeading, briefingLines, ENTRY_LABELS, orderRecommended } from "../menu.ts";
 import { failingWaivableOf } from "../waive-rule.ts";
 import { sanitize } from "./sanitize.ts";
 
@@ -79,7 +79,7 @@ function entriesOf(r: ApprovalRequest, kind: DialogKind, choices: GateChoice[]):
 function briefingOf(b: Briefing | undefined, labels: { id: string; label: string }[]): DialogModel["briefing"] {
 	if (b === undefined) return undefined;
 	const label = labels.find((c) => c.id === b.recommended)?.label;
-	return { heading: BRIEFING_HEADING[b.author], lines: briefingLines(b, label).slice(1).flatMap((l) => sanitize(l).split("\n")) };
+	return { heading: briefingHeading(b.author), lines: briefingLines(b, label).slice(1).flatMap((l) => sanitize(l).split("\n")) };
 }
 
 function statusOf(r: ApprovalRequest): DialogModel["status"] {

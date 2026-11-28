@@ -69,6 +69,16 @@ describe("buildModel", () => {
 		expect(m.briefing?.lines).toContain("Recommended: request changes");
 	});
 
+	test("stored briefing heading", () => {
+		const m = buildModel(request({ briefing: { summary: "S", author: "stored" } }));
+		expect(m.briefing?.heading).toBe("Stored agent report (livespec-filled text, advisory)");
+	});
+
+	test("unknown author falls back to the agent heading", () => {
+		const m = buildModel(request({ briefing: { summary: "S", author: "future" as unknown as Briefing["author"] } }));
+		expect(m.briefing?.heading).toBe("Agent recommendation (agent-authored, advisory)");
+	});
+
 	test("rule briefing heading", () => {
 		const m = buildModel(request({ briefing: { summary: "S", author: "rule" } }));
 		expect(m.briefing?.heading).toBe("Livespec rule recommendation");

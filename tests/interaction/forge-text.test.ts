@@ -158,6 +158,18 @@ describe("renderForgeRequest", () => {
 		expect(checks).toBeLessThan(text.indexOf(AGENT_HEADING));
 	});
 
+	test("Stored briefing not labelled as agent-authored", () => {
+		const r = request({ subject: "gate:define", briefing: { summary: "H", author: "stored" } });
+		const text = renderForgeRequest(r);
+		expect(text).toContain("### Stored agent report (livespec-filled text, advisory)");
+		expect(text).not.toContain("agent-authored");
+	});
+
+	test("Unknown briefing author falls back to the agent heading", () => {
+		const r = request({ subject: "gate:define", briefing: { summary: "H", author: "future" as unknown as Briefing["author"] } });
+		expect(renderForgeRequest(r)).toContain(`### ${AGENT_HEADING}`);
+	});
+
 	test("Rule briefing not labelled as agent", () => {
 		const options = [
 			{ id: "x", label: "x" },
