@@ -116,23 +116,28 @@ function editedPaths(text: string): string[] {
 		if (verb === null || NEGATION.test(s.slice(0, verb.index))) return [];
 		return s
 			.split(/\s+/)
-			.map((t) => t.replace(/^[`"'(]+|[`"'),:]+$/g, ""))
+			.map((t) => t.replace(/^[`"'(]+|[`"'),:]+$/g, "").replace(TRAILING_PUNCTUATION, ""))
 			.filter(isPathShaped);
 	});
 }
 
-/**
- * A path-shaped token, narrowed so prose does not match:
- * - never a URL (`://`) or a pure number (`2.5`);
- * - with `/`: not an alternation of two plain words (`and/or`, `true/false`);
- * - with `.`: `name.ext`, the ext alphabetic 1-5 chars, the name not a lone `e` or `i` (`e.g`, `i.e`).
- * Known limit: a two-word directory without extension (`lib/utils`) is read as an alternation.
- */
-function isPathShaped(token: string): boolean {
+// Non-paths that look like paths. Each list is closed; a token must match a whole entry, case-insensitively.
+/** Prose alternations written with a slash: `and/or`, `true/false`. */
+const ALTERNATION_WORDS = new Set(["and/or", "either/or", "true/false", "yes/no", "on/off", "read/write", "input/output", "client/server", "before/after", "start/end", "open/close", "enable/disable"]);
+/** Product names with a dot in them: `Node.js`, `ASP.NET`. */
+const PRODUCT_NAMES = new Set(["node.js", "vue.js", "next.js", "nuxt.js", "deno.js", "three.js", "d3.js", "chart.js", "express.js", "asp.net", "vb.net"]);
+/** Latin abbreviations followed by a dot in prose. `e.ts` and `i.ts` remain paths. */
+const ABBREVIATIONS = new Set(["e.g", "i.e"]);
+
+const TRAILING_PUNCTUATION = /[,;:)?!.]+$/;
+
+/** A path-shaped token: contains `/`, or is `name.ext` with an alphanumeric 1-5 char extension, minus the listed non-paths. */
+function isPathShaped(raw: string): boolean {
+	const token = raw.replace(TRAILING_PUNCTUATION, "");
+	const lower = token.toLowerCase();
 	if (token.includes("://") || /^[\d.]+$/.test(token)) return false;
-	if (token.includes("/")) return !/^[A-Za-z]+\/[A-Za-z]+$/.test(token);
-	const ext = /^([\w-]+)\.([A-Za-z]{1,5})$/.exec(token);
-	return ext !== null && !/^[ei]$/.test(ext[1] ?? "");
+	if (ALTERNATION_WORDS.has(lower) || PRODUCT_NAMES.has(lower) || ABBREVIATIONS.has(lower)) return false;
+	return token.includes("/") || /^[\w-]+\.[A-Za-z0-9]{1,5}$/.test(token);
 }
 
 /** A path is covered when a `Files` entry names it or a directory entry (trailing `/`) contains it. */
