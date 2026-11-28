@@ -223,7 +223,7 @@ describe("subagent-dispatch tools", () => {
 		});
 	});
 
-	test.each(["subagent_dispatch", "subagent_answer", "subagent_packet", "subagent_record", "finding_rebut", "forge_read"])("called in a child refuses: %s", async (tool) => {
+	test.each(["subagent_dispatch", "subagent_answer", "subagent_abort", "subagent_packet", "subagent_record", "finding_rebut", "forge_read"])("called in a child refuses: %s", async (tool) => {
 		const h = await subagentHarness();
 		const t = h.pi.tools.get(tool);
 		expect(t, `${tool} is registered`).toBeDefined();

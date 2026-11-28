@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MarkedComment } from "../../src/forge/markers.ts";
+import { registerSubagentAbort } from "../../src/tools/subagent-abort.ts";
 import { registerSubagentAnswer } from "../../src/tools/subagent-answer.ts";
 import { registerSubagentDispatch } from "../../src/tools/subagent-dispatch.ts";
 import { registerSubagentPacket } from "../../src/tools/subagent-packet.ts";
@@ -33,6 +34,7 @@ export async function subagentHarness(o: { units?: UnitSpec[]; executor?: Parame
 	const deps = { home: () => home };
 	registerSubagentDispatch(h.pi.api as never, deps);
 	registerSubagentAnswer(h.pi.api as never, deps);
+	registerSubagentAbort(h.pi.api as never);
 	registerSubagentPacket(h.pi.api as never);
 	registerSubagentRecord(h.pi.api as never, deps);
 	await h.session.refresh();

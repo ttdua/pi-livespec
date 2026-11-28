@@ -28,6 +28,7 @@ import { registerSpecReview } from "./spec-review.ts";
 import { registerSpecStatus } from "./spec-status.ts";
 import { registerSpecStuck } from "./spec-stuck.ts";
 import { registerSpecWrite } from "./spec-write.ts";
+import { registerSubagentAbort } from "./subagent-abort.ts";
 import { registerSubagentAnswer } from "./subagent-answer.ts";
 import { registerSubagentDispatch } from "./subagent-dispatch.ts";
 import { registerSubagentPacket } from "./subagent-packet.ts";
@@ -54,6 +55,7 @@ export function registerChangeTools(pi: ExtensionAPI): void {
 	registerSpecStuck(pi);
 	registerSubagentDispatch(pi);
 	registerSubagentAnswer(pi);
+	registerSubagentAbort(pi);
 	registerSubagentPacket(pi);
 	registerSubagentRecord(pi);
 	registerSpecReview(pi);
