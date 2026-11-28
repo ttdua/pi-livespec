@@ -159,7 +159,11 @@ describe("renderForgeRequest", () => {
 	});
 
 	test("Stored briefing not labelled as agent-authored", () => {
-		const r = request({ subject: "gate:define", briefing: { summary: "H", author: "stored" } });
+		const options = [
+			{ id: "A", label: "retry", description: "Try once more." },
+			{ id: "B", label: "re-plan", description: "Re-plan the unit." },
+		];
+		const r = request({ subject: "stuck:S1", kind: "stuck", snapshot: { id: "S1" }, options, briefing: { summary: "Stuck at U3.", recommended: "A", rationale: "Filled by livespec.", author: "stored" } });
 		const text = renderForgeRequest(r);
 		expect(text).toContain("### Stored agent report (livespec-filled text, advisory)");
 		expect(text).not.toContain("agent-authored");
@@ -168,6 +172,14 @@ describe("renderForgeRequest", () => {
 	test("Unknown briefing author falls back to the agent heading", () => {
 		const r = request({ subject: "gate:define", briefing: { summary: "H", author: "future" as unknown as Briefing["author"] } });
 		expect(renderForgeRequest(r)).toContain(`### ${AGENT_HEADING}`);
+	});
+
+	test("Unknown author on the record only (read-back) falls back to the agent heading", () => {
+		const r = request({ subject: "gate:define", briefing: { summary: "H", author: "future" as unknown as Briefing["author"] } });
+		const readBack: ApprovalRequest = { ...r, briefing: undefined };
+		delete readBack.briefing;
+		expect(readBack.record.briefing?.author).toBe("future");
+		expect(renderForgeRequest(readBack)).toContain(`### ${AGENT_HEADING}`);
 	});
 
 	test("Rule briefing not labelled as agent", () => {
