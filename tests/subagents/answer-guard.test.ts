@@ -116,6 +116,42 @@ describe("Stop orders refused", () => {
 	});
 });
 
+describe("Path-shaped tokens are not prose", () => {
+	test("and/or alternation in a fact answer passes", () => {
+		expect(checkAnswer(input({ topic: "fact" }, "Add logging and/or metrics"))).toEqual({ ok: true, basis: "fact" });
+	});
+
+	test("true/false alternation passes", () => {
+		expect(checkAnswer(input({ topic: "fact" }, "Change it to true/false"))).toEqual({ ok: true, basis: "fact" });
+	});
+
+	test("URL in an edit sentence passes", () => {
+		expect(checkAnswer(input({ topic: "fact" }, "Add the schema from https://example.com/docs"))).toEqual({ ok: true, basis: "fact" });
+	});
+
+	test("e.g. abbreviation passes", () => {
+		expect(checkAnswer(input({ topic: "fact" }, "Add a retry, e.g. in the client"))).toEqual({ ok: true, basis: "fact" });
+	});
+
+	test("numeric version passes", () => {
+		expect(checkAnswer(input({ topic: "fact" }, "Add version 2.5 support"))).toEqual({ ok: true, basis: "fact" });
+	});
+
+	test("question with and/or stays fact", () => {
+		expect(effectiveTopic(question({ topic: "fact", question: "Should I add retries and/or timeouts?" }), ["src/a.ts"])).toBe("fact");
+	});
+
+	test("stop check ignores End-to-end and Stop-gap prose", () => {
+		expect(checkAnswer(input({ topic: "fact" }, "End-to-end tests are in tests/e2e"))).toEqual({ ok: true, basis: "fact" });
+		expect(checkAnswer(input({ topic: "fact" }, "Stop-gap measures are in src/x"))).toEqual({ ok: true, basis: "fact" });
+	});
+
+	test("real paths are still detected", () => {
+		expect(effectiveTopic(question({ topic: "fact", question: "May I edit crates/tunnel/src/main.rs?" }), ["src/a.ts"])).toBe("files");
+		expect(checkAnswer(input({ topic: "fact" }, "also change src/b.ts"))).toMatchObject({ ok: false, check: "grounding" });
+	});
+});
+
 describe("Grounded answers", () => {
 	test("phase claim for another phase is refused", () => {
 		expect(checkAnswer(input({ topic: "fact" }, "Phase is plan; use the project config"))).toMatchObject({ ok: false, check: "grounding" });

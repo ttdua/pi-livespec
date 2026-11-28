@@ -73,7 +73,7 @@ function existsCheck(i: AnswerCheckInput, basis: string): string | undefined {
 	return `unit_amend: ${basis} is not an approved amendment of this question's unit; answer with an amendment of that unit`;
 }
 
-const STOP_START = /^(stop|abort|end)\b/i;
+const STOP_START = /^(stop|abort|end)(?![\w-])/i;
 const STOP_PHRASES = [/end this dispatch/i, /end the dispatch/i, /stop this dispatch/i, /do not edit anything/i, /status report only/i];
 const BLOCKED_ORDER = /\b(?:with|report|return|status)\s+BLOCKED\b/;
 
@@ -121,8 +121,18 @@ function editedPaths(text: string): string[] {
 	});
 }
 
+/**
+ * A path-shaped token, narrowed so prose does not match:
+ * - never a URL (`://`) or a pure number (`2.5`);
+ * - with `/`: not an alternation of two plain words (`and/or`, `true/false`);
+ * - with `.`: `name.ext`, the ext alphabetic 1-5 chars, the name not a lone `e` or `i` (`e.g`, `i.e`).
+ * Known limit: a two-word directory without extension (`lib/utils`) is read as an alternation.
+ */
 function isPathShaped(token: string): boolean {
-	return token.includes("/") || /^[\w-]+\.\w+$/.test(token);
+	if (token.includes("://") || /^[\d.]+$/.test(token)) return false;
+	if (token.includes("/")) return !/^[A-Za-z]+\/[A-Za-z]+$/.test(token);
+	const ext = /^([\w-]+)\.([A-Za-z]{1,5})$/.exec(token);
+	return ext !== null && !/^[ei]$/.test(ext[1] ?? "");
 }
 
 /** A path is covered when a `Files` entry names it or a directory entry (trailing `/`) contains it. */
