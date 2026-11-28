@@ -16,7 +16,7 @@
 - **Branch**: `subagent_answer`
 - **Base branch**: `main`
 - **Final state**: `pr-updated`
-- **PR URL**: `N/A` (no PR yet; the push creates the remote branch)
+- **PR URL**: `https://github.com/ttdua/pi-livespec/pull/83`
 
 ---
 
@@ -31,7 +31,7 @@ Deviation from the finalize instruction, per the project `AGENTS.md` (Worktrunk 
 
 ## PR comment
 
-- **PR comment status**: `skipped (no PR)`
+- **PR comment status**: `posted` (https://github.com/ttdua/pi-livespec/pull/83#issuecomment-7246305638)
 
 ---
 
@@ -55,4 +55,4 @@ Deviation from the finalize instruction, per the project `AGENTS.md` (Worktrunk 
 
 ## Next step
 
-Open a PR for `subagent_answer` against `main` (or wait for PR code review if one is opened). After approval, run `/opsx-archive` on this feature branch, push the archive commits to update the PR, then merge the PR (`gh pr merge --squash --delete-branch` or GitHub UI); that single merge lands implementation and archive into `main`.
+Wait for PR code review on #83. After approval, run `/opsx-archive` on this feature branch, push the archive commits to update the PR, then merge the PR (`gh pr merge --squash --delete-branch` or GitHub UI); that single merge lands implementation and archive into `main`.
