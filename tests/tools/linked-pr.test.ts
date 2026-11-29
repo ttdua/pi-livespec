@@ -134,7 +134,7 @@ describe("C2 change_ship polls feedback first", () => {
 
 	test("a failing check that appeared after the last push is ingested and the draft stays a draft", async () => {
 		const { h, pr } = await draftShipReady();
-		await h.world.seedStatus(h.git("rev-parse", "HEAD"), { context: "ci/test", state: "failure" } as never);
+		await h.world.seedStatus(h.git("rev-parse", "HEAD"), { name: "ci/test", state: "failure" });
 		const out = await h.call("change_ship");
 		expect(out.isError, textOf(out)).toBe(true);
 		expect(textOf(out)).toContain("feedback");
