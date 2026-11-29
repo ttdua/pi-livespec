@@ -40,8 +40,9 @@ export async function openDraftMode(w: WriteContext, state: ChangeState, push: P
 	if (pushFailure !== undefined) return refusePush(pushFailure);
 	const rendered = await renderSurfaces(w.forge, state);
 	const opened = await openOrAdoptPullRequest({ forge: w.forge, login, change: n, head: branch, base, title: rendered.title, body: rendered.body, draft: true });
-	if ("refused" in opened) return refusePush(opened.refused);
-	if ("failed" in opened) return failPush(`the branch ${branch} was pushed, but ${opened.failed}; run ${PUSH_TOOL} again.`);
+	// Both are found after the push, so neither says "nothing was pushed" (pull-request-surface "Pull request rendering on push").
+	if ("refused" in opened) return failPush(`the branch ${branch} was pushed, but ${opened.refused} The draft was not opened; run ${PUSH_TOOL} again once that is resolved.`);
+	if ("failed" in opened) return failPush(`the branch ${branch} was pushed, but ${opened.failed}; the draft was not opened; run ${PUSH_TOOL} again.`);
 	const { pr, adopted } = opened;
 	const line = await writePrLine(w.forge, n, pr.number, PUSH_TOOL);
 	await afterForgeWrite(w.session, n);

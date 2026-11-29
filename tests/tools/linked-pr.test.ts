@@ -340,3 +340,37 @@ describe("I7 change_ship publish is resumable", () => {
 		expect((await h.world.forge.listComments(n)).find((c) => c.id === twin.id)?.body).toContain("twin");
 	});
 });
+
+describe("M2 partial success is reported", () => {
+	test("a foreign pull request that appears after the push says the branch was pushed", async () => {
+		let calls = 0;
+		let world: MemoryWorld | undefined;
+		const h = await shipReady({
+			phase: "build",
+			noShipGate: true,
+			forge: (w) => {
+				world = w;
+				return new Proxy(w.forge, {
+					get: (t, k) => {
+						const v = Reflect.get(t, k) as unknown;
+						if (k === "listPullRequests") {
+							return async (q: Parameters<Forge["listPullRequests"]>[0]) => {
+								// The pre-push check sees none; the open step right after the push sees a foreign one.
+								if (++calls === 2) await w.seedPullRequest({ head: q.head ?? "", body: "mine" });
+								return t.listPullRequests(q);
+							};
+						}
+						return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+					},
+				});
+			},
+		});
+		expect(world).toBeDefined();
+		const out = await runChangePush({}, { poll: SKIP });
+		const text = out.content[0]?.text ?? "";
+		expect(out.isError).toBe(true);
+		expect(text).toContain("was pushed");
+		expect(text).not.toContain("Nothing was pushed");
+		expect(originRefs(h.origin, { ignoreLedger: true })).toContain(`refs/heads/${branchOf(h)}`);
+	});
+});
