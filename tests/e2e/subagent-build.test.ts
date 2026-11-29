@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { registerSessionHooks } from "../../src/hooks/session.ts";
 import { getSession, setSession } from "../../src/hooks/session-store.ts";
 import { fakeContent } from "../hooks/helpers.ts";
-import { commitAll, writeIn } from "../helpers/repo.ts";
+import { commitAll, withTrailer, writeIn } from "../helpers/repo.ts";
 import { done, type Spawned, unpublish } from "../subagents/fake-executor.ts";
 import { cleanupDirs, textOf, type ToolOut } from "../tools/helpers.ts";
 import { footerIds, type SubagentHarness, subagentHarness } from "../tools/subagent-helpers.ts";
@@ -34,7 +34,7 @@ const honest: Work = async (role, unitId, cwd, prompt) => {
 	const sources_used = footerIds(prompt);
 	if (role !== "implementer") return { status: "DONE", notes: "clean", discoveries: [], sources_used, findings: [] };
 	await writeIn(cwd, `src/${unitId.toLowerCase()}.ts`, `export const ${unitId.toLowerCase()} = 1;\n`);
-	commitAll(cwd, `implement ${unitId}`);
+	commitAll(cwd, withTrailer(`implement ${unitId}`, unitId));
 	return done({ sources_used });
 };
 

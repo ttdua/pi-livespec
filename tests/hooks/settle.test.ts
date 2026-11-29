@@ -268,9 +268,9 @@ describe("settle-continuation", () => {
 		expect((await s.settle())?.continue).toBe(true);
 		expect((await incompletes(h))[0]?.data.items).toEqual(["U3 is started", "U4 is started"]);
 		// Both receipts move the change to review, and the next run clears the comment.
-		await h.commit({ "src/u3.ts": "x\n" });
+		await h.commit({ "src/u3.ts": "x\n" }, "work", "U3");
 		expect((await h.finish("U3")).isError).toBeFalsy();
-		await h.commit({ "src/u4.ts": "x\n" });
+		await h.commit({ "src/u4.ts": "x\n" }, "work", "U4");
 		expect((await h.finish("U4")).isError).toBeFalsy();
 		expect((await h.world.forge.getIssue(h.n)).labels).toContain("livespec:phase/review");
 		await s.settled();

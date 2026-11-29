@@ -47,7 +47,7 @@ async function preRun(env: VerifyEnv, u: Unit, verify: string, head: string, gre
 	if (verdict === cls && cls !== expected) {
 		return { refused: `${TOOL} refused: Verify was ${cls} (exit ${run.exit}) at HEAD, but ${u.id} must be ${expected} before the work. ${WRONG_CLASS_OPTIONS}\n${unitResult(run.output)}` };
 	}
-	const data: StartData = { unit: u.id, digest: unitDigest(u), verify, pre: { sha: head, exit: run.exit as number, verdict, output: run.output } };
+	const data: StartData = { unit: u.id, digest: unitDigest(u), verify, pre: { sha: head, exit: run.exit as number, verdict, output: run.output }, trailers: true };
 	if (u.kind === "refactor") data.refactor = true;
 	return data;
 }
@@ -64,7 +64,7 @@ async function startUnit(c: UnitCall): Promise<ToolResult<undefined>> {
 	if (afterPending !== undefined) return afterPending;
 	const refactor = refactorPendingRefusal(u, pending);
 	if (refactor !== undefined) return c.refuse(refactor);
-	const data = pending ? ({ unit: u.id, digest: unitDigest(u), verify, pre: { sha: head }, pending: true } as StartData) : await preRun(env, u, verify, head, greenVerdict(state, u.id));
+	const data = pending ? ({ unit: u.id, digest: unitDigest(u), verify, pre: { sha: head }, pending: true, trailers: true } as StartData) : await preRun(env, u, verify, head, greenVerdict(state, u.id));
 	if ("refused" in data) return c.refuse(data.refused);
 	const beforeWrite = c.cancelled();
 	if (beforeWrite !== undefined) return beforeWrite;

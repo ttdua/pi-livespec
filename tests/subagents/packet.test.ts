@@ -36,6 +36,15 @@ describe("layout", () => {
 		for (const word of ["tick", "push", "forge", "Files"]) expect(text.slice(text.indexOf("## Task"))).toContain(word);
 	});
 
+	test("Packet names the trailer", async () => {
+		const world = await makeWorld();
+		const packet = await build(world, "implementer", "U3");
+		const task = packet.text.slice(packet.text.indexOf("## Task"));
+		expect(task).toContain("Livespec-Unit: U3");
+		expect(task.indexOf("### Files")).toBeLessThan(task.indexOf("Livespec-Unit: U3"));
+		expect(prefix(packet)).not.toContain("Livespec-Unit");
+	});
+
 	test("the footer carries the hash and every source version", async () => {
 		const world = await makeWorld();
 		const packet = await build(world, "implementer", "U3");

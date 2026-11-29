@@ -149,3 +149,15 @@ export function unitInvariantRefusal(state: ChangeState, pack: Pack, unit: strin
 export function unitFinishRefusal(state: ChangeState, pack: Pack, unit: string, mode: FinishMode): string | undefined {
 	return firstRefusal(mode === "reconcile" ? RECONCILE_RULES : RUN_RULES, state, pack, unit);
 }
+
+/**
+ * Why `unit_finish` refuses the commits of `unit` for their `Livespec-Unit` trailer, or undefined: only for a unit
+ * whose start recorded `trailers` (`required`); a commit without the trailer or with another unit's is named by short SHA.
+ */
+export function trailerRefusal(unit: string, commits: { sha: string; unit?: string }[], required: boolean): string | undefined {
+	if (!required) return undefined;
+	const bad = commits.filter((c) => c.unit !== unit);
+	if (bad.length === 0) return undefined;
+	const named = bad.map((c) => `${c.sha.slice(0, 7)} (${c.unit === undefined ? "no trailer" : `names ${c.unit}`})`).join(", ");
+	return `unit_finish refused: every commit of ${unit} must carry the trailer \`Livespec-Unit: ${unit}\`, but ${named} ${bad.length === 1 ? "does" : "do"} not. Add it with \`git commit --amend --trailer "Livespec-Unit: ${unit}"\` for the last commit, or reword the others with \`git rebase -i\`, then run unit_finish ${unit} again. Nothing was run or recorded.`;
+}

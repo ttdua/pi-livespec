@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, test } from "vitest";
 import { gatePayload } from "../../src/engine/gate-payload.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
-import { writeIn } from "../helpers/repo.ts";
+import { withTrailer, writeIn } from "../helpers/repo.ts";
 import { seedSummary, warning } from "./finding-helpers.ts";
 import { cleanupDirs, textOf } from "./helpers.ts";
 import { buildPacket, changeName } from "../../src/subagents/packet.ts";
@@ -117,7 +117,7 @@ describe("review-findings at unit_finish", () => {
 		h.git("switch", "-q", "livespec/per-ip-cap");
 		await writeIn(h.root, "main.txt", "m\n");
 		h.git("add", "-A");
-		h.git("commit", "-q", "-m", "main");
+		h.git("commit", "-q", "-m", withTrailer("main", "U1"));
 		h.git("merge", "--no-ff", "-q", "-m", "merge lane", side);
 		await h.session.refresh();
 		await seedSummary(h, { head: side });
@@ -205,7 +205,7 @@ describe("freshness at unit_finish", () => {
 		h.git("switch", "-q", "livespec/per-ip-cap");
 		await writeIn(h.root, "main.txt", "m\n");
 		h.git("add", "-A");
-		h.git("commit", "-q", "-m", "main");
+		h.git("commit", "-q", "-m", withTrailer("main", "U1"));
 		h.git("merge", "--no-ff", "-q", "-m", "merge lane", side);
 		await h.session.refresh();
 		const out = await h.finish("U1");

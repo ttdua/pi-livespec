@@ -29,6 +29,27 @@ describe("evidence records", () => {
 		expect(receiptComment("U1.abd", receipt)).toEqual({ kind: "receipt", id: "U1.abd", data: receipt });
 	});
 
+	test("records without trailers or commits stay valid, and the new fields round-trip", () => {
+		const withNew = { ...start, trailers: true as const };
+		const receiptNew = { ...receipt, commits: ["c".repeat(40)] };
+		const marked = [
+			ledgerRecord(startComment("U1.a", start), { ref: "c1" }),
+			ledgerRecord(startComment("U1.b", withNew), { ref: "c2" }),
+			ledgerRecord(receiptComment("U1.c", receipt), { ref: "c3" }),
+			ledgerRecord(receiptComment("U1.d", receiptNew), { ref: "c4" }),
+		];
+		expect(readStarts(marked).map((r) => r.trailers)).toEqual([undefined, true]);
+		expect(readReceipts(marked).map((r) => r.commits)).toEqual([undefined, ["c".repeat(40)]]);
+	});
+
+	test("malformed trailers and commits are rejected", () => {
+		const raw = (kind: string, data: unknown) => ({ ref: "c1", source: "ledger" as const, author: "bot", kind, id: "U1.x", data });
+		expect(readStarts([raw("unit-start", { ...start, trailers: false })])).toEqual([]);
+		expect(readStarts([raw("unit-start", { ...start, trailers: "yes" })])).toEqual([]);
+		expect(readReceipts([raw("receipt", { ...receipt, commits: "abc" })])).toEqual([]);
+		expect(readReceipts([raw("receipt", { ...receipt, commits: [1] })])).toEqual([]);
+	});
+
 	test("newEvidenceId", () => {
 		expect(newEvidenceId("U1", new Date())).toMatch(/^U1\.[0-9a-z]+$/);
 		expect(newEvidenceId("U1", new Date(36))).toBe("U1.10");

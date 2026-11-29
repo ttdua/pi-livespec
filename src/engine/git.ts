@@ -97,6 +97,8 @@ export interface Git {
 	subjects(from: string, to: string): Promise<string[]>;
 	/** `git log --reverse --format=%H%x00%B%x00 <range>`: each commit's SHA and full message, oldest first. */
 	messages(range: string): Promise<{ sha: string; message: string }[]>;
+	/** `git log --first-parent --no-merges --reverse --format=%H%x00%B%x1e <range>`: a unit's commits with full messages, oldest first. */
+	unitRangeCommits(range: string): Promise<{ sha: string; message: string }[]>;
 	/** `git add -A`: every tracked and untracked file that git does not ignore. */
 	addAll(): Promise<void>;
 	/** `git commit -m <message>` (with `--allow-empty` when asked); returns the new HEAD. */
@@ -182,6 +184,16 @@ function commitMessages(out: string | undefined): { sha: string; message: string
 	const fields = (out ?? "").split("\0");
 	const commits: { sha: string; message: string }[] = [];
 	for (let i = 0; i + 1 < fields.length; i += 2) commits.push({ sha: (fields[i] as string).trim(), message: (fields[i + 1] as string).trim() });
+	return commits;
+}
+
+/** `%H%x00%B%x1e` log output: SHA and message per record. */
+function unitRangeParse(out: string | undefined): { sha: string; message: string }[] {
+	const commits: { sha: string; message: string }[] = [];
+	for (const record of (out ?? "").split("\x1e")) {
+		const at = record.indexOf("\0");
+		if (at >= 0) commits.push({ sha: record.slice(0, at).trim(), message: record.slice(at + 1).trim() });
+	}
 	return commits;
 }
 
@@ -350,6 +362,7 @@ export function createGit(root: string, exec: GitExec = defaultGitExec): Git {
 		isTracked: async (path) => (await run(["ls-files", "--error-unmatch", "--", path], EXIT_NOT_TRACKED)) !== undefined,
 		subjects: async (from, to) => lines(await run(["log", "--reverse", "--no-merges", "--format=%s", END_OF_OPTIONS, `${from}..${to}`])),
 		messages: async (range) => commitMessages(await run(["log", "--reverse", "--format=%H%x00%B%x00", END_OF_OPTIONS, range])),
+		unitRangeCommits: async (range) => unitRangeParse(await run(["log", "--first-parent", "--no-merges", "--reverse", "--format=%H%x00%B%x1e", END_OF_OPTIONS, range])),
 		addAll: async () => {
 			await run(["add", "-A"]);
 		},
