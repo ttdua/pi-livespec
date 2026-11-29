@@ -49,11 +49,11 @@ Blocked by: 1, 4
 
 Blocked by: 3, 5
 
-- [ ] 6.1 `pollTarget` accepts `build` (`src/ship/feedback-poll.ts`); build mode routes items (Files match for located comments, newest trailered commit for checks, `needs-decision` → no unit plus a question) and appends `finding-summary` entries with `role`/`subject` `pull-request`, `feedback_keys`; no `review-run`, `stale` or move
-- [ ] 6.2 Check recovery: a `pull-request` entry with no finding at `check:<name>` when a previously failing check passes on the new pushed head
-- [ ] 6.3 `ingestedKeys` reads `feedback_keys` of `pull-request` summaries; `completedReviewAt` and unit-review readers ignore them (`src/subagents/records.ts`); resolution by a later unit review at a descendant HEAD for located unit findings
-- [ ] 6.4 Freshness before finish skips surface comments and ingested pull request comments (`src/subagents/` freshness check)
-- [ ] 6.5 Tests for pull-request-feedback "Feedback poll", "Feedback round", "Build feedback round", review-findings "Pull request findings during build", subagent-packets "Freshness before finish" scenarios
+- [x] 6.1 `pollTarget` accepts `build` (`src/ship/feedback-poll.ts`); build mode routes items (Files match for located comments, newest trailered commit for checks, `needs-decision` → no unit plus a question) and appends `finding-summary` entries with `role`/`subject` `pull-request`, `feedback_keys`; no `review-run`, `stale` or move
+- [x] 6.2 Check recovery: a `pull-request` entry with no finding at `check:<name>` when a previously failing check passes on the new pushed head
+- [x] 6.3 `ingestedKeys` reads `feedback_keys` of `pull-request` summaries; `completedReviewAt` and unit-review readers ignore them (`src/subagents/records.ts`); resolution by a later unit review at a descendant HEAD for located unit findings
+- [x] 6.4 Freshness before finish skips surface comments and ingested pull request comments (`src/subagents/` freshness check)
+- [x] 6.5 Tests for pull-request-feedback "Feedback poll", "Feedback round", "Build feedback round", review-findings "Pull request findings during build", subagent-packets "Freshness before finish" scenarios
 
 ## 7. Build next steps and change state
 
