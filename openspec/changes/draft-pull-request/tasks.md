@@ -68,9 +68,9 @@ Blocked by: 5, 6
 
 Blocked by: 1, 5
 
-- [ ] 8.1 `change_close --abandon` accepts D/drop with an own open draft: comment the reason, `closePullRequest`, then close as today; refuse a ready open pull request (`src/tools/change-close.ts`, `src/ship/close.ts`)
-- [ ] 8.2 discovered-dependencies follow-up text names the draft close
-- [ ] 8.3 Tests for the change-close "Closed without merge" scenarios
+- [x] 8.1 `change_close --abandon` accepts D/drop with an own open draft: comment the reason, `closePullRequest`, then close as today; refuse a ready open pull request (`src/tools/change-close.ts`, `src/ship/close.ts`)
+- [x] 8.2 discovered-dependencies follow-up text names the draft close
+- [x] 8.3 Tests for the change-close "Closed without merge" scenarios
 
 ## 9. Small-fix status line
 
