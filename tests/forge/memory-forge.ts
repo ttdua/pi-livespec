@@ -142,7 +142,7 @@ export class MemoryWorld implements ContractWorld {
 			title: pr.title ?? `pull ${number}`,
 			body: pr.body ?? "",
 			author: pr.author ?? OTHER_LOGIN,
-			draft: false,
+			draft: pr.draft ?? false,
 			reviewers: [],
 			files: pr.files ?? [],
 			reviews: [],

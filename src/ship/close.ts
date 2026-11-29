@@ -63,6 +63,7 @@ export function closeRefusal(state: ChangeState, abandon: string | undefined): s
 	const pr = state.pr;
 	if (abandon !== undefined) {
 		if (abandon.trim() === "") return "the abandon reason is empty.";
+		if (/^<!-- livespec:/m.test(abandon)) return "the abandon reason holds a marker line (<!-- livespec:); remove it.";
 		if (pr === undefined && droppedWithoutPr(state)) return undefined;
 		if (pr === undefined) return "the change has no readable pull request to abandon, and no new-dependency result chose D with drop.";
 		if (pr.state === "open" && !pr.merged && dropChosen(state)) return pr.draft ? undefined : `pull request #${pr.number} is open and not a draft; a human closes #${pr.number} on the forge first.`;

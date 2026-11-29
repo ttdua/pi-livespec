@@ -258,8 +258,8 @@ describe("change_close", () => {
 	});
 
 	/** A started change in build with no `PR` line; with `choice`, an approved `new-dependency` result choosing it. */
-	async function noPr(choice?: { id: string; action: string }): Promise<ToolHarness> {
-		const h = await shipReady({ config: FORGE_CHAIN, noShipGate: true });
+	async function noPr(choice?: { id: string; action: string }, forge?: (world: MemoryWorld) => Forge): Promise<ToolHarness> {
+		const h = await shipReady({ config: FORGE_CHAIN, noShipGate: true, ...(forge ? { forge } : {}) });
 		await h.world.dropLabel("livespec:phase/ship");
 		await h.world.forge.addLabels?.(h.n, ["livespec:phase/build"]);
 		if (choice) {
@@ -284,11 +284,11 @@ describe("change_close", () => {
 	});
 
 	/** A change with `PR: #n` naming an open pull request (draft unless `ready`), after an approved D/drop. */
-	async function dropWithPr(o: { ready?: boolean; author?: string } = {}): Promise<{ h: ToolHarness; pr: number }> {
-		const h = await noPr({ id: "D", action: "drop" });
+	async function dropWithPr(o: { ready?: boolean; author?: string; forge?: (world: MemoryWorld) => Forge } = {}): Promise<{ h: ToolHarness; pr: number }> {
+		const h = await noPr({ id: "D", action: "drop" }, o.forge);
 		const pr = o.author === undefined
 			? (await h.world.forge.createPullRequest({ head: "livespec/per-ip-cap", base: "main", title: "t", body: `Refs #${h.n}`, draft: o.ready !== true })).number
-			: await h.world.seedPullRequest({ head: "livespec/per-ip-cap", author: o.author });
+			: await h.world.seedPullRequest({ head: "livespec/per-ip-cap", author: o.author, draft: true });
 		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace(/^Branch:/m, `PR: #${pr}\nBranch:`));
 		await h.session.comments?.invalidate(h.n);
 		await h.session.refresh();
@@ -310,21 +310,49 @@ describe("change_close", () => {
 		expect(await issueState(h, h.n)).toBe("closed");
 	});
 
-	test("retry after the close posts no second comment", async () => {
-		const { h, pr } = await dropWithPr();
-		await h.world.forge.createComment(pr, "<!-- livespec:surface:abandon -->\nearlier");
-		await h.world.forge.closePullRequest(pr);
-		const out = await h.call("change_close", { abandon: "wrong direction" });
-		expect(out.isError, textOf(out)).toBeFalsy();
+	test("retry after a failed close posts no second comment", async () => {
+		let failures = 1;
+		const closeFails = (world: MemoryWorld): Forge =>
+			new Proxy(world.forge, {
+				get: (t, k) => {
+					if (k === "closePullRequest") {
+						return async (n: number) => {
+							if (failures-- > 0) throw new Error("boom");
+							return t.closePullRequest(n);
+						};
+					}
+					const v = Reflect.get(t, k) as unknown;
+					return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+				},
+			});
+		const { h, pr } = await dropWithPr({ forge: closeFails });
+		const first = await h.call("change_close", { abandon: "wrong direction" });
+		expect(first.isError).toBe(true);
 		expect(await abandonComments(h, pr)).toHaveLength(1);
+		expect((await h.world.forge.getPullRequest(pr)).state).toBe("open");
+		expect(await issueState(h, h.n)).toBe("open");
+		const second = await h.call("change_close", { abandon: "wrong direction" });
+		expect(second.isError, textOf(second)).toBeFalsy();
+		expect(await abandonComments(h, pr)).toHaveLength(1);
+		expect((await h.world.forge.getPullRequest(pr)).state).toBe("closed");
 		expect(await issueState(h, h.n)).toBe("closed");
+	});
+
+	test("a reason holding a marker line is refused up front", async () => {
+		const { h, pr } = await dropWithPr();
+		const out = await h.call("change_close", { abandon: "x\n<!-- livespec:gate:y -->" });
+		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain("change_close refused");
+		expect(textOf(out)).toContain("marker line");
+		expect((await h.world.forge.getPullRequest(pr)).state).toBe("open");
+		expect(await ofKind(h, "close-summary")).toEqual([]);
 	});
 
 	test("Ready pull request not closed by abandon", async () => {
 		const { h, pr } = await dropWithPr({ ready: true });
 		const out = await h.call("change_close", { abandon: "x" });
 		expect(out.isError).toBe(true);
-		expect(textOf(out)).toContain("human closes");
+		expect(textOf(out)).toContain(`is open and not a draft; a human closes #${pr} on the forge first`);
 		expect((await h.world.forge.getPullRequest(pr)).state).toBe("open");
 		expect(await abandonComments(h, pr)).toEqual([]);
 		expect(await ofKind(h, "close-summary")).toEqual([]);
@@ -335,7 +363,9 @@ describe("change_close", () => {
 		const { h, pr } = await dropWithPr({ author: OTHER_LOGIN });
 		const out = await h.call("change_close", { abandon: "x" });
 		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain(`draft pull request #${pr} was not opened by ${BOT_LOGIN}`);
 		expect((await h.world.forge.getPullRequest(pr)).state).toBe("open");
+		expect(await abandonComments(h, pr)).toEqual([]);
 	});
 
 	test("Abandon refused without a pull request or drop", async () => {

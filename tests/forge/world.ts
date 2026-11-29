@@ -30,6 +30,8 @@ export interface SeedPullRequest {
 	state?: "open" | "closed";
 	merged?: boolean;
 	files?: string[];
+	/** Memory world only; defaults to false. */
+	draft?: boolean;
 }
 
 export interface SeedReview {
