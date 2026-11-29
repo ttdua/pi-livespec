@@ -76,15 +76,15 @@ Blocked by: 1, 5
 
 Blocked by: none
 
-- [ ] 9.1 `fixPullRequestBody` first line `Status: tests passed at <short sha> · lane <outcome>` (`src/fix/pr-body.ts`)
-- [ ] 9.2 Tests for small-fix-lane "Fix pull request body" scenarios and pull-request-surface "No status comment on a fix"
+- [x] 9.1 `fixPullRequestBody` first line `Status: tests passed at <short sha> · lane <outcome>` (`src/fix/pr-body.ts`)
+- [x] 9.2 Tests for small-fix-lane "Fix pull request body" scenarios and pull-request-surface "No status comment on a fix"
 
 ## 10. #59 follow-up tests
 
 Blocked by: none
 
-- [ ] 10.1 `tests/ledger/records.test.ts` "No ledger": `readOwnRecords` with no `refs/livespec/<n>` returns no ledger records and no warning
-- [ ] 10.2 `tests/forge/ledger-kinds-static.test.ts`: scan `src/**/*.ts` and fail on `writeMarked`/`registerKind` with a ledger kind literal or a ledger `AppendInput` helper passed to `createComment`
+- [x] 10.1 `tests/ledger/records.test.ts` "No ledger": `readOwnRecords` with no `refs/livespec/<n>` returns no ledger records and no warning
+- [x] 10.2 `tests/forge/ledger-kinds-static.test.ts`: scan `src/**/*.ts` and fail on `writeMarked`/`registerKind` with a ledger kind literal or a ledger `AppendInput` helper passed to `createComment`
 
 ## 11. Docs
 
