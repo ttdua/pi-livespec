@@ -15,8 +15,8 @@
 
 - **Branch**: `issue-60`
 - **Base branch**: `main`
-- **Final state**: `pr-updated` (feature branch pushed; no PR existed at push time, see PR comment)
-- **PR URL**: N/A (no PR for `issue-60` yet)
+- **Final state**: `pr-open`
+- **PR URL**: https://github.com/ttdua/pi-livespec/pull/89
 
 ---
 
@@ -29,7 +29,7 @@
 
 ## PR comment
 
-- **PR comment status**: `skipped (no PR)`
+- **PR comment status**: `posted`
 
 ---
 
