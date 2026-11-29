@@ -29,10 +29,10 @@ Blocked by: none
 
 Blocked by: 2, 3
 
-- [ ] 4.1 Pure `renderPullRequest` and `renderStatus` in `src/ship/pr-surface.ts`: checklist `- [ ] **U<n>** title`, `<details>` per unit, Durable docs, review result, `Refs #<n>`, generated-by line; neutralize markers, `</details>`, task items and closing keywords from issue text; status table and the 15 newest milestones derived per D2
-- [ ] 4.2 Replace `src/ship/pr-body.ts` `pullRequestBody` with the renderer (keep `neutralizeClosing`/`closingReferences` exports)
-- [ ] 4.3 `publishSurface` helper: versioned body write with one retry, find-or-create the status comment by marker and login (oldest wins), result reports failures without throwing
-- [ ] 4.4 Tests for every pull-request-surface scenario
+- [x] 4.1 Pure `renderPullRequest` and `renderStatus` in `src/ship/pr-surface.ts`: checklist `- [ ] **U<n>** title`, `<details>` per unit, Durable docs, review result, `Refs #<n>`, generated-by line; neutralize markers, `</details>`, task items and closing keywords from issue text; status table and the 15 newest milestones derived per D2
+- [x] 4.2 Replace `src/ship/pr-body.ts` `pullRequestBody` with the renderer (keep `neutralizeClosing`/`closingReferences` exports)
+- [x] 4.3 `publishSurface` helper: versioned body write with one retry, find-or-create the status comment by marker and login (oldest wins), result reports failures without throwing
+- [x] 4.4 Tests for every pull-request-surface scenario
 
 ## 5. change_push from build and change_ship promotion
 
