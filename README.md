@@ -206,7 +206,7 @@ For each ready unit the card says `Build U<n>`. The loop is:
 
 **The draft pull request.** The approved plan gate is the permission to push. The first `change_push` in `build` pushes the branch, opens a draft pull request (on Gitea the title gets a `WIP: ` prefix), writes `PR: #<n>` on the issue and posts the status comment. Later pushes happen at milestones, not per commit: after a unit is finished (the card names the push while a done unit is unpushed), or whenever you want CI on the work in progress.
 
-Each push re-renders the pull request body (a unit checklist with a folded `<details>` per unit, and `Refs #<issue>`) and edits one status comment in place: a unit table with state, commits, verify evidence and CI run, and the last 15 milestones. Every unit commit carries `Livespec-Unit: U<n>`; `unit_finish` refuses without it and the receipt lists the unit's commits.
+Each push re-renders the pull request body (a unit checklist with a folded `<details>` per unit, and `Refs #<issue>`) and edits one status comment in place: a unit table with state, commits, verify evidence and CI run, and the last 15 milestones. Every unit commit carries `Livespec-Unit: U<n>`; `unit_finish` refuses without it for units started by this version, and the receipt lists the unit's commits.
 
 Feedback on the draft during build becomes unit findings. A failing check blocks its unit until it passes on a later push; a comment becomes a question. A finding that no unit owns is fixed by a unit added with `unit_amend --add` (`Fixes: finding:<ref>:<index>`), or rebutted. The change stays in `build`.
 
@@ -241,7 +241,7 @@ After you approve, the agent runs `change_ship`. It pushes the reviewed commit, 
 
 **You merge the pull request on the forge.** livespec never merges. On the next refresh the card says to move to `close`, and the agent runs `change_close`: it posts a summary, ticks the change in its initiative (if any) and closes the issue.
 
-To abandon a change instead, close its pull request without merging and ask the agent to run `change_close --abandon <reason>`. `change_close --abandon` closes the change's own draft pull request for you, but never a ready one: close that one yourself first. A change dropped through option D of [Workflow 4](#workflow-4-a-dependency-found-mid-build) can be abandoned without a pull request.
+To abandon a change instead, close its pull request without merging and ask the agent to run `change_close --abandon <reason>`. `change_close --abandon` closes the change's own draft pull request only after a dropped dependency (option D). Otherwise, and for a ready pull request, close it yourself first. A change dropped through option D of [Workflow 4](#workflow-4-a-dependency-found-mid-build) can be abandoned without a pull request.
 
 ## Human gates: what to read and how to answer
 

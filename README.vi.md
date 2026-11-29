@@ -208,7 +208,7 @@ Với mỗi unit sẵn sàng, card ghi `Build U<n>`. Vòng lặp là:
 
 **Draft pull request.** Approve plan gate chính là sự cho phép push. `change_push` đầu tiên trong `build` push branch, mở một draft pull request (trên Gitea, title có tiền tố `WIP: `), ghi `PR: #<n>` lên issue và đăng status comment. Các lần push sau diễn ra theo milestone, không theo từng commit: sau khi một unit xong (card nêu việc push khi còn unit đã xong chưa được push), hoặc bất cứ lúc nào bạn muốn CI chạy trên phần đang làm dở.
 
-Mỗi lần push render lại body của pull request (checklist unit, mỗi unit một `<details>` gập lại, và `Refs #<issue>`) và sửa tại chỗ một status comment: bảng unit với trạng thái, commit, bằng chứng verify và CI run, cùng 15 milestone gần nhất. Mọi commit của unit mang `Livespec-Unit: U<n>`; `unit_finish` từ chối nếu thiếu, và receipt liệt kê các commit của unit.
+Mỗi lần push render lại body của pull request (checklist unit, mỗi unit một `<details>` gập lại, và `Refs #<issue>`) và sửa tại chỗ một status comment: bảng unit với trạng thái, commit, bằng chứng verify và CI run, cùng 15 milestone gần nhất. Mọi commit của unit mang `Livespec-Unit: U<n>`; `unit_finish` từ chối nếu thiếu (với unit được start bởi phiên bản này), và receipt liệt kê các commit của unit.
 
 Feedback trên draft trong lúc build thành finding của unit. Check fail sẽ chặn unit của nó cho đến khi pass ở lần push sau; comment thành câu hỏi. Finding không thuộc unit nào được xử lý bằng một unit thêm qua `unit_amend --add` (`Fixes: finding:<ref>:<index>`), hoặc phản bác. Change vẫn ở `build`.
 
@@ -243,7 +243,7 @@ Sau khi bạn duyệt, agent chạy `change_ship`. Tool này push commit đã re
 
 **Bạn merge pull request trên forge.** livespec không bao giờ merge. Ở lần refresh tiếp theo, card ghi chuyển sang `close`, và agent chạy `change_close`: đăng bản tóm tắt, tick change trong initiative (nếu có) và đóng issue.
 
-Để bỏ change, hãy đóng pull request mà không merge, rồi bảo agent chạy `change_close --abandon <reason>`. `change_close --abandon` tự đóng draft pull request của change, nhưng không bao giờ đóng pull request ready: bạn hãy đóng cái đó trước. (Change bị bỏ qua lựa chọn D của [Luồng 4](#luồng-4-phát-hiện-dependency-giữa-lúc-build) có thể abandon mà không cần pull request.)
+Để bỏ change, hãy đóng pull request mà không merge, rồi bảo agent chạy `change_close --abandon <reason>`. `change_close --abandon` chỉ tự đóng draft pull request của change sau một dependency bị bỏ (lựa chọn D). Các trường hợp khác, và mọi pull request ready, bạn hãy tự đóng trước. (Change bị bỏ qua lựa chọn D của [Luồng 4](#luồng-4-phát-hiện-dependency-giữa-lúc-build) có thể abandon mà không cần pull request.)
 
 ## Human gate: đọc gì và trả lời thế nào
 
