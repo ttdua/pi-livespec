@@ -183,6 +183,7 @@ export async function readChangeSnapshot(d: SnapshotDeps, n: number): Promise<Om
 		iterations: comments.iterations,
 		commandWarnings: [],
 		unpushedUnits: unpushed.units,
+		...(unpushed.unknown === undefined ? {} : { unpushedUnknown: unpushed.unknown }),
 		evidence: comments.evidence,
 		subagents: comments.subagents,
 		...(comments.parkedCore === undefined ? {} : { parkedCore: comments.parkedCore }),

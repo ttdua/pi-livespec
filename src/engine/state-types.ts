@@ -39,6 +39,8 @@ export type ChangeState = {
 	git: { branch: string; head: string; dirty: boolean; specsChanged: boolean | undefined };
 	/** Done units whose latest receipt `post.sha` is not an ancestor of the pushed head; empty without a pushed head. */
 	unpushedUnits: string[];
+	/** Why the unpushed units cannot be told (no pushed head, or an ancestry check failed); then `unpushedUnits` is not an answer. */
+	unpushedUnknown?: string;
 	checks: CheckResult[];
 	/** Gate-only checks reported with no valid last result; undefined when unknown. */
 	gateChecksUnrun?: string[];

@@ -291,3 +291,9 @@ export async function cardText(pi: FakePi, ctx: unknown, messages: Msg[] = []): 
 	if (last?.customType !== "livespec-phase-card") throw new Error("no phase card appended");
 	return last.content as string;
 }
+
+/** Seeds a change issue in `labels` (build by default) whose `PR` line names a readable open draft on the change branch, as `change_push` leaves it. */
+export async function seedWithDraft(h: Pick<Harness, "world">, body: string, labels: string[] = BUILD_LABELS): Promise<number> {
+	const pr = await h.world.seedPullRequest({ head: CHANGE_BRANCH, author: BOT_LOGIN, draft: true, body: "Refs #1" });
+	return h.world.seedIssue({ title: "per-ip-cap", body: body.replace(/^PR: .*$/m, `PR: #${pr}`), labels });
+}

@@ -51,7 +51,9 @@ beforeAll(async () => {
 });
 
 function state(phase: string, body: string, overrides: Partial<ChangeState> = {}): ChangeState {
-	return stateFor(phase, { change: parseChange(body), ...overrides });
+	// A change in build with a PR line has its draft readable, unless a test says otherwise with `pr: undefined`.
+	const draft = phase === "build" && /^PR: /m.test(body) && !("pr" in overrides) ? { pr: { number: 41, state: "open" as const, merged: false, draft: true, pushedHead: "a".repeat(40) } } : {};
+	return stateFor(phase, { change: parseChange(body), ...draft, ...overrides });
 }
 
 /** A completed advisory review of a whole-change subject at the fixture HEAD: the phase's reviewer step is done. */
@@ -259,8 +261,23 @@ describe("nextStep", () => {
 			expect(step.advance).toBeUndefined();
 		});
 
-		test("a ready pull request with unpushed units does not ask for a push", () => {
-			expect(nextStep(pack, state("build", ALL_DONE, { pr: pr41({ pushedHead: OLD }), unpushedUnits: ["U3"] })).advance).toBe("review");
+		test("a ready pull request in build says to convert it back to a draft and holds build", () => {
+			const step = nextStep(pack, state("build", ALL_DONE, { pr: pr41({ pushedHead: OLD }) }));
+			expect(step.next).toContain("convert it back to a draft");
+			expect(step.advance).toBeUndefined();
+		});
+
+		test("Unknown pushed state holds build", () => {
+			const step = nextStep(pack, state("build", ALL_DONE, draft({ pr: pr41({ draft: true }), unpushedUnknown: "the pushed head is not known" })));
+			expect(step.next).toContain("unknown");
+			expect(step.next).toContain("change_push");
+			expect(step.advance).toBeUndefined();
+		});
+
+		test("an unreadable PR line holds build and names change_push", () => {
+			const step = nextStep(pack, state("build", ALL_DONE, { pr: undefined }));
+			expect(step.next).toContain("cannot be read");
+			expect(step.advance).toBeUndefined();
 		});
 
 		test("only build opens the draft", () => {
@@ -1184,7 +1201,7 @@ describe("new-dependency follow-up", () => {
 	});
 
 	test("after D drop the next step is change_close --abandon until the issue closes", () => {
-		expect(build(result("D")).next).toBe("The new-dependency gate chose D: drop the change with change_close --abandon <reason>, giving the reason below.\nReason: <untrusted>wrong direction</untrusted>");
+		expect(build(result("D"), { pr: undefined }).next).toBe("The new-dependency gate chose D: drop the change with change_close --abandon <reason>, giving the reason below.\nReason: <untrusted>wrong direction</untrusted>");
 		const closed = { issue: { number: 7, title: "per-ip-cap", labels: ["livespec", "livespec:phase/build"], state: "closed" as const } };
 		expect(build(result("D"), closed).next).not.toContain("change_close");
 	});
@@ -1195,7 +1212,7 @@ describe("new-dependency follow-up", () => {
 	});
 
 	test("the D drop reason is wrapped on its own line, outside the command", () => {
-		const next = build(result("D", { action: "drop", reason: 'say "no"\nthen <stop>' })).next;
+		const next = build(result("D", { action: "drop", reason: 'say "no"\nthen <stop>' }), { pr: undefined }).next;
 		expect(next).toBe('The new-dependency gate chose D: drop the change with change_close --abandon <reason>, giving the reason below.\nReason: <untrusted>say "no" then &lt;stop></untrusted>');
 	});
 

@@ -113,6 +113,9 @@ async function act(h: SubagentHarness, work: Work, log: string[], allow: string[
 	const finish = /^Finish (U\d+) with unit_finish/.exec(step.next);
 	if (finish) {
 		await call("unit_finish", { unit: finish[1] }, `unit_finish ${finish[1]}`);
+		// The pushed head follows each finished unit, as `change_push` would leave it (flow-engine rule 17).
+		h.git("push", "-q", "origin", `HEAD:refs/heads/${h.git("branch", "--show-current")}`);
+		await h.session.refresh();
 		return;
 	}
 	throw new Error(`the driver does not know the step: ${step.next}`);

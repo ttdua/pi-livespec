@@ -346,10 +346,16 @@ describe("pull request state", () => {
 			expect((await readChangeSnapshot(deps(), n)).unpushedUnits).toEqual([]);
 		});
 
-		test("no pushed head leaves no unpushed unit", async () => {
+		test("no pushed head with a done unit makes the unpushed units unknown", async () => {
 			const n = await seed(undefined);
 			await append(n, "receipt", "U1.a", receiptFor("U1", base));
-			expect((await readChangeSnapshot(deps(), n)).unpushedUnits).toEqual([]);
+			const state = await readChangeSnapshot(deps(), n);
+			expect(state.unpushedUnknown).toContain("pushed head");
+		});
+
+		test("no pushed head and no receipt is not unknown", async () => {
+			const state = await readChangeSnapshot(deps(), await seed(undefined));
+			expect(state.unpushedUnknown).toBeUndefined();
 		});
 
 		test("an unknown receipt commit leaves the unit out with a warning", async () => {
@@ -357,6 +363,7 @@ describe("pull request state", () => {
 			await append(n, "receipt", "U1.a", receiptFor("U1", "e".repeat(40)));
 			const state = await readChangeSnapshot(deps(), n);
 			expect(state.unpushedUnits).toEqual([]);
+			expect(state.unpushedUnknown).toContain("U1");
 			expect(state.warnings.some((w) => w.includes("U1"))).toBe(true);
 		});
 

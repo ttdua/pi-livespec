@@ -41,6 +41,8 @@ test("review sends U2 back to build, the rebuild is ticked, round 2 is clean and
 		await h.session.comments?.invalidate(h.n);
 		await h.session.refresh();
 	};
+	// `change_push` leaves the finished units on the pushed head; build holds until they are (flow-engine rule 17).
+	h.git("push", "-q", "origin", `HEAD:refs/heads/${h.git("branch", "--show-current")}`);
 	await tick();
 	expect(await phaseOf()).toBe("review");
 	registerSpecReview(h.pi.api as never, { home: () => h.home });
@@ -88,6 +90,7 @@ test("review sends U2 back to build, the rebuild is ticked, round 2 is clean and
 
 	// Round 2 is clean at the new HEAD.
 	round = 2;
+	h.git("push", "-q", "origin", `HEAD:refs/heads/${h.git("branch", "--show-current")}`);
 	await h.session.comments?.invalidate(h.n);
 	await h.session.refresh();
 	expect(await phaseOf()).toBe("review");

@@ -36,6 +36,9 @@ function changeCard(state: ChangeState, over: Partial<typeof BASE> = {}): CardIn
 /** In `define`, Q1 is open and blocking. */
 const defineState = () => stateFor("define");
 
+/** The readable draft a change in build has once `change_push` opened it. */
+const DRAFT = { number: 41, state: "open" as const, merged: false, draft: true, pushedHead: "a".repeat(40) };
+
 describe("renderCard", () => {
 	test("Card contents", () => {
 		const card = renderCard(changeCard(defineState()));
@@ -156,7 +159,7 @@ describe("renderCard", () => {
 
 	test("counters, active units, incomplete and warnings are listed", () => {
 		const body = FIXTURE_BODY.replace("- [ ] Q1 (blocking)", "- [x] Q1 (blocking)");
-		const state = stateFor("build", { counters: { "unit_attempts.U3": 1, other: 2 }, incomplete: ["U3"], warnings: ["title match only"] }, body);
+		const state = stateFor("build", { pr: DRAFT, counters: { "unit_attempts.U3": 1, other: 2 }, incomplete: ["U3"], warnings: ["title match only"] }, body);
 		const card = renderCard(changeCard(state));
 		expect(card).toContain("Next: <untrusted>Build U3 — Rate limit per IP.</untrusted>");
 		expect(card).toContain("Counters: other 2, unit_attempts.U3 1/3");
@@ -177,7 +180,7 @@ describe("renderCard", () => {
 		const nextLine = (card: string) => card.split("\n").find((l) => l.startsWith("Next: ")) ?? "";
 		const noQuestion = FIXTURE_BODY.replace("- [ ] Q1 (blocking)", "- [x] Q1 (blocking)");
 
-		const unit = nextLine(renderCard(changeCard(stateFor("build", {}, noQuestion.replace("U3 — Rate limit per IP", `U3 — ${evil}`)))));
+		const unit = nextLine(renderCard(changeCard(stateFor("build", { pr: DRAFT }, noQuestion.replace("U3 — Rate limit per IP", `U3 — ${evil}`)))));
 		expect(unit).toBe(`Next: <untrusted>Build U3 — ${escaped}.</untrusted>`);
 
 		const unknown = stateFor("build", { phase: { kind: "ok", id: evil } });

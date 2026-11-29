@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { runNextCommand } from "../../src/commands/next.ts";
 import type { ChangeState, NextStep } from "../../src/engine/state-types.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
-import { BUILD_LABELS, CHANGE_BRANCH, resumeBody } from "../hooks/helpers.ts";
+import { BUILD_LABELS, CHANGE_BRANCH, resumeBody, seedWithDraft } from "../hooks/helpers.ts";
 import { cleanupDirs, textOf, toolHarness } from "./helpers.ts";
 import { renderCard } from "../../src/hooks/phase-card.ts";
 import { commitAll, writeIn } from "../helpers/repo.ts";
@@ -41,7 +41,7 @@ describe("spec_status, spec_next and /livespec next", () => {
 
 	test("Next command matches tool", async () => {
 		const h = await toolHarness({ branch: CHANGE_BRANCH });
-		await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
+		await seedWithDraft(h, resumeBody(h.head));
 		const tool = await h.call("spec_next");
 		const command = await runNextCommand(h.session);
 		const { step } = tool.details as { step: NextStep };

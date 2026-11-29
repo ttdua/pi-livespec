@@ -14,8 +14,12 @@ const PUSH_TOOL = "change_push";
 /** Rule 17: in `build` with a writable forge, open the draft pull request, then push finished units to it. */
 export function draftStep(state: ChangeState, phase: string): Decision | undefined {
 	if (phase !== BUILD_PHASE || state.readOnly) return undefined;
-	if (state.change.header.pr === undefined) return { next: `Open the draft pull request with ${PUSH_TOOL}.` };
-	if (state.pr?.draft === true && state.unpushedUnits.length > 0) return { next: `Push the finished units with ${PUSH_TOOL}.` };
+	const line = state.change.header.pr;
+	if (line === undefined) return { next: `Open the draft pull request with ${PUSH_TOOL}.` };
+	if (state.pr === undefined) return { next: `The pull request ${untrusted(line)} cannot be read (see the warnings): run ${PUSH_TOOL} once the forge answers, or fix the PR line; the change does not advance.` };
+	if (!state.pr.draft) return { next: `Pull request #${state.pr.number} is ready for review while the change is in build: convert it back to a draft on the forge; the change does not advance.` };
+	if (state.unpushedUnknown !== undefined) return { next: `Which finished units are pushed is unknown (${untrusted(state.unpushedUnknown)}): fetch origin or run ${PUSH_TOOL}; the change does not advance.` };
+	if (state.unpushedUnits.length > 0) return { next: `Push the finished units with ${PUSH_TOOL}.` };
 	return undefined;
 }
 
