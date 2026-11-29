@@ -395,10 +395,12 @@ export class GitHubForge implements Forge, LabelRepo {
 			if (!raw.node_id) throw fail("http", "markReady", "markReady: the pull request has no node id");
 			await this.api("markReady", "graphql", { method: "POST", body: { query: MARK_READY, variables: { id: raw.node_id } } });
 		}
-		if (isWipTitle(raw.title)) {
-			return this.toPull(await this.api<JsonPull>("markReady", route, { method: "PATCH", body: { title: stripWip(raw.title) } }));
+		// The title write works from a read taken right before it (best-effort version check, like every GitHub pull request write).
+		const current = raw.draft === true ? await this.api<JsonPull>("markReady", route) : raw;
+		if (isWipTitle(current.title)) {
+			return this.toPull(await this.api<JsonPull>("markReady", route, { method: "PATCH", body: { title: stripWip(current.title) } }));
 		}
-		return raw.draft === true ? this.getPullRequest(n) : this.toPull(raw);
+		return this.toPull(current);
 	}
 
 	async requestReviewers(n: number, logins: string[]): Promise<void> {
