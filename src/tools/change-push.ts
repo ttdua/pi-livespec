@@ -11,6 +11,7 @@ import { withEvidenceLock } from "../evidence/lock.ts";
 import { untrusted } from "../hooks/phase-card.ts";
 import type { Session } from "../hooks/session.ts";
 import { baseOf, linkedPullRequest } from "../ship/linked-pull-request.ts";
+import { type Pin, pinOf, pinRefusal } from "../ship/push-pin.ts";
 import { settleLedger } from "../ship/ledger-settle.ts";
 import { pollFeedback } from "../ship/feedback-poll.ts";
 import { ingestedRefusal, runPoll, type ShipPoll } from "../ship/poll-gate.ts";
@@ -56,10 +57,12 @@ function modeOf(state: ChangeState, phase: string): Mode | string {
 	return shipPhaseRefusal(state, PUSH_TOOL) ?? "ready";
 }
 
-/** The one branch push of `change_push` (every mode): HEAD to `refs/heads/<branch>` through `guardedPush`; the refusal text on failure. */
-const branchPusher = (w: WriteContext): PushBranch => async (branch) => {
+/** The one branch push of `change_push` (every mode): the checked commit to `refs/heads/<branch>` (pinned refspec) through `guardedPush`; the refusal text on failure. */
+const branchPusher = (w: WriteContext, n: number, pin: Pin): PushBranch => async (branch) => {
+	const moved = await pinRefusal(w, n, pin);
+	if (moved !== undefined) return moved;
 	try {
-		await guardedPush(w.session.exec, w.session.cwd, REMOTE, `HEAD:refs/heads/${branch}`);
+		await guardedPush(w.session.exec, w.session.cwd, REMOTE, `${pin.head}:refs/heads/${branch}`);
 		return undefined;
 	} catch (error) {
 		return `pushing ${branch} failed: ${untrusted(messageOf(error))}.`;
@@ -90,13 +93,14 @@ async function push(deps: { poll: ShipPoll }): Promise<ToolResult<undefined>> {
 	const synced = phaseRefusal(fresh.state);
 	if (synced !== undefined) return refusePush(synced);
 	const mode = modeOf(fresh.state, fresh.state.phase.kind === "ok" ? fresh.state.phase.id : "");
+	const pusher = branchPusher(w, fresh.state.issue.number, await pinOf(w, fresh.state));
 	if (mode === "draft" || mode === "ready") {
 		const linked = await linkedPullRequest(w.forge, fresh.state, { login: (await w.forge.whoami()).login, base: await baseOf(w.session), need: mode });
 		if ("refused" in linked) return refusePush(linked.refused);
 	}
-	if (mode === "open") return openDraftMode(w, fresh.state, branchPusher(w));
-	if (mode === "draft") return pushDraftMode(w, fresh.state, branchPusher(w));
-	if (mode === "ready") return pushReadyMode(w, fresh.state, branchPusher(w));
+	if (mode === "open") return openDraftMode(w, fresh.state, pusher);
+	if (mode === "draft") return pushDraftMode(w, fresh.state, pusher);
+	if (mode === "ready") return pushReadyMode(w, fresh.state, pusher);
 	return refusePush(mode);
 }
 

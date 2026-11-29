@@ -187,3 +187,60 @@ describe("I1 retry after the PR line was written", () => {
 		expect(textOf(out)).not.toContain("stale");
 	});
 });
+
+describe("I2 the pushed commit is the checked commit", () => {
+	/** A forge whose `listPullRequests` runs `hook` once, as the first read after the checks. */
+	const hooked = (hook: () => Promise<void>) => {
+		let done = false;
+		return (w: MemoryWorld): Forge =>
+			new Proxy(w.forge, {
+				get: (t, k) => {
+					if (k === "listPullRequests") {
+						return async (q: Parameters<Forge["listPullRequests"]>[0]) => {
+							if (!done) {
+								done = true;
+								await hook();
+							}
+							return t.listPullRequests(q);
+						};
+					}
+					const v = Reflect.get(t, k) as unknown;
+					return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+				},
+			});
+	};
+
+	test("change_ship refuses when HEAD moved after the checks, naming both commits", async () => {
+		let late = (): void => undefined;
+		const h = await shipReady({ forge: hooked(async () => late()) });
+		late = () => h.git("commit", "-q", "--allow-empty", "-m", "late");
+		const before = h.git("rev-parse", "HEAD");
+		const refs = originRefs(h.origin, { ignoreLedger: true });
+		const out = await h.call("change_ship");
+		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain(before.slice(0, 7));
+		expect(textOf(out)).toContain(h.git("rev-parse", "HEAD").slice(0, 7));
+		expect(originRefs(h.origin, { ignoreLedger: true })).toBe(refs);
+	});
+
+	test("change_ship refuses when the ledger changed after the checks", async () => {
+		let h: ToolHarness | undefined;
+		h = await shipReady({ forge: hooked(async () => { await h?.session.ledger.append(h.n, { kind: "decision", id: "race.U1", data: { point: "race", subject: "U1", source: "rule", outcome: "x", reason: "r" } }); }) });
+		const refs = originRefs(h.origin, { ignoreLedger: true });
+		const out = await h.call("change_ship");
+		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain("ledger");
+		expect(originRefs(h.origin, { ignoreLedger: true })).toBe(refs);
+	});
+
+	test("change_push opening the draft refuses when HEAD moved after the checks", async () => {
+		let late = (): void => undefined;
+		const h = await shipReady({ phase: "build", noShipGate: true, forge: hooked(async () => late()) });
+		late = () => h.git("commit", "-q", "--allow-empty", "-m", "late");
+		const refs = originRefs(h.origin, { ignoreLedger: true });
+		const out = await runChangePush({}, { poll: SKIP });
+		expect(out.isError).toBe(true);
+		expect(out.content[0]?.text).toContain("HEAD");
+		expect(originRefs(h.origin, { ignoreLedger: true })).toBe(refs);
+	});
+});

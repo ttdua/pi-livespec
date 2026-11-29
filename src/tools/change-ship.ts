@@ -17,12 +17,14 @@ import { durableDocsRule } from "../ship/durable-docs.ts";
 import { shipStaleness, writerVoices } from "../ship/freshness.ts";
 import { pollFeedback } from "../ship/feedback-poll.ts";
 import { ingestedRefusal, runPoll, type ShipPoll } from "../ship/poll-gate.ts";
+import { pinRefusal } from "../ship/push-pin.ts";
 import { SHIP_PHASE } from "../ship/phase.ts";
 import { settleLedger } from "../ship/ledger-settle.ts";
 import { baseOf, linkedPullRequest } from "../ship/linked-pull-request.ts";
 import { openOrAdoptPullRequest } from "../ship/open-pull-request.ts";
 import { promote } from "../ship/promote.ts";
 import { publishSurface } from "../ship/publish-surface.ts";
+import { latestShipRecord } from "../ship/records.ts";
 import { renderSurfaces, surfaceNote } from "../ship/render-surface.ts";
 import { isReviewed } from "../ship/reviewed.ts";
 import { closingCommitsRefusal, filesRefusal, pullRequestChoice, shipLocalRefusal, staleShipId } from "../ship/ship-refusals.ts";
@@ -103,8 +105,10 @@ async function publish(s: Ship, login: string, linked: PullRequest | undefined):
 	const n = s.state.issue.number;
 	const moved = await ledgerMovedSince(s);
 	if (moved !== undefined) return refuse(moved);
+	const pinned = await pinRefusal(s.w, n, { head: s.state.git.head, branch: s.branch, ledgerTip: s.ledgerTip });
+	if (pinned !== undefined) return refuse(pinned);
 	try {
-		await guardedPush(s.w.session.exec, s.w.session.cwd, REMOTE, `HEAD:refs/heads/${s.branch}`);
+		await guardedPush(s.w.session.exec, s.w.session.cwd, REMOTE, `${s.state.git.head}:refs/heads/${s.branch}`);
 	} catch (error) {
 		return refuse(`pushing ${s.branch} failed: ${untrusted(messageOf(error))}.`);
 	}
@@ -138,7 +142,12 @@ async function ledgerMovedSince(s: Ship): Promise<string | undefined> {
 
 /** The named pull request must be open and the account's own; without a `PR` line no foreign pull request may be open from the branch. */
 async function shippablePullRequest(s: Ship, login: string): Promise<{ pr: PullRequest | undefined } | { refused: string }> {
-	if (s.state.change.header.pr !== undefined) return linkedPullRequest(s.w.forge, s.state, { login, base: await baseOf(s.w.session), need: "open" });
+	if (s.state.change.header.pr !== undefined) {
+		const linked = await linkedPullRequest(s.w.forge, s.state, { login, base: await baseOf(s.w.session), need: "open" });
+		if ("refused" in linked) return linked;
+		const done = !linked.pr.draft && latestShipRecord(s.state.marked)?.pushedHead === s.state.git.head;
+		return done ? { refused: `pull request #${linked.pr.number} is already ready and its ship record names ${s.state.git.head.slice(0, 7)}; wait for a human to merge it.` } : linked;
+	}
 	const choice = pullRequestChoice(await s.w.forge.listPullRequests({ state: "open", head: s.branch }), { login, change: s.state.issue.number });
 	return choice.kind === "refused" ? { refused: choice.reason } : { pr: undefined };
 }

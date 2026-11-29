@@ -75,7 +75,7 @@ describe("change_ship", () => {
 		const h = await shipReady({ branch: "livespec/rate-limit" });
 		const out = await h.call("change_ship");
 		expect(out.isError, textOf(out)).toBeFalsy();
-		expect(h.gitCalls).toContainEqual(["push", "--", "origin", "HEAD:refs/heads/livespec/rate-limit"]);
+		expect(h.gitCalls).toContainEqual(["push", "--", "origin", `${h.git("rev-parse", "HEAD")}:refs/heads/livespec/rate-limit`]);
 	});
 
 	test("Commit after the reviewed SHA (the ship gate names both SHAs)", async () => {
@@ -430,7 +430,7 @@ describe("change_ship ledger sync", () => {
 		expect(out.isError, textOf(out)).toBeFalsy();
 		const pushes = h.gitCalls.filter((args) => args[0] === "push");
 		const ledgerAt = pushes.findIndex((args) => args.some((s) => /:refs\/livespec\/\d+$/.test(s)));
-		const branchAt = pushes.findIndex((args) => args.includes(`HEAD:refs/heads/${h.git("branch", "--show-current")}`));
+		const branchAt = pushes.findIndex((args) => args.includes(`${h.git("rev-parse", "HEAD")}:refs/heads/${h.git("branch", "--show-current")}`));
 		expect(ledgerAt).toBeGreaterThanOrEqual(0);
 		expect(branchAt).toBeGreaterThan(ledgerAt);
 	});
