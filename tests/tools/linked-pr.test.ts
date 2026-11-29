@@ -374,3 +374,23 @@ describe("M2 partial success is reported", () => {
 		expect(originRefs(h.origin, { ignoreLedger: true })).toContain(`refs/heads/${branchOf(h)}`);
 	});
 });
+
+describe("M6 listing failure in the legacy change_ship path", () => {
+	test("a failing listPullRequests is a refusal, not a throw, and pushes nothing", async () => {
+		const h = await shipReady({
+			forge: (w) =>
+				new Proxy(w.forge, {
+					get: (t, k) => {
+						if (k === "listPullRequests") return async () => { throw new Error("forge down"); };
+						const v = Reflect.get(t, k) as unknown;
+						return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+					},
+				}),
+		});
+		const refs = originRefs(h.origin, { ignoreLedger: true });
+		const out = await h.call("change_ship");
+		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain("forge down");
+		expect(originRefs(h.origin, { ignoreLedger: true })).toBe(refs);
+	});
+});
