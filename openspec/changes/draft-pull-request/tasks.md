@@ -11,9 +11,9 @@ Blocked by: none
 
 Blocked by: none
 
-- [ ] 2.1 `writeSurface(name, markdown)` and surface-marker detection in `src/forge/markers.ts`; `parseMarked` and `filterMarked` skip surface comments without warning, whoever wrote them; `assertOwnMarkedComment` accepts own surface comments
-- [ ] 2.2 `isOwn` in `src/ship/feedback.ts` treats own surface comments as own
-- [ ] 2.3 Tests in `tests/forge/markers.test.ts` and `tests/ship/feedback.test.ts` for the forge-markers "Surface markers" and pull-request-feedback "Own status comment" scenarios
+- [x] 2.1 `writeSurface(name, markdown)` and surface-marker detection in `src/forge/markers.ts`; `parseMarked` and `filterMarked` skip surface comments without warning, whoever wrote them; `assertOwnMarkedComment` accepts own surface comments
+- [x] 2.2 `isOwn` in `src/ship/feedback.ts` treats own surface comments as own
+- [x] 2.3 Tests in `tests/forge/markers.test.ts` and `tests/ship/feedback.test.ts` for the forge-markers "Surface markers" and pull-request-feedback "Own status comment" scenarios
 
 ## 3. Unit trailer and receipt commits
 
