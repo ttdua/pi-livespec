@@ -51,13 +51,30 @@ describe("publishSurface", () => {
 
 	test("Body write conflicts twice", async () => {
 		const { forge, pr } = await setup();
+		let attempts = 0;
 		const conflicting = Object.create(forge, {
-			updatePullRequest: { value: async (): Promise<WriteResult<PullRequest>> => ({ status: "conflict", current: "x" as never, changed: ["body"] }) },
+			updatePullRequest: { value: async (): Promise<WriteResult<PullRequest>> => { attempts++; return { status: "conflict", current: "x" as never, changed: ["body"] }; } },
 		}) as Forge;
 		const out = await publishSurface(conflicting, pr, rendered("one"), BOT_LOGIN);
+		expect(attempts).toBe(2);
 		expect(out.body).toBe("failed");
 		expect(out.status).toBe("written");
 		expect(out.message).toMatch(/pull request body/);
+	});
+
+	test("first body write conflicts, second succeeds", async () => {
+		const { forge, pr } = await setup();
+		let calls = 0;
+		const once = Object.create(forge, {
+			updatePullRequest: {
+				value: async (n: number, p: { title?: string; body?: string }, expect: never): Promise<WriteResult<PullRequest>> =>
+					++calls === 1 ? { status: "conflict", current: "x" as never, changed: ["body"] } : forge.updatePullRequest(n, p, expect),
+			},
+		}) as Forge;
+		const out = await publishSurface(once, pr, rendered("one"), BOT_LOGIN);
+		expect(calls).toBe(2);
+		expect(out.body).toBe("written");
+		expect((await forge.getPullRequest(pr)).body).toBe("body one");
 	});
 
 	test("a throwing forge write is reported, not thrown", async () => {

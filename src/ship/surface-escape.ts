@@ -2,7 +2,7 @@
 // marker line, close a `<details>` block, form a task list item, or carry a closing keyword (design D1).
 
 const CLOSING = /\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b(\s*:?\s*)((?:[\w.-]+\/[\w.-]+)?#\d+|https?:\/\/[^\s/]+\/[\w.-]+\/[\w.-]+\/issues\/\d+)/gi;
-const UNSAFE_LINE = /^(<!-- livespec:|\s*- \[[ xX]\])/;
+const UNSAFE_LINE = /^(<!-- livespec:|\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\])/;
 
 /** Rewrites closing keywords before an issue reference to `Refs <ref>`. */
 export function neutralizeClosing(text: string): string {
@@ -17,7 +17,7 @@ export function closingReferences(text: string): string[] {
 /** Block text: unsafe lines are indented by two spaces, `</details>` is defused, closing keywords are rewritten. */
 export function escapeBlock(text: string): string {
 	return neutralizeClosing(text)
-		.replaceAll("</details>", "&lt;/details>")
+		.replace(/<\/details\s*>/gi, "&lt;/details>")
 		.split("\n")
 		.map((line) => (UNSAFE_LINE.test(line) ? `  ${line}` : line))
 		.join("\n");
@@ -31,4 +31,9 @@ export function escapeInline(text: string): string {
 /** A table cell: inline text with pipes escaped. */
 export function escapeCell(text: string): string {
 	return escapeInline(text).replaceAll("|", "\\|");
+}
+
+/** A URL for a markdown link target: `)` and whitespace are percent-encoded. */
+export function escapeUrl(url: string): string {
+	return url.replace(/\)/g, "%29").replace(/\s/g, "%20");
 }

@@ -7,7 +7,7 @@ import type { ChangeState } from "../engine/state-types.ts";
 import { writeSurface } from "../forge/markers.ts";
 import type { CheckSummary } from "../forge/types.ts";
 import { type Milestone, milestones } from "./milestones.ts";
-import { escapeBlock, escapeCell, escapeInline } from "./surface-escape.ts";
+import { escapeBlock, escapeCell, escapeInline, escapeUrl } from "./surface-escape.ts";
 
 export type SurfaceUnit = {
 	id: string;
@@ -111,7 +111,7 @@ export function renderPullRequest(i: SurfaceInput): { title: string; body: strin
 
 function checksCell(u: SurfaceUnit, checks: CheckSummary | undefined): string {
 	if (checks === undefined || checks.checks.length === 0 || (!u.done && u.commits.length === 0)) return "—";
-	return checks.checks.map((c) => `${c.url === undefined ? escapeCell(c.name) : `[${escapeCell(c.name)}](${c.url})`} ${CHECK_WORDS[c.state]}`).join(", ");
+	return checks.checks.map((c) => `${c.url === undefined ? escapeCell(c.name) : `[${escapeCell(c.name).replaceAll("]", "\\]")}](${escapeUrl(c.url)})`} ${CHECK_WORDS[c.state]}`).join(", ");
 }
 
 function unitRow(u: SurfaceUnit, checks: CheckSummary | undefined): string {

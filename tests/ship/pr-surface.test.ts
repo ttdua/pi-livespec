@@ -41,6 +41,46 @@ describe("renderPullRequest", () => {
 		expect(body.split("\n").some((l) => l.startsWith("<!-- livespec:"))).toBe(false);
 	});
 
+	test("marker lines inside multi-line fields never start a line", () => {
+		const marker = "<!-- livespec:gate:x -->";
+		const input = {
+			...surfaceInput(withBody(FIXTURE_BODY.replace("Limit each client IP.", `Intro\n${marker}`))),
+			review: `Round 1\n${marker}`,
+			durableDocs: `| File | Status |\n${marker}`,
+			milestones: [{ at: "2026-01-01T00:00:00Z", text: `U3 blocked (why\n${marker})` }],
+		};
+		for (const out of [renderPullRequest(input).body, renderStatus(input)]) {
+			expect(out.split("\n").slice(1).filter((l) => /^<!-- livespec:/.test(l))).toEqual([]);
+		}
+	});
+
+	test("a unit title that is a task item adds no task", () => {
+		const body = render(FIXTURE_BODY.replace("Rate limit per IP", "- [ ] x"));
+		expect(body.match(/^\s*- \[[ xX]\]/gm)).toHaveLength(2);
+	});
+
+	test.each(["* [ ] x", "+ [x] y", "1. [ ] z", "2) [X] w"])("task item %s in the Proposal is indented", (item) => {
+		const body = render(FIXTURE_BODY.replace("Limit each client IP.", `Intro\n${item}`));
+		expect(body).toContain(`\n  ${item}`);
+		const tasks = body.split("\n").filter((l) => /^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]/.test(l));
+		expect(tasks.filter((l) => !l.startsWith("  ") && !l.startsWith("- ["))).toEqual([]);
+	});
+
+	test("details close tag in any case or spacing is neutralized", () => {
+		const body = render(FIXTURE_BODY.replace("Rate limit per IP", "x</DETAILS >y"));
+		expect(body.match(/<\/details\s*>/gi)).toHaveLength(2);
+	});
+
+	test("check names and URLs cannot break the table or the link", () => {
+		const state = withBody(FIXTURE_BODY);
+		state.evidence.receipts = { U1: [{ unit: "U1", commits: ["a1b2c3d"], commentId: "r" } as never] };
+		const out = renderStatus(surfaceInput(state, { state: "success", checks: [{ name: "a|b", state: "success", url: "https://ci/x)y" }] }));
+		const row = out.split("\n").find((l) => l.startsWith("| U1"))!;
+		expect(row).toContain("a\\|b");
+		expect(row).toContain("https://ci/x%29y");
+		expect(row.replace(/\\\|/g, "").split("|")).toHaveLength(7);
+	});
+
 	test("details close tag in a title is neutralized", () => {
 		const body = render(FIXTURE_BODY.replace("Rate limit per IP", "x</details>y"));
 		expect(body.match(/<\/details>/g)).toHaveLength(2);
