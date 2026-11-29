@@ -41,7 +41,7 @@ export type ChangeState = {
 	/** Gate-only checks reported with no valid last result; undefined when unknown. */
 	gateChecksUnrun?: string[];
 	/** The pull request the `PR:` line names; absent without one, or when it cannot be read. */
-	pr?: { number: number; state: "open" | "closed"; merged: boolean; mergedAt?: string; pushedHead?: string };
+	pr?: { number: number; state: "open" | "closed"; merged: boolean; draft: boolean; mergedAt?: string; pushedHead?: string };
 	/**
 	 * Git-dependent ship facts, filled at refresh in `src/hooks/card-input.ts` (`nextStep` does no git work).
 	 * `reviewed`: HEAD is reviewed against the review gate's SHA; `needsShipGate`: `change_push` would need a ship

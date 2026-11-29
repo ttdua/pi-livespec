@@ -13,23 +13,25 @@ import type { Comment, PullRequest } from "../forge/types.ts";
 import { guardedPush } from "../guard/push.ts";
 import { untrusted } from "../hooks/phase-card.ts";
 import { staleComment } from "../interaction/stale.ts";
-import { reviewPayload } from "../review/payload.ts";
 import { type ShipContext, shipContext } from "../ship/context.ts";
 import { durableDocsRule } from "../ship/durable-docs.ts";
 import { shipStaleness, writerVoices } from "../ship/freshness.ts";
 import { SHIP_PHASE } from "../ship/phase.ts";
-import { pullRequestBody } from "../ship/pr-body.ts";
+import { settleLedger } from "../ship/ledger-settle.ts";
+import { linkedPullRequest, openOrAdoptPullRequest } from "../ship/open-pull-request.ts";
+import { promote } from "../ship/promote.ts";
+import { publishSurface } from "../ship/publish-surface.ts";
+import { renderSurfaces, surfaceNote } from "../ship/render-surface.ts";
 import { isReviewed } from "../ship/reviewed.ts";
 import { closingCommitsRefusal, filesRefusal, pullRequestChoice, shipLocalRefusal, staleShipId } from "../ship/ship-refusals.ts";
 import { postShipRecord, writePrLine } from "../ship/ship-writes.ts";
-import { afterForgeWrite, afterLedgerWrite, prepareWrite, requireChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
+import { afterForgeWrite, prepareWrite, requireChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
 import { registerLivespecTool } from "./register.ts";
 import { withStep } from "./request-flow.ts";
 import { childRefusal, type ToolCtx } from "./subagent-target.ts";
 
 const TOOL = "change_ship";
 const REMOTE = "origin";
-const NO_FACTS = { specsStat: "", specsFiles: [], specsDiff: "" };
 
 type Ship = { w: WriteContext; state: ChangeState; context: ShipContext; branch: string; ledgerTip: string | undefined };
 
@@ -77,34 +79,31 @@ async function freshnessRefusal(s: Ship, login: string): Promise<ToolResult<unde
 	return toolResult(withStep(s.w.session, `${TOOL} refused as stale: ${untrusted(staleness.reason)}. A stale comment lists ${SHIP_PHASE}; request the ship gate again. Nothing was pushed or opened.`), undefined, true);
 }
 
-/** Opens the pull request from the change branch to the integration branch. */
-async function openPullRequest(s: Ship): Promise<PullRequest | { failed: string }> {
+/** The integration branch the pull request is opened against; undefined when unknown. */
+async function baseBranch(s: Ship): Promise<string | undefined> {
 	const project = s.w.session.config.project;
-	const base = project === null ? undefined : await integrationBranch(project, s.w.session.git);
-	if (base === undefined) return { failed: "no integration branch to open the pull request against." };
-	const { title, body } = pullRequestBody(s.state, reviewPayload(s.state, NO_FACTS) ?? "");
-	try {
-		return await s.w.forge.createPullRequest({ head: s.branch, base, title, body });
-	} catch (error) {
-		return { failed: `the branch ${s.branch} was pushed, but opening the pull request failed (${untrusted(messageOf(error))}); run ${TOOL} again.` };
+	return project === null ? undefined : integrationBranch(project, s.w.session.git);
+}
+
+/** The pull request to promote: the named, adopted or newly opened one (ready), or the failure. */
+async function pullRequestToShip(s: Ship, login: string, rendered: { title: string; body: string }, linked: PullRequest | undefined): Promise<{ pr: PullRequest; verb: string } | ToolResult<undefined>> {
+	if (linked !== undefined) return { pr: linked, verb: "Promoted" };
+	const base = await baseBranch(s);
+	if (base === undefined) return failed("no integration branch to open the pull request against.");
+	const opened = await openOrAdoptPullRequest({ forge: s.w.forge, login, change: s.state.issue.number, head: s.branch, base, title: rendered.title, body: rendered.body, draft: false });
+	if ("refused" in opened) return refuse(opened.refused);
+	if ("failed" in opened) return failed(`the branch ${s.branch} was pushed, but ${opened.failed}; run ${TOOL} again.`);
+	const n = s.state.issue.number;
+	const line = await writePrLine(s.w.forge, n, opened.pr.number);
+	if (!line.ok) {
+		await afterForgeWrite(s.w.session, n);
+		return failed(line.message);
 	}
+	return { pr: opened.pr, verb: opened.adopted ? "Adopted" : "Opened" };
 }
 
-/**
- * Syncs the ledger before any check reads the state: when the sync moved the local tip (another clone's entries
- * arrived), the state is rebuilt, so the refusals, freshness check and PR body all see the records that get published.
- * Returns the refusal, or undefined once the ledger is pushed and the state is current.
- */
-async function settleLedger(w: WriteContext, n: number): Promise<string | undefined> {
-	const before = (await w.ledger.read(n)).tip;
-	const ledger = await w.ledger.sync(n);
-	if (ledger.status !== "synced") return `the ledger could not be pushed: ${ledger.status === "pending" ? ledger.reason : ledger.message}.`;
-	if ((await w.ledger.read(n)).tip !== before) await afterLedgerWrite(w.session, n);
-	return undefined;
-}
-
-/** Push → open or adopt → `PR:` line → `ship` record. The ledger was pushed first (`settleLedger`), so origin never holds a branch whose ledger is missing. */
-async function publish(s: Ship, adopt: PullRequest | undefined): Promise<ToolResult<undefined>> {
+/** Push → render → open or adopt (no `PR` line) → `PR:` line → promote → body and status → `ship` record. The ledger was pushed first (`settleLedger`), so origin never holds a branch whose ledger is missing. */
+async function publish(s: Ship, login: string, linked: PullRequest | undefined): Promise<ToolResult<undefined>> {
 	const n = s.state.issue.number;
 	const moved = await ledgerMovedSince(s);
 	if (moved !== undefined) return refuse(moved);
@@ -113,18 +112,23 @@ async function publish(s: Ship, adopt: PullRequest | undefined): Promise<ToolRes
 	} catch (error) {
 		return refuse(`pushing ${s.branch} failed: ${untrusted(messageOf(error))}.`);
 	}
-	const pr = adopt ?? (await openPullRequest(s));
-	if ("failed" in pr) return failed(pr.failed);
-	const line = await writePrLine(s.w.forge, n, pr.number);
-	if (!line.ok) {
+	const rendered = await renderSurfaces(s.w.forge, s.state);
+	const target = await pullRequestToShip(s, login, rendered, linked);
+	if (!("pr" in target)) return target;
+	const { pr } = target;
+	let promoted: Awaited<ReturnType<typeof promote>>;
+	try {
+		promoted = await promote(s.w.forge, pr, s.w.session.config.project?.ship.reviewers ?? [], login);
+	} catch (error) {
 		await afterForgeWrite(s.w.session, n);
-		return failed(line.message);
+		return failed(`pull request #${pr.number} could not be made ready (${untrusted(messageOf(error))}); run ${TOOL} again.`);
 	}
+	const published = await publishSurface(s.w.forge, pr.number, rendered, login);
 	const record = await postShipRecord(s.w.forge, n, { pr: pr.number, pushedHead: s.state.git.head, confirmed: durableDocsRule(s.context.facts).confirm });
 	await afterForgeWrite(s.w.session, n);
 	if (!record.ok) return failed(record.message);
-	const verb = adopt === undefined ? "Opened" : "Adopted";
-	return toolResult(withStep(s.w.session, `Pushed ${s.branch} at ${s.state.git.head.slice(0, 7)}. ${verb} pull request #${pr.number} and recorded PR: #${pr.number} on #${n}.`), undefined);
+	const reviewers = promoted.reviewersFailed === undefined ? "" : ` Requesting reviewers failed (${promoted.reviewersFailed}); request them on the forge.`;
+	return toolResult(withStep(s.w.session, `Pushed ${s.branch} at ${s.state.git.head.slice(0, 7)}. ${target.verb} pull request #${pr.number} (ready for review) and recorded the ship record on #${n}.${reviewers}${surfaceNote(published)}`), undefined);
 }
 
 /** The refusal when the ledger cannot be synced now (naming the cause) or its local tip differs from the one the checks read. */
@@ -134,6 +138,13 @@ async function ledgerMovedSince(s: Ship): Promise<string | undefined> {
 	if (ledger.status !== "synced") return `the ledger could not be pushed: ${ledger.status === "pending" ? ledger.reason : ledger.message}.`;
 	if ((await s.w.ledger.read(n)).tip !== s.ledgerTip) return "the ledger changed while the change was being checked; run change_ship again.";
 	return undefined;
+}
+
+/** The named pull request must be open and the account's own; without a `PR` line no foreign pull request may be open from the branch. */
+async function shippablePullRequest(s: Ship, login: string): Promise<{ pr: PullRequest | undefined } | { refused: string }> {
+	if (s.state.change.header.pr !== undefined) return linkedPullRequest(s.w.forge, s.state, login);
+	const choice = pullRequestChoice(await s.w.forge.listPullRequests({ state: "open", head: s.branch }), { login, change: s.state.issue.number });
+	return choice.kind === "refused" ? { refused: choice.reason } : { pr: undefined };
 }
 
 /** Every refusal in order, then the freshness check, the pull request choice and the publish. */
@@ -157,9 +168,9 @@ async function ship(): Promise<ToolResult<undefined>> {
 	const { login } = await w.forge.whoami();
 	const stale = await freshnessRefusal(s, login);
 	if (stale !== undefined) return stale;
-	const choice = pullRequestChoice(await w.forge.listPullRequests({ state: "open", head: s.branch }), { login, change: state.issue.number });
-	if (choice.kind === "refused") return refuse(choice.reason);
-	return publish(s, choice.kind === "adopt" ? choice.pr : undefined);
+	const linked = await shippablePullRequest(s, login);
+	if ("refused" in linked) return refuse(linked.refused);
+	return publish(s, login, linked.pr);
 }
 
 export function runChangeShip(ctx: ToolCtx): Promise<ToolResult<undefined>> {

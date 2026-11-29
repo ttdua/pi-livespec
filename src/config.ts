@@ -22,6 +22,12 @@ export interface ProjectConfig {
 	interaction?: InteractionConfig;
 	verify?: VerifyConfig;
 	ledger: LedgerConfig;
+	ship: ShipConfig;
+}
+
+export interface ShipConfig {
+	/** Logins requested as reviewers when `change_ship` makes the pull request ready. */
+	reviewers: string[];
 }
 
 export interface LedgerConfig {
@@ -52,9 +58,10 @@ export interface LoadedConfig {
 	warnings: string[];
 }
 
-const PROJECT_KEYS = ["forge", "host", "githubHosts", "giteaUrl", "integrationBranch", "agentSkills", "interaction", "verify", "testCommand", "ledger"];
+const PROJECT_KEYS = ["forge", "host", "githubHosts", "giteaUrl", "integrationBranch", "agentSkills", "interaction", "verify", "testCommand", "ledger", "ship"];
 const VERIFY_KEYS = ["setup", "timeout"];
 const LEDGER_KEYS = ["retain"];
+const SHIP_KEYS = ["reviewers"];
 export const DEFAULT_LEDGER_RETAIN = true;
 export const DEFAULT_VERIFY_TIMEOUT_S = 600;
 export const DEFAULT_LANES = 3;
@@ -215,9 +222,28 @@ function readLedger(file: string, doc: Doc, warnings: string[]): LedgerConfig {
 	return { retain: DEFAULT_LEDGER_RETAIN };
 }
 
+/** The `ship` section: `reviewers` must be a list of strings (default empty); any other value warns and is ignored. */
+function readShip(file: string, doc: Doc, warnings: string[]): ShipConfig {
+	const section = doc.ship;
+	if (section === undefined) return { reviewers: [] };
+	if (section === null || typeof section !== "object" || Array.isArray(section)) {
+		warnings.push(`${file}: "ship" must be a mapping; ignored`);
+		return { reviewers: [] };
+	}
+	const entry = section as Doc;
+	for (const key of Object.keys(entry)) {
+		if (!SHIP_KEYS.includes(key)) warnings.push(`${file}: unknown key "ship.${key}"`);
+	}
+	const { reviewers } = entry;
+	if (reviewers === undefined) return { reviewers: [] };
+	if (Array.isArray(reviewers) && reviewers.every((v) => typeof v === "string")) return { reviewers: reviewers as string[] };
+	warnings.push(`${file}: "ship.reviewers" must be a list of strings; ignored`);
+	return { reviewers: [] };
+}
+
 function buildProject(file: string, doc: Doc, warnings: string[]): ProjectConfig {
 	warnUnknownKeys(file, doc, PROJECT_KEYS, warnings);
-	const project: ProjectConfig = { githubHosts: stringList(file, doc, "githubHosts", warnings), agentSkillsChannelSet: false, ledger: { retain: DEFAULT_LEDGER_RETAIN } };
+	const project: ProjectConfig = { githubHosts: stringList(file, doc, "githubHosts", warnings), agentSkillsChannelSet: false, ledger: { retain: DEFAULT_LEDGER_RETAIN }, ship: { reviewers: [] } };
 	if (typeof doc.forge === "string" && FORGES.includes(doc.forge)) project.forge = doc.forge as "github" | "gitea";
 	else if (doc.forge !== undefined) warnings.push(`${file}: invalid forge "${describeValue(doc.forge)}" (expected github or gitea); ignored`);
 	const host = optionalString(file, doc, "host", warnings);
@@ -234,6 +260,7 @@ function buildProject(file: string, doc: Doc, warnings: string[]): ProjectConfig
 	const verify = readVerify(file, doc, warnings);
 	if (verify !== undefined) project.verify = verify;
 	project.ledger = readLedger(file, doc, warnings);
+	project.ship = readShip(file, doc, warnings);
 	return project;
 }
 

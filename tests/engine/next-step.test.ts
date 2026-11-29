@@ -901,7 +901,7 @@ const atHead = (outcome: GateResult["outcome"], headSha: string, waivers: string
 const NO_PR = ALL_DONE.replace(/^PR: .*\n/m, "");
 const OLD = "c".repeat(40);
 type Pr = NonNullable<ChangeState["pr"]>;
-const pr41 = (over: Partial<Pr> = {}): Pr => ({ number: 41, state: "open", merged: false, ...over });
+const pr41 = (over: Partial<Pr> = {}): Pr => ({ number: 41, state: "open", merged: false, draft: false, ...over });
 const shipFacts = (over: NonNullable<ChangeState["ship"]> = {}): NonNullable<ChangeState["ship"]> => ({
 	docsRowsNeeded: false,
 	reviewed: true,
@@ -930,6 +930,14 @@ describe("head-bound gates", () => {
 		expect(nextStep(pack, s).next).toBe("Fix size-limits: U3 touches too many files.");
 		const clean = state("ship", NO_PR, { lock: lockWith({ gates: { ship: atHead("approved", OLD) } }), ship: shipFacts({ gatesAtHead: { review: true, ship: false } }) });
 		expect(nextStep(pack, clean).next).toBe("The ship gate approval no longer matches the change: request the gate again.");
+	});
+});
+
+describe("draft pull request gate sentence", () => {
+	test("Draft waits for the ship gate", () => {
+		const step = nextStep(pack, state("ship", ALL_DONE, { pr: pr41({ draft: true, pushedHead: OLD }), lock: lockWith({ gates: { ship: atHead("approved", "f".repeat(40)) } }), ship: shipFacts() }));
+		expect(step.next).toBe("The ship gate is approved: run change_ship.");
+		expect(step.advance).toBeUndefined();
 	});
 });
 
@@ -992,7 +1000,7 @@ describe("pull request outcome", () => {
 
 describe("ship next steps", () => {
 	test("Waiting for merge", () => {
-		const step = nextStep(pack, state("ship", ALL_DONE, { pr: pr41({ pushedHead: HEAD }), ship: shipFacts() }));
+		const step = nextStep(pack, state("ship", ALL_DONE, { pr: pr41({ pushedHead: HEAD }), marked: [{ kind: "ship", id: `ship.41.${HEAD}`, data: { pr: 41, pushedHead: HEAD, confirmed: [] } } as never], ship: shipFacts() }));
 		expect(step.next).toBe("Wait for a human to merge #41 on the forge.");
 		expect(step.advance).toBeUndefined();
 	});

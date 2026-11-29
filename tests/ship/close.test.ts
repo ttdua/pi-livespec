@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { closeRefusal, initiativeNumber } from "../../src/ship/close.ts";
 import { stateFor } from "../helpers/change-state.ts";
 
-const pr = (o: object) => ({ number: 41, state: "open" as const, merged: false, ...o });
+const pr = (o: object) => ({ number: 41, state: "open" as const, merged: false, draft: false, ...o });
 
 describe("closeRefusal", () => {
 	test("merged pull request in close passes", () => {

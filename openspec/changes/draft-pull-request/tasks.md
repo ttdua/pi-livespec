@@ -38,12 +38,12 @@ Blocked by: 2, 3
 
 Blocked by: 1, 4
 
-- [ ] 5.1 Config `ship.reviewers` in `src/config.ts` with the init-and-doctor scenarios
-- [ ] 5.2 `change_push` (`src/tools/change-push.ts`): phases `build`/`review`/`ship`, ledger sync before push, closing-reference check, three modes (no `PR` line → open or adopt draft, write `PR:`, status; draft → push and render; ready → today's ship rules plus render); retry of failed renders when nothing to push
-- [ ] 5.3 `change_ship` (`src/tools/change-ship.ts`, `src/ship/ship-refusals.ts`): allow an own open `PR` line, render, `markReady`, `requestReviewers` minus the current login, status comment, `ship` record; no-`PR` path opens ready
-- [ ] 5.4 Pull request state `draft` (`src/ship/pull-request.ts`, `src/engine/state-types.ts`) and ship next steps 2–3 (`src/ship/ship-steps.ts`)
-- [ ] 5.5 Ledger sync in `change_push` (ledger-store "Sync result and triggers")
-- [ ] 5.6 Tests for every ship-phase scenario of "Ship tool", "Push tool" and "Ship next steps"
+- [x] 5.1 Config `ship.reviewers` in `src/config.ts` with the init-and-doctor scenarios
+- [x] 5.2 `change_push` (`src/tools/change-push.ts`): phases `build`/`review`/`ship`, ledger sync before push, closing-reference check, three modes (no `PR` line → open or adopt draft, write `PR:`, status; draft → push and render; ready → today's ship rules plus render); retry of failed renders when nothing to push
+- [x] 5.3 `change_ship` (`src/tools/change-ship.ts`, `src/ship/ship-refusals.ts`): allow an own open `PR` line, render, `markReady`, `requestReviewers` minus the current login, status comment, `ship` record; no-`PR` path opens ready
+- [x] 5.4 Pull request state `draft` (`src/ship/pull-request.ts`, `src/engine/state-types.ts`) and ship next steps 2–3 (`src/ship/ship-steps.ts`)
+- [x] 5.5 Ledger sync in `change_push` (ledger-store "Sync result and triggers")
+- [x] 5.6 Tests for every ship-phase scenario of "Ship tool", "Push tool" and "Ship next steps"
 
 ## 6. Build feedback rounds
 
