@@ -52,6 +52,7 @@ Nothing is pushed and no pull request exists until `change_ship`, after the ship
 - `discovered-dependencies`: the D/drop follow-up names the draft close.
 - `subagent-packets`: the trailer in the unit task; freshness ignores the status comment and ingested pull request comments.
 - `ledger-store`: `change_push` syncs the ledger.
+- `unit-planning`: an added unit may carry `Fixes: finding:<ref>:<index>` for a change-level pull request finding.
 
 ## Impact
 

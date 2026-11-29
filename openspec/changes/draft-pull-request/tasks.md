@@ -61,7 +61,8 @@ Blocked by: 5, 6
 
 - [ ] 7.1 `unpushedUnits` in the change state (`src/engine/snapshot.ts`, `state-types.ts`)
 - [ ] 7.2 Next step rule 17 (open draft, push unpushed units) and rule 18's change-level pull request finding step; renumber the rule comments in `src/engine/next-step.ts`; gate sentence for a draft
-- [ ] 7.3 Tests for the flow-engine scenarios (Draft before the first unit, Push after a finished unit, Read-only forge skips the draft step, Unpushed units hold build, Build complete, Draft and unpushed units)
+- [ ] 7.3 `Fixes: finding:<ref>:<index>` unit field: parse it (`src/core/change.ts`), let `unit_amend --add` validate it against unresolved change-level findings (`src/tools/unit-amend.ts`), add the finding as an implementer packet source (`src/subagents/sources-records.ts`), and resolve the finding when that unit is done (`changeLevelFindings`); the change-level next step names `spec_question` for an unsent question
+- [ ] 7.4 Tests for the flow-engine scenarios (Draft before the first unit, Push after a finished unit, Read-only forge skips the draft step, Unpushed units hold build, Build complete, Draft and unpushed units), unit-planning "Add a unit that fixes a finding"/"Fixes names an unknown finding", subagent-packets "Fixed finding in the packet", review-findings "Fixed by an added unit"/"New entry does not resolve a failing check"
 
 ## 8. Abandon with a draft
 

@@ -73,6 +73,9 @@ A list of logins in the project config. A value that is not a list of strings is
 ### D12 #59 follow-ups
 The test `tests/ledger/records.test.ts` "No ledger" checks that `readOwnRecords` on a change with no `refs/livespec/<n>` returns no ledger records and no warning. The test `tests/forge/ledger-kinds-static.test.ts` scans `src/**/*.ts` for `writeMarked(` and `registerKind(` calls whose first argument is a ledger kind literal, or a `*Comment(` helper that returns a ledger `AppendInput` and is passed to `createComment`. It fails when it finds one. These are tests only.
 
+### D14 Resolving pull request findings (apply-time ruling, Task 6 review)
+Build entries hold only new items, so "a later entry no longer reports it" would silently clear a still-failing check. A `check:<name>` finding resolves only by a recovery entry keyed `check-passed:<head>:<name>`. "Descends from the pushed head" is read as "a later record at another head", because the record readers are pure and have no git; force-push or rebase is an accepted limit. A change-level finding is fixed through an added unit: `unit_amend --add` accepts `Fixes: finding:<ref>:<index>`, the implementer packet carries the finding, and the finding resolves when that unit is done. A poll-raised question that could not be sent stays in `## Questions`; the next step says to send it with `spec_question`.
+
 ### D13 Abandon with a draft
 After a `new-dependency` D/drop, `change_close --abandon` accepts a change whose `PR` line names an own open draft: it comments the reason on the draft and closes it (`closePullRequest`), each step skipped when done, then closes as today. A ready pull request is never closed by the tool; a human closes it first. Freshness (subagent-packets) ignores the status comment and pull request comments already ingested by a build feedback round, since they reach the unit as findings.
 

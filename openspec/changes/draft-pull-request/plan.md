@@ -57,6 +57,7 @@
 | `promote` | new | `src/ship/promote.ts`: `promote(forge: Forge, pr: PullRequest, reviewers: string[], login: string): Promise<{ reviewersFailed?: string }>` (`markReady` only when `pr.draft`) | no |
 | `buildRound` | new | `src/ship/build-feedback.ts`: `buildRound(t: Target, items: FeedbackItem[], checks: CheckSummary): Promise<FeedbackPollResult>` (routes items, appends `pull-request` summaries, appends recovery summaries) | no |
 | `changeLevelFindings` | new | `src/subagents/records.ts`: `changeLevelFindings(marked: MarkedComment[], answered: Set<string>): UnresolvedFinding[]` — unresolved blocking findings of `pull-request` summaries with no unit | no |
+| `Unit.fixes` | new | `fixes: string[]` on the parsed unit (`src/core/change.ts`), from the field `Fixes: finding:<ref>:<index>[, …]` | yes |
 | `scanLedgerCommentWrites` | new | `tests/forge/ledger-kinds-scan.ts`: `scanLedgerCommentWrites(files: { path: string; text: string }[]): string[]` (offending `path:line`) | no |
 | `SurfaceInput` | new | `{ issue: number; title: string; proposal: string; units: SurfaceUnit[]; durableDocs?: string; review?: string; checks?: CheckSummary; milestones: Milestone[]; ledgerIssue: number }` | no |
 | `SurfaceUnit` | new | `{ id: string; title: string; done: boolean; state: "pending" \| "started" \| "done" \| "blocked"; details: string; commits: string[]; receipt?: string }` | no |
@@ -224,13 +225,13 @@
 
 ## Task 7: Build next steps and change state — implements 7
 
-**Covers:** 7.1, 7.2, 7.3
-**Difficulty:** Normal
+**Covers:** 7.1, 7.2, 7.3, 7.4
+**Difficulty:** Hard
 **Blocked by:** Task 5, Task 6
 
 **Files:**
-- Modify: `src/engine/snapshot.ts`, `src/engine/state-types.ts`, `src/engine/next-step.ts`
-- Test: `tests/engine/snapshot.test.ts`, `tests/engine/next-step.test.ts`, `tests/engine/advance.test.ts`
+- Modify: `src/engine/snapshot.ts`, `src/engine/state-types.ts`, `src/engine/next-step.ts`, `src/core/change.ts`, `src/core/validate-units.ts` (if field validation lives there), `src/tools/unit-amend.ts`, `src/subagents/sources-records.ts`, `src/subagents/records.ts`
+- Test: `tests/engine/snapshot.test.ts`, `tests/engine/next-step.test.ts`, `tests/engine/advance.test.ts`, `tests/core/change.test.ts`, `tests/tools/unit-amend.test.ts`, `tests/subagents/sources.test.ts`, `tests/subagents/records.test.ts`
 
 **Interfaces:** Consumes `ChangeState.pr.draft`, `changeLevelFindings`. Produces `ChangeState.unpushedUnits`.
 
@@ -238,8 +239,9 @@
 - [ ] **Step 2:** `tests/engine/next-step.test.ts`: "Draft before the first unit", "Push after a finished unit", "Read-only forge skips the draft step", "Next unit" (with a draft), "Unpushed units hold build", change-level finding step (names the check, `unit_amend --add`, `finding_rebut`, no advance); `tests/engine/advance.test.ts` "Build complete" with the new preconditions.
 - [ ] **Step 3:** Run → FAIL.
 - [ ] **Step 4:** Implement `unpushedUnits` (`git.isAncestor(post.sha, pushedHead)`, only when a pushed head exists; failures leave the unit out with a warning), rule 17 before the next-unit rule, the change-level step in rule 18 (via `changeLevelFindings`), renumber the rule comments. The draft gate sentence is Task 5's.
-- [ ] **Step 5:** Run `bunx vitest run tests/engine` → PASS.
-- [ ] **Step 6:** Commit `feat(flow-engine): build steps open and push the draft pull request`.
+- [ ] **Step 5:** `Fixes` (design D14): tests first — `tests/core/change.test.ts` parses `Fixes: finding:fs~ab12cd34:0, finding:fs~ab12cd34:1` into `fixes`, and serialize round-trips; `tests/tools/unit-amend.test.ts` "Add a unit that fixes a finding" and "Fixes names an unknown finding"; `tests/subagents/sources.test.ts` "Fixed finding in the packet"; `tests/subagents/records.test.ts` "Fixed by an added unit" (done unit with `Fixes` resolves the change-level finding; pending one does not) and "New entry does not resolve a failing check"; next-step names `spec_question` when the finding's question is unsent. Then implement: field in the `FIELD` regex and unit model; `unit_amend` refusal for a reference that is not an unresolved change-level finding (via `changeLevelFindings`); a `finding:<ref>:<index>` packet source in the implementer manifest; `changeLevelFindings` drops findings named by a done unit's `fixes`.
+- [ ] **Step 6:** Run `bunx vitest run tests/engine tests/core tests/tools/unit-amend.test.ts tests/subagents` and then the full suite → PASS.
+- [ ] **Step 7:** Commit `feat(flow-engine): build steps open and push the draft pull request`.
 
 ---
 
@@ -404,6 +406,12 @@
 - review-findings / Rebutted unit-less finding → `tests/subagents/records.test.ts`
 - review-findings / Located comment fixed and re-reviewed → `tests/subagents/records.test.ts`
 - review-findings / Answered comment → `tests/subagents/records.test.ts`
+- review-findings / Fixed by an added unit → `tests/subagents/records.test.ts` (Task 7)
+- review-findings / New entry does not resolve a failing check → `tests/subagents/records.test.ts` (Task 6/7)
+- unit-planning / existing Unit amendments scenarios → `tests/tools/unit-amend.test.ts` (existing)
+- unit-planning / Add a unit that fixes a finding → `tests/tools/unit-amend.test.ts` (Task 7)
+- unit-planning / Fixes names an unknown finding → `tests/tools/unit-amend.test.ts` (Task 7)
+- subagent-packets / Fixed finding in the packet → `tests/subagents/sources.test.ts` (Task 7)
 - unit-evidence / Output tail → `tests/tools/unit-finish.test.ts` (existing)
 - unit-evidence / Token redacted → `tests/tools/unit-finish.test.ts` (existing)
 - unit-evidence / Commits recorded → `tests/tools/unit-finish.test.ts`
