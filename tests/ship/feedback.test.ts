@@ -4,6 +4,7 @@ import { staleComment } from "../../src/interaction/stale.ts";
 import type { Check, Comment, Review, ReviewComment, Version } from "../../src/forge/types.ts";
 import { untrusted } from "../../src/hooks/phase-card.ts";
 import { prMarker } from "../../src/review/effects.ts";
+import { writeSurface } from "../../src/forge/markers.ts";
 import { collectFeedback } from "../../src/ship/feedback.ts";
 import { isFindingData } from "../../src/subagents/validate.ts";
 
@@ -55,6 +56,11 @@ describe("collectFeedback voices", () => {
 		const marked = staleComment("stale.x", { reason: "r", phases: ["ship"] });
 		const items = await collect(world({ comments: [comment("1", BOT, marked), comment("2", "alice", marked)] }));
 		expect(items.map((i) => i.key)).toEqual([`comment:2@${T1}`]);
+	});
+
+	test("Own status comment: an own surface comment is not ingested", async () => {
+		const status = writeSurface("status", "# Status");
+		expect(await collect(world({ comments: [comment("1", BOT, status)] }))).toEqual([]);
 	});
 
 	test("Reader comment: an author with read permission is not ingested", async () => {

@@ -1,7 +1,7 @@
 // Pull request feedback (design D7, D8): human review comments, conversation comments, review bodies and failing
 // checks of the pushed head, mapped to findings with a key per item version.
 
-import { parseMarked } from "../forge/markers.ts";
+import { parseMarked, parseSurface } from "../forge/markers.ts";
 import type { Check, Comment, Forge, Review, ReviewComment } from "../forge/types.ts";
 import { untrusted } from "../hooks/phase-card.ts";
 import { prMarker } from "../review/effects.ts";
@@ -19,9 +19,9 @@ const FINDING_MARKER = prMarker("").slice(0, -" -->".length);
 
 type Voice = { author: string; body: string };
 
-/** Own: the current login wrote it and it carries a livespec marker; everything else is a human voice. */
+/** Own: the current login wrote it and it carries a livespec or surface marker; everything else is a human voice. */
 export function isOwn(item: Voice, login: string): boolean {
-	return item.author === login && (parseMarked(item.body) !== null || item.body.includes(FINDING_MARKER));
+	return item.author === login && (parseMarked(item.body) !== null || parseSurface(item.body) !== null || item.body.includes(FINDING_MARKER));
 }
 
 /** One review-run comment holds every item; its forge limit is 65 536 characters, so the texts share this budget. */

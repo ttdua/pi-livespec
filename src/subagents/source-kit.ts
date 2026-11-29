@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Change } from "../core/change.ts";
 import type { ChangeState } from "../engine/state-types.ts";
-import { parseMarked } from "../forge/markers.ts";
+import { parseMarked, parseSurface } from "../forge/markers.ts";
 import type { Comment, Forge, Issue } from "../forge/types.ts";
 import type { PacketContext, PacketSource, Placed, Placement, Target } from "./source-types.ts";
 
@@ -89,6 +89,6 @@ export const safeRelative = (p: string): boolean => p !== "" && !p.startsWith("/
 export async function humanComments(ctx: PacketContext, reads: Reads = makeReads(ctx.forge)): Promise<{ id: string; version: string }[]> {
 	const login = await reads.login();
 	const lists = await Promise.all(threadNumbers(ctx.state).map((n) => reads.comments(n)));
-	const own = (c: Comment): boolean => c.author === login && parseMarked(c.body) !== null;
+	const own = (c: Comment): boolean => c.author === login && (parseMarked(c.body) !== null || parseSurface(c.body) !== null);
 	return lists.flat().filter((c) => !own(c)).map((c) => ({ id: `comment:${c.id}`, version: c.updatedAt }));
 }
