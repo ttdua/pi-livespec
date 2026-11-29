@@ -7,8 +7,9 @@
 // Pure: the caller supplies the files.
 //
 // Known limit: this is a regex scan, not a parser. It does not follow aliases, re-exports, computed
-// or template-built marker strings, or kinds assigned through other files. A kind hidden that way is
-// not caught; keep marker kinds as literals next to their writer.
+// or template-built marker strings, or kinds assigned through other files. Parentheses inside string
+// literals in a helper's arguments (e.g. `decisionComment("a)")`) can unbalance the scan and hide a call.
+// A kind hidden that way is not caught; keep marker kinds as literals next to their writer.
 
 import { LEDGER_KINDS } from "../../src/core/record-kinds.ts";
 
@@ -17,7 +18,6 @@ export type SourceFile = { path: string; text: string };
 const KINDS = LEDGER_KINDS.join("|");
 const KIND_LITERAL = `["'\`](?:${KINDS})["'\`]`;
 const KIND_CONST_DECL = new RegExp(`\\bconst\\s+(\\w+)\\s*=\\s*${KIND_LITERAL}`, "g");
-const MARKER_CALL = /\b(?:writeMarked|registerKind)\(\s*/g;
 const CREATE_COMMENT = /\bcreateComment\(/g;
 const DECL_HEAD = /(?:\bfunction\s+(\w+)|\bconst\s+(\w+)\s*=)/g;
 
