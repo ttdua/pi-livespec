@@ -60,6 +60,8 @@ describe("fix_ship", () => {
 		expect(pr.body).toContain("## Test");
 		expect(pr.body).toContain("exit 0");
 		expect(pr.body).toContain(head.slice(0, 7));
+		expect(pr.body.split("\n")[0]).toBe(`Status: tests passed at ${head.slice(0, 7)} · lane small`);
+		expect(await h.world.forge.listComments(pr.number)).toEqual([]);
 	});
 
 	test("forced reasons are wrapped as untrusted", async () => {
@@ -132,6 +134,7 @@ describe("fix_ship", () => {
 		expect(pulls).toHaveLength(1);
 		expect(pulls[0]?.body).toContain(head.slice(0, 7));
 		expect(pulls[0]?.body).toContain("- Tidy the README");
+		expect(pulls[0]?.body.split("\n")[0]).toBe(`Status: tests passed at ${head.slice(0, 7)} · lane small`);
 		expect(originRefs(h.origin)).toContain(`${head} refs/heads/fix/typo`);
 	});
 
