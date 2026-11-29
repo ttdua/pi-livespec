@@ -176,7 +176,7 @@ export function filterMarked(comments: Comment[], login: string): MarkedReadResu
 /** Refuses (throws ForgeError) unless `comment` carries a marker and was written by the current account. */
 export async function assertOwnMarkedComment(forge: Forge, comment: Comment): Promise<void> {
 	const { login } = await forge.whoami();
-	if ((parseMarked(comment.body) !== null || parseSurface(comment.body) !== null) && comment.author === login) return;
+	if (isOwnMarked(comment.body, comment.author, login)) return;
 
 	throw new ForgeError({
 		code: "unsupported",

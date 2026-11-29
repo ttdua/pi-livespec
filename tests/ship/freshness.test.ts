@@ -76,7 +76,8 @@ describe("writerVoices", () => {
 		const surface = writeSurface("status", "# Status");
 		const own = comment("s1", "t", "t", "me", surface);
 		const foreign = comment("s2", "t", "t", "alice", surface);
-		expect((await writerVoices([own, foreign], "me", permission)).map((c) => c.id)).toEqual(["s2"]);
+		const writable = async (login: string): Promise<string> => (login === "me" ? "write" : permission(login));
+		expect((await writerVoices([own, foreign], "me", writable)).map((c) => c.id)).toEqual(["s2"]);
 	});
 	test("a failed permission read rejects", async () => {
 		await expect(writerVoices([comment("h1", "t", "t", "alice")], "me", async () => { throw new Error("boom"); })).rejects.toThrow("boom");

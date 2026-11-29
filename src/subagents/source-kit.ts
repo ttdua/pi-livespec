@@ -81,14 +81,16 @@ export async function readText(root: string, rel: string): Promise<string | unde
 /** A relative path inside the tree; anything else (absolute, `..`) is refused. */
 export const safeRelative = (p: string): boolean => p !== "" && !p.startsWith("/") && !p.split("/").includes("..");
 
+/** Surface comments never stop a unit, whoever wrote them (subagent-packets "Freshness before finish"). */
+const isHumanComment = (c: Comment, login: string): boolean => parseSurface(c.body) === null && !isOwnMarked(c.body, c.author, login);
+
 /**
- * Human comments on the change issue and its pull request, as `comment:<id>` with their versions. Only a comment that
- * both was written by the plugin account and carries a valid marker is own; a plain comment by that account is human.
+ * Human comments on the change issue and its pull request, as `comment:<id>` with their versions. Own marked comments
+ * (`isOwnMarked`) and surface comments are dropped, whoever wrote them; a plain comment by the plugin account is human.
  * Reads go through `reads`, so a build that shares one `Reads` sees one snapshot.
  */
 export async function humanComments(ctx: PacketContext, reads: Reads = makeReads(ctx.forge)): Promise<{ id: string; version: string }[]> {
 	const login = await reads.login();
 	const lists = await Promise.all(threadNumbers(ctx.state).map((n) => reads.comments(n)));
-	// Surface comments are never state, whoever wrote them: they never stop a unit (subagent-packets "Freshness before finish").
-	return lists.flat().filter((c) => !isOwnMarked(c.body, c.author, login) && parseSurface(c.body) === null).map((c) => ({ id: `comment:${c.id}`, version: c.updatedAt }));
+	return lists.flat().filter((c) => isHumanComment(c, login)).map((c) => ({ id: `comment:${c.id}`, version: c.updatedAt }));
 }
