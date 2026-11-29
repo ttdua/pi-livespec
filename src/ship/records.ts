@@ -17,6 +17,14 @@ function asRecord(m: MarkedComment): ShipRecord | undefined {
 	return { pr: d.pr, pushedHead: d.pushedHead, confirmed: Array.isArray(d.confirmed) ? d.confirmed.filter((c): c is string => typeof c === "string") : [] };
 }
 
+/** Whether any own `ship` record names `pushedHead`. */
+export function hasShipRecordFor(marked: MarkedComment[], pushedHead: string): boolean {
+	return marked
+		.filter((m) => m.kind === SHIP_KIND)
+		.map(asRecord)
+		.some((r) => r?.pushedHead === pushedHead);
+}
+
 /** The last own `ship` record in comment order. */
 export function latestShipRecord(marked: MarkedComment[]): ShipRecord | undefined {
 	return marked

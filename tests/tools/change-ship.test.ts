@@ -132,6 +132,18 @@ describe("change_ship", () => {
 		expect(parseChange(await h.world.bodyOf(h.n)).header.pr).toBeUndefined();
 	});
 
+	test("a foreign pull request refuses without a stale comment although a human commented after the gate", async () => {
+		const h = await shipReady();
+		const other = await h.world.seedPullRequest({ head: "livespec/per-ip-cap", author: OTHER_LOGIN, body: `Refs #${h.n}` });
+		await h.world.setPermission("alice", "write");
+		await h.world.postComment(h.n, "alice", "wait, one more thing");
+		await h.session.comments?.invalidate(h.n);
+		const out = await h.call("change_ship");
+		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain(`#${other}`);
+		expect(await ofKind(h, "stale")).toEqual([]);
+	});
+
 	test("Retry after a partial ship", async () => {
 		let failing = true;
 		const h = await shipReady({

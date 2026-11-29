@@ -5,6 +5,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { messageOf } from "../core/messages.ts";
+import { guardedPush } from "../guard/push.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import { withEvidenceLock } from "../evidence/lock.ts";
 import { untrusted } from "../hooks/phase-card.ts";
@@ -15,9 +16,9 @@ import { SHIP_PHASE } from "../ship/phase.ts";
 import { openDraftMode } from "../ship/push-open.ts";
 import { pushDraftMode } from "../ship/push-draft.ts";
 import { pushReadyMode } from "../ship/push-ready.ts";
-import { PUSH_TOOL, refusePush } from "../ship/push-common.ts";
+import { PUSH_TOOL, type PushBranch, refusePush, REMOTE } from "../ship/push-common.ts";
 import { cleanBranchRefusal, shipPhaseRefusal } from "../ship/ship-refusals.ts";
-import { prepareWrite, requireChange, type ToolResult } from "./guard.ts";
+import { prepareWrite, requireChange, type ToolResult, type WriteContext } from "./guard.ts";
 import { registerLivespecTool } from "./register.ts";
 import { childRefusal, type ToolCtx } from "./subagent-target.ts";
 
@@ -71,6 +72,16 @@ function modeOf(state: ChangeState, phase: string): Mode | string {
 	return shipPhaseRefusal(state, PUSH_TOOL) ?? "ready";
 }
 
+/** The one branch push of `change_push` (every mode): HEAD to `refs/heads/<branch>` through `guardedPush`; the refusal text on failure. */
+const branchPusher = (w: WriteContext): PushBranch => async (branch) => {
+	try {
+		await guardedPush(w.session.exec, w.session.cwd, REMOTE, `HEAD:refs/heads/${branch}`);
+		return undefined;
+	} catch (error) {
+		return `pushing ${branch} failed: ${untrusted(messageOf(error))}.`;
+	}
+};
+
 async function push(deps: { poll: ShipPoll }): Promise<ToolResult<undefined>> {
 	const w = await prepareWrite();
 	if (!w.ok) return refusePush(w.message);
@@ -92,10 +103,12 @@ async function push(deps: { poll: ShipPoll }): Promise<ToolResult<undefined>> {
 	if (settled !== undefined) return refusePush(settled);
 	const fresh = requireChange(w.session);
 	if (!fresh.ok) return refusePush(fresh.message);
-	const mode = modeOf(fresh.state, phase);
-	if (mode === "open") return openDraftMode(w, fresh.state);
-	if (mode === "draft") return pushDraftMode(w, fresh.state);
-	if (mode === "ready") return pushReadyMode(w, fresh.state);
+	const synced = phaseRefusal(fresh.state);
+	if (synced !== undefined) return refusePush(synced);
+	const mode = modeOf(fresh.state, fresh.state.phase.kind === "ok" ? fresh.state.phase.id : "");
+	if (mode === "open") return openDraftMode(w, fresh.state, branchPusher(w));
+	if (mode === "draft") return pushDraftMode(w, fresh.state, branchPusher(w));
+	if (mode === "ready") return pushReadyMode(w, fresh.state, branchPusher(w));
 	return refusePush(mode);
 }
 

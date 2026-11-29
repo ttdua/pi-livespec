@@ -12,8 +12,8 @@ const PR_KEY = "PR";
 export type WriteOutcome = { ok: true } | { ok: false; message: string };
 
 /** Writes `PR: #<pr>` with a versioned body write; one retry after re-reading when the issue changed. */
-export async function writePrLine(forge: Pick<Forge, "getIssue" | "updateIssueBody">, issue: number, pr: number): Promise<WriteOutcome> {
-	const rerun = `the pull request #${pr} is open; run change_ship again to record it.`;
+export async function writePrLine(forge: Pick<Forge, "getIssue" | "updateIssueBody">, issue: number, pr: number, tool = "change_ship"): Promise<WriteOutcome> {
+	const rerun = `the pull request #${pr} is open; run ${tool} again to record it.`;
 	try {
 		const written = await writeBodyWithRetry(forge, issue, (body) => setHeaderLine(body, PR_KEY, `#${pr}`));
 		if (written.status !== "conflict") return { ok: true };

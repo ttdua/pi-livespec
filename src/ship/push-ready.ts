@@ -1,18 +1,15 @@
 // `change_push` on a ready pull request, `ship` phase only (ship-phase "Push tool", design D5): the reviewed fix
 // commits are pushed, the surfaces re-rendered and an own `ship` record posted for the new pushed head.
 
-import { messageOf } from "../core/messages.ts";
 import { validApproval } from "../engine/locks.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import { untrusted } from "../hooks/phase-card.ts";
-import type { Session } from "../hooks/session.ts";
-import { pushBranch } from "../tools/push-branch.ts";
 import { afterForgeWrite, type ToolResult, type WriteContext } from "../tools/guard.ts";
 import { type ShipContext, shipContext } from "./context.ts";
 import { durableDocsRule } from "./durable-docs.ts";
 import { SHIP_PHASE } from "./phase.ts";
 import { publishSurface } from "./publish-surface.ts";
-import { closingRefusal, failPush, okPush, PUSH_TOOL, refusePush, REMOTE } from "./push-common.ts";
+import { closingRefusal, descendsRefusal, failPush, okPush, PUSH_TOOL, type PushBranch, refusePush, REMOTE } from "./push-common.ts";
 import { renderSurfaces, surfaceNote } from "./render-surface.ts";
 import { latestShipRecord } from "./records.ts";
 import { filesRefusal } from "./ship-refusals.ts";
@@ -28,17 +25,11 @@ function reconfirmRefusal(state: ChangeState, context: ShipContext): string | un
 
 /** The refusals that need the ship context: reviewed HEAD, Files, the pushed head as ancestor, closing messages, durable-docs, re-confirmation. */
 async function gitRefusal(w: WriteContext, state: ChangeState, context: ShipContext, pushedHead: string): Promise<string | undefined> {
-	const session: Session = w.session;
 	if (!context.reviewed.ok) return `HEAD is not reviewed: ${context.reviewed.reason}.`;
 	const files = filesRefusal(context.diff.files, state.change.units);
 	if (files !== undefined) return files;
-	let descends: boolean;
-	try {
-		descends = await session.git.isAncestor(pushedHead, state.git.head);
-	} catch (error) {
-		return `cannot check whether HEAD descends from the pushed head ${pushedHead.slice(0, 7)}: ${untrusted(messageOf(error))}.`;
-	}
-	if (!descends) return `the pushed head ${pushedHead.slice(0, 7)} is not an ancestor of HEAD ${state.git.head.slice(0, 7)}: ${REMOTE}/${state.git.branch} diverged from this branch; reconcile it before pushing.`;
+	const diverged = await descendsRefusal(w, state, pushedHead);
+	if (diverged !== undefined) return diverged;
 	const closing = await closingRefusal(w, `${pushedHead}..HEAD`);
 	if (closing !== undefined) return closing;
 	const errors = durableDocsRule(context.facts).errors;
@@ -59,7 +50,7 @@ async function renderAndRecord(w: WriteContext, state: ChangeState, context: Shi
 	return okPush(w, `${lead}${withRecord ? ` Posted the ship record on #${n}; it is recorded.` : ""}${surfaceNote(published)}`);
 }
 
-export async function pushReadyMode(w: WriteContext, state: ChangeState): Promise<ToolResult<undefined>> {
+export async function pushReadyMode(w: WriteContext, state: ChangeState, push: PushBranch): Promise<ToolResult<undefined>> {
 	const pr = state.pr;
 	const { branch, head } = state.git;
 	if (pr?.pushedHead === undefined) return refusePush(`the pushed head of ${branch} is unknown: ${REMOTE}/${branch} does not exist; fetch it, or check the Branch line.`);
@@ -68,12 +59,13 @@ export async function pushReadyMode(w: WriteContext, state: ChangeState): Promis
 	const refusal = await gitRefusal(w, state, context, pr.pushedHead);
 	if (refusal !== undefined) return refusePush(refusal);
 	const short = head.slice(0, 7);
+	// Baseline recovery path (ship-phase "Ship next steps" rule 3): the head is already pushed but has no own `ship` record, so only the record is written.
 	if (pr.pushedHead === head) {
 		const recorded = latestShipRecord(state.marked)?.pushedHead === head;
 		const lead = recorded ? `There is nothing to push: ${branch} is already at ${short} on ${REMOTE}.` : `${branch} was already pushed at ${short}.`;
 		return renderAndRecord(w, state, context, pr.number, lead, !recorded);
 	}
-	const pushFailure = await pushBranch(w, branch);
+	const pushFailure = await push(branch);
 	if (pushFailure !== undefined) return refusePush(pushFailure);
 	return renderAndRecord(w, state, context, pr.number, `Pushed ${branch} at ${short} to pull request #${pr.number}.`, true);
 }

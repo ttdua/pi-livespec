@@ -51,6 +51,7 @@ export async function linkedPullRequest(forge: Pick<Forge, "getPullRequest">, st
 	} catch (error) {
 		return { refused: `pull request #${linked.number} cannot be read (${untrusted(messageOf(error))}).` };
 	}
+	if (pr.state !== "open" || pr.merged) return { refused: `pull request #${pr.number} is ${pr.merged ? "merged" : "closed"}, not open.` };
 	const choice = pullRequestChoice([pr], { login, change: state.issue.number });
 	return choice.kind === "refused" ? { refused: choice.reason } : { pr };
 }

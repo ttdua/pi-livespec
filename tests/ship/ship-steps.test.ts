@@ -85,6 +85,10 @@ describe("shipStep", () => {
 		expect(shipStep(stateFor("ship", { pr: pr({ pushedHead: HEAD }), marked: [shipRecord(OLD)], lock, ship: ship() }), pack)?.next).toContain("change_ship again");
 	});
 
+	test("a ship record of the pushed head counts although a later record names another head", () => {
+		expect(shipStep(stateFor("ship", { pr: pr({ pushedHead: HEAD }), marked: [shipRecord(HEAD), shipRecord(OLD)], ship: ship() }), pack)).toEqual({ next: "Wait for a human to merge #41 on the forge." });
+	});
+
 	test("Ship record missing without a valid ship gate goes to the ship gate steps", () => {
 		expect(shipStep(stateFor("ship", { pr: pr({ pushedHead: HEAD }), ship: ship() }), pack)).toBeUndefined();
 		const lock = { locked: undefined, frozen: [], staleUnits: [], gates: { ship: approvedAt(HEAD) } };

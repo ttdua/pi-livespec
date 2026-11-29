@@ -7,7 +7,7 @@ import { approvedAtHead, validApproval } from "../engine/locks.ts";
 import type { Pack } from "../engine/pack-types.ts";
 import type { ChangeState, Decision } from "../engine/state-types.ts";
 import { SHIP_PHASE, REVIEW_PHASE, CLOSE_PHASE } from "./phase.ts";
-import { latestShipRecord } from "./records.ts";
+import { hasShipRecordFor } from "./records.ts";
 
 
 const phaseOf = (state: ChangeState): string | undefined => (state.phase.kind === "ok" ? state.phase.id : undefined);
@@ -43,7 +43,7 @@ function reconfirmation(state: ChangeState, pack: Pack): Decision {
 
 /** HEAD is the pushed head: `change_ship` again while its `ship` record is missing and the ship gate holds, else wait for the merge. */
 function pushedHeadStep(state: ChangeState, number: number): Decision | undefined {
-	if (latestShipRecord(state.marked)?.pushedHead === state.git.head) return { next: `Wait for a human to merge #${number} on the forge.` };
+	if (hasShipRecordFor(state.marked, state.git.head)) return { next: `Wait for a human to merge #${number} on the forge.` };
 	return approvedAtHead(state, SHIP_PHASE) ? { next: `Run change_ship again to record the ship record for #${number}.` } : undefined;
 }
 

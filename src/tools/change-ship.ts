@@ -147,7 +147,7 @@ async function shippablePullRequest(s: Ship, login: string): Promise<{ pr: PullR
 	return choice.kind === "refused" ? { refused: choice.reason } : { pr: undefined };
 }
 
-/** Every refusal in order, then the freshness check, the pull request choice and the publish. */
+/** Every refusal in order, then the pull request check, the freshness check and the publish. */
 async function ship(): Promise<ToolResult<undefined>> {
 	const w = await prepareWrite();
 	if (!w.ok) return refuse(w.message);
@@ -166,10 +166,11 @@ async function ship(): Promise<ToolResult<undefined>> {
 	const git = await gitRefusal(s);
 	if (git !== undefined) return refuse(git);
 	const { login } = await w.forge.whoami();
-	const stale = await freshnessRefusal(s, login);
-	if (stale !== undefined) return stale;
+	// The read-only pull request check runs first: a `stale` comment is written only when freshness is the sole reason.
 	const linked = await shippablePullRequest(s, login);
 	if ("refused" in linked) return refuse(linked.refused);
+	const stale = await freshnessRefusal(s, login);
+	if (stale !== undefined) return stale;
 	return publish(s, login, linked.pr);
 }
 

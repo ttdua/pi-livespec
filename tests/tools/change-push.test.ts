@@ -392,6 +392,23 @@ describe("change_push from build", () => {
 		expect(await openPulls(h)).toEqual([]);
 	});
 
+	test("a failed pull request listing refuses the draft instead of throwing", async () => {
+		const h = await building({
+			forge: (world) =>
+				new Proxy(world.forge, {
+					get(target, prop, receiver) {
+						if (prop === "listPullRequests") return async () => { throw new Error("forge down"); };
+						return Reflect.get(target, prop, receiver);
+					},
+				}),
+		});
+		const before = originRefs(h.origin, { ignoreLedger: true });
+		const { out, text } = await push(h);
+		expect(out.isError).toBe(true);
+		expect(text).toContain("forge down");
+		expect(originRefs(h.origin, { ignoreLedger: true })).toBe(before);
+	});
+
 	test("Foreign pull request at build", async () => {
 		const h = await building();
 		const other = await h.world.seedPullRequest({ head: branchOf(h), body: "mine" });
