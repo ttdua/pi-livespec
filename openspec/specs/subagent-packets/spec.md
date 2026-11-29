@@ -10,7 +10,7 @@ Defines the packet a role child receives: its layers and order, the flow skills 
 A packet SHALL hold, in this order:
 1. the livespec protocol, a fixed text of this livespec version with its `protocolVersion`;
 2. the flow block: pack name, pack version, content tree commit and the names of the role's flow skills;
-3. the task: the unit verbatim for unit roles, or the subject for change-level roles; the sources in manifest order; the list of spilled sources; `Verify`; `Files`; the prohibitions (no tick, no push, no forge writes, nothing outside `Files`);
+3. the task: the unit verbatim for unit roles, or the subject for change-level roles; the sources in manifest order; the list of spilled sources; `Verify`; `Files`; for unit roles, the commit trailer `Livespec-Unit: U<n>` every commit must carry (see unit-evidence "Unit commit trailer"); the prohibitions (no tick, no push, no forge writes, nothing outside `Files`);
 4. a footer with the packet hash and each source's id and version.
 
 Nothing that varies between two dispatches of the same change and role MUST appear before the task. Every optional source SHALL be marked optional where the task shows it, inline or in the list of spilled sources; a required source SHALL carry no such mark.
@@ -59,7 +59,7 @@ The role's flow skills SHALL come from the active pack's `subagents` entry for t
 
 ### Requirement: Context manifest
 Each role and subject SHALL have a list of sources; every source SHALL be required unless this requirement names it optional:
-- `implementer`: the unit; the requirements it covers; `specs/constraints.md`; answered questions that mention the unit id, a covered requirement or one of its `Files`; the notes of the plan gate; earlier findings on the unit, including aggregate review findings routed to it; the receipts and `dispatch` records of the units it depends on; answers the parent gave to a child of the unit, each as source `answer:<agentId>:<n>`; issues referenced as `#N` in the unit, one hop; review comments on its `Files`.
+- `implementer`: the unit; the requirements it covers; `specs/constraints.md`; answered questions that mention the unit id, a covered requirement or one of its `Files`; the notes of the plan gate; earlier findings on the unit, including aggregate review findings routed to it and each finding its `Fixes` line names, as source `finding:<ref>:<index>`; the receipts and `dispatch` records of the units it depends on; answers the parent gave to a child of the unit, each as source `answer:<agentId>:<n>`; issues referenced as `#N` in the unit, one hop; review comments on its `Files`.
 - `reviewer` with subject `unit`, `change` or `persona:<name>`: the diff, as a file; the specs; the units; the receipts; the change issue; every answered question; review comments and checks once a pull request exists. It SHALL also hold, as optional sources, every `decision` record grouped into one source `records:decisions`, and every answer the parent gave to a child of the change grouped into one source `records:dispatch-answers`; a grouped source SHALL be left out when it has no record, and its text SHALL name each record by the id it would have alone (`ledger:<issue>/<ref>` or `answer:<agentId>:<n>`), so an answer that `subagent_answer` records as source `answer:<id>:<n>` reaches a reviewer packet inside `records:dispatch-answers`. The number of decision records and parent answers MUST NOT change the list of required source ids. A `change` packet SHALL also hold, when the change has behavior items, the required source `records:behavior-conclusions` of durable-doc-checks "Behavior conclusions in the reviewer packet"; it is one source whatever the number of items, so the number of decision records still does not change the list of required ids. A `change` packet SHALL also hold the persona file `agents/code-reviewer.md`, and a `persona:<name>` packet `agents/<name>.md`, from the active content tree, as source `file:agents/<name>.md`; a missing persona file MUST refuse the dispatch, naming it. A reviewer packet MUST NOT hold another reviewer's `finding-summary` of the same round or a verifier record.
 - `reviewer` with subject `spec`: the specs diff of the change against its base, as a file; the `Capabilities` section; the issue and its initiative; the related living specs; the closing summary comment of each closed change of the same capability.
 - `reviewer` with subject `plan`: the `Units` section; the specs diff, as a file; the issue and its initiative; the related living specs; the closing summary comments as for `spec`.
@@ -75,6 +75,10 @@ Every `implementer` and `reviewer` packet SHALL also hold, as durable doc reader
 - each accepted decision whose `capabilities` names a capability the change declares, as source `file:specs/decisions/<file>`.
 
 A `superseded` decision MUST NOT be included by these readers.
+
+#### Scenario: Fixed finding in the packet
+- **WHEN** U4 has `Fixes: finding:fs~ab12cd34:0`
+- **THEN** U4's implementer packet holds `finding:fs~ab12cd34:0` as a required source with the finding's location and evidence
 
 #### Scenario: Answered question included
 - **WHEN** Q2 is answered and mentions `src/api/limit.ts`, one of U3's `Files`
@@ -173,7 +177,7 @@ Text authored by humans on the forge (issue bodies outside livespec sections, co
 - **THEN** every reviewer packet lists `file:docs/x.md` as a required source
 
 ### Requirement: Freshness before finish
-Before `unit_finish` ticks a unit whose work was dispatched, the system SHALL re-read the version of every source of the unit's last packet and enumerate the change issue's and pull request's comments and answered questions again. A source whose version changed, or a human comment or answered question that is newer than the dispatch and that the manifest would now include, MUST stop the unit through `spec_stuck`, naming those sources, until review-phase routing exists. Own marked comments SHALL count only through what they record: a `question` comment carrying a human answer counts as an answer; other own marked comments and ledger entries SHALL NOT stop the unit.
+Before `unit_finish` ticks a unit whose work was dispatched, the system SHALL re-read the version of every source of the unit's last packet and enumerate the change issue's and pull request's comments and answered questions again. A source whose version changed, or a human comment or answered question that is newer than the dispatch and that the manifest would now include, MUST stop the unit through `spec_stuck`, naming those sources, until review-phase routing exists. Surface-marked comments (see forge-markers "Surface markers") and pull request comments whose feedback key a build feedback round lists (see pull-request-feedback "Build feedback round") MUST NOT stop the unit; they reach it as findings instead. Own marked comments SHALL count only through what they record: a `question` comment carrying a human answer counts as an answer; other own marked comments and ledger entries SHALL NOT stop the unit.
 
 #### Scenario: New human comment
 - **WHEN** a human comments on the change issue after U3 was dispatched and before `unit_finish U3`
@@ -182,6 +186,18 @@ Before `unit_finish` ticks a unit whose work was dispatched, the system SHALL re
 #### Scenario: New answer recorded by the plugin
 - **WHEN** Q4 is answered after U3 was dispatched, and Q4 mentions one of U3's `Files`
 - **THEN** U3 is not ticked and `spec_stuck` names `answer:Q4`
+
+#### Scenario: Pull request comment already ingested
+- **WHEN** a writer commented on U3's draft pull request after U3 was dispatched, and a build feedback round lists that comment's key
+- **THEN** the freshness check does not stop U3 for that comment
+
+#### Scenario: Pull request comment not yet polled
+- **WHEN** a writer commented on U3's draft pull request after U3 was dispatched and no poll has ingested it yet
+- **THEN** U3 is not ticked and `spec_stuck` names the comment, as for an issue comment
+
+#### Scenario: Status comment edited
+- **WHEN** only the status comment was edited after U3 was dispatched
+- **THEN** U3's freshness check passes
 
 #### Scenario: Own receipt posted
 - **WHEN** only a `receipt` entry of another unit was appended after U3 was dispatched

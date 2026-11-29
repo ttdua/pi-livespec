@@ -148,7 +148,7 @@ It SHALL then push with `guardedPush` to `origin` with refspec `HEAD:refs/heads/
 - **THEN** the new HEAD is pushed, pull request 12's body shows the new test result, and no other pull request exists for `fix/typo`
 
 ### Requirement: Fix pull request body
-The fix pull request body SHALL contain, in order: the subjects of the commits since the merge base; a `## Test` section with the `testCommand`, its exit code, the short HEAD SHA it ran at, and the redacted output tail, at most 4,096 bytes, in a fenced block; and the `lane` decision block in the format of decision-seam "Small-fix decision block", with `point: lane`, `subject: <slug>`, `source: rule`, the outcome map of "Lane rule", `reason` holding the reasons joined (or `within the small-fix limits`), and the facts. Closing keywords before an issue reference outside the decision block SHALL become `Refs`. The title SHALL be the subject of the first commit since the merge base.
+The fix pull request body SHALL contain, in order: a status line `Status: tests passed at <short HEAD SHA> · lane <outcome>` (`fix_ship` writes a body only after `testCommand` exits 0); the subjects of the commits since the merge base; a `## Test` section with the `testCommand`, its exit code, the short HEAD SHA it ran at, and the redacted output tail, at most 4,096 bytes, in a fenced block; and the `lane` decision block in the format of decision-seam "Small-fix decision block", with `point: lane`, `subject: <slug>`, `source: rule`, the outcome map of "Lane rule", `reason` holding the reasons joined (or `within the small-fix limits`), and the facts. Every `fix_ship` SHALL rewrite the status line. Closing keywords before an issue reference outside the decision block SHALL become `Refs`. The title SHALL be the subject of the first commit since the merge base.
 
 #### Scenario: Body round trip
 - **WHEN** `fix_ship` opens the pull request for `fix/typo`
@@ -161,6 +161,10 @@ The fix pull request body SHALL contain, in order: the subjects of the commits s
 #### Scenario: No closing keyword
 - **WHEN** a commit subject is `Fixes #40`
 - **THEN** the body says `Refs #40`
+
+#### Scenario: Status line refreshed
+- **WHEN** `fix_ship` opened pull request 12 at `a1b2c3d`, a new commit `e4f5a6b` is added, and `fix_ship` runs again with passing tests
+- **THEN** the first line of pull request 12's body is `Status: tests passed at e4f5a6b · lane small`
 
 ### Requirement: Fix card
 On a fix branch the phase card SHALL show the fix slug, the lane outcome of the committed fix diff with its reasons, and exactly one next step: `fix_ship` when the outcome is `small`, `change_new <name> --from-fix` when it is `forced`, or, when the fix is empty (see "Fix branch"), that there is nothing to ship and to switch back to the integration branch. It MUST NOT name `subagent_dispatch` or `subagent_packet`. When the facts cannot be built, the card SHALL say why and still name no subagent.

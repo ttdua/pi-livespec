@@ -38,7 +38,7 @@ After init, while `specs/constraints.md` still carries the template marker line,
 
 ### Requirement: Config files
 Project config SHALL live at `.pi/livespec/config.yaml` and user config at `~/.pi/agent/livespec/config.yaml`.
-- Project config SHALL accept the forge keys already defined by forge detection, `integrationBranch`, `interaction.adapter`, `verify.setup`, `verify.timeout`, `testCommand` and `ledger.retain`.
+- Project config SHALL accept the forge keys already defined by forge detection, `integrationBranch`, `interaction.adapter`, `verify.setup`, `verify.timeout`, `testCommand`, `ledger.retain` and `ship.reviewers`.
 - User config SHALL accept `agentSkills.channel`, `interaction.adapter`, `lanes`, `packetBudgetTokens` and `isolation.excludePackages`.
 - `lanes` MUST be a positive integer with default 3, and `packetBudgetTokens` a positive integer with default 24000. Any other value MUST be reported as a warning, and the default SHALL be used.
 - `isolation.excludePackages` MUST be a list of strings, each a package source as written in pi settings. Any other value MUST be reported as a warning and ignored.
@@ -46,6 +46,7 @@ Project config SHALL live at `.pi/livespec/config.yaml` and user config at `~/.p
 - `verify.setup` MUST be a string, and `verify.timeout` a positive integer number of seconds with default 600. Any other value MUST be reported as a warning, and the default SHALL be used.
 - `testCommand` MUST be a string, the shell command `fix_ship` runs; it has no default. Any other value MUST be reported as a warning and ignored.
 - `ledger.retain` MUST be a boolean with default `true`. Any other value MUST be reported as a warning, and the default SHALL be used.
+- `ship.reviewers` MUST be a list of forge logins, each a non-empty string, with default an empty list; `change_ship` requests their review. Any other value MUST be reported as a warning, and the default SHALL be used.
 
 Unknown keys MUST be reported as warnings. A project config that sets `agentSkills.channel` MUST be reported by doctor, because the clone is shared by all projects.
 
@@ -96,6 +97,14 @@ Unknown keys MUST be reported as warnings. A project config that sets `agentSkil
 #### Scenario: Invalid lanes
 - **WHEN** the user config sets `lanes: 0`
 - **THEN** a warning names `lanes` and `lanes` is 3
+
+#### Scenario: Ship reviewers
+- **WHEN** the project config sets `ship: { reviewers: [alice, bob] }`
+- **THEN** the loaded project config has `ship.reviewers` `[alice, bob]` and no warning; and with no `ship` key it is empty
+
+#### Scenario: Invalid ship reviewers
+- **WHEN** the project config sets `ship: { reviewers: alice }`
+- **THEN** a warning names `ship.reviewers` and it is empty
 
 ### Requirement: Doctor command
 `/livespec doctor` SHALL only report and suggest, and MUST NOT edit settings, config or files. Each check reports `ok`, `warn` or `error` with a message and an optional suggestion. Other specs SHALL be able to register more doctor checks; LS-05 adds the approver check that way.
