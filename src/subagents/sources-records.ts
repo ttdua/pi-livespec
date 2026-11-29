@@ -75,7 +75,7 @@ export const unitFindings: Provider = {
 
 const FIX_REFERENCE = /^finding:(.+):(\d+)$/;
 
-/** Each finding the unit's `Fixes` line names, as source `finding:<ref>:<index>` (subagent-packets "Context manifest"). */
+/** Each finding the unit's `Fixes` line names, as source `finding:<ref>:<index>`; one that names no record is a required source saying so (subagent-packets "Context manifest"). */
 export const fixedFindings: Provider = {
 	name: "fixed-findings",
 	async run(cx) {
@@ -86,7 +86,12 @@ export const fixedFindings: Provider = {
 			const record = cx.ctx.state.marked.find((c) => c.kind === "finding-summary" && c.ref === ref);
 			const finding = (record?.data as SummaryShape)?.findings;
 			const found = Array.isArray(finding) ? finding[Number(m?.[2])] : undefined;
-			if (record === undefined || found === undefined) continue;
+			if (record === undefined || found === undefined) {
+				// Reported, not skipped: the unit is told its `Fixes` line names no finding, so it never builds against a ghost.
+				const text = `The Fixes line of ${cx.target.unit?.id} names ${reference}, but no finding-summary record holds that finding: ask the parent to correct the Fixes line with unit_amend.`;
+				out.push(placed({ id: reference, version: sha256(`missing:${reference}`), title: `Finding ${reference} that ${cx.target.unit?.id} fixes: NOT FOUND`, text, untrusted: false }));
+				continue;
+			}
 			out.push(placed({ id: reference, version: sha256(stringify(found)), title: `Finding ${reference} that ${cx.target.unit?.id} fixes`, text: stringify(found), untrusted: true }));
 		}
 		return out;

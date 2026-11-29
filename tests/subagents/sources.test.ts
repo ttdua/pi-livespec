@@ -322,6 +322,15 @@ describe("Fixed finding in the packet", () => {
 		expect(found?.text).toContain("lint fails on src/a.ts");
 	});
 
+	test("M7: a Fixes reference that names no record is a required source saying so", async () => {
+		const world = await makeWorld();
+		world.setBody(world.issueBody.replace(/(### U3 — [\s\S]*?Verify: .*\n)/, "$1Fixes: finding:nope~00:0\n"));
+		world.ctx = world.refreshed();
+		const found = (await sourcesOf(world, "implementer", "U3")).find((p) => p.source.id === "finding:nope~00:0")?.source;
+		expect(found?.required).toBe(true);
+		expect(found?.text).toContain("no finding-summary record holds that finding");
+	});
+
 	test("a unit without Fixes holds no such source", async () => {
 		const world = await makeWorld();
 		world.record({ kind: "finding-summary", id: "finding-summary.change.pull-request.1.abc", data });
