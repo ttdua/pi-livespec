@@ -77,3 +77,15 @@ describe("ship payload", () => {
 		expect(subagentFindingsSection(marked).keys).toEqual([]);
 	});
 });
+
+describe("M1 the PR body review section in review", () => {
+	test("renderSurfaces holds the routed round while the change is in review", async () => {
+		const { renderSurfaces } = await import("../../src/ship/render-surface.ts");
+		const a = aggregate([agg({ route: "out-of-scope", routeUnit: undefined })], 1, H);
+		const state = stateFor("review", { marked: [run({ head: H, routed: true }), a] }, FIXTURE_BODY);
+		const forge = { whoami: async () => ({ login: "me" }), getChecks: async () => { throw new Error("none"); } };
+		const { body } = await renderSurfaces(forge as never, state);
+		expect(body).toContain("## Review");
+		expect(body).toContain("Review round 1");
+	});
+});
