@@ -38,7 +38,11 @@
 |---|---|---|---|
 | `PullRequest.draft` | modified | `draft: boolean` on `PullRequest` (`src/forge/types.ts`) | yes |
 | `Forge.createPullRequest` | modified | `createPullRequest(p: { head: string; base: string; title: string; body: string; draft?: boolean }): Promise<PullRequest>` | yes |
-| `Forge.markReady` | new | `markReady(n: number): Promise<PullRequest>`; no-op on a ready pull request | yes |
+| `Forge.markReady` | new | `markReady(n: number): Promise<PullRequest>`; no-op on a ready pull request; returns the pull request as read after the write, and a title write is versioned (final review I6: `promote` confirms ready on that return before reviewers and the ship record) | yes |
+| `guardedPush` refspec | modified | `src/guard/push.ts`: `guardedPush(exec, root, remote, refspec)` accepts `HEAD:refs/heads/<branch>` or `<sha>:refs/heads/<branch>` with `<sha>` a full 40- or 64-hex commit id, and throws `GitError` without running git for any other source (final review I2: the commit a tool checked is the commit it pushes; `change_push` and `change_ship` pass the checked SHA) | yes |
+| `linkedPullRequest` | modified | moved to `src/ship/linked-pull-request.ts`: `linkedPullRequest(forge, state, { login, base, need: "open" \| "draft" \| "ready" }): Promise<{ pr } \| { refused }>` — head = `Branch`, base = integration branch, own, `Refs #n`, state (final review C1); used by `change_push`, `change_ship` and `change_close` | no |
+| `ShipPoll` / `runPoll` | modified | moved to `src/ship/poll-gate.ts`; `change_ship` polls first (final review C2) | no |
+| `ChangeState.unpushedUnknown` | new | `unpushedUnknown?: string`: set when a done unit has a receipt and the pushed head is unknown or an ancestry check failed; holds `build` (final review I5) | no |
 | `Forge.requestReviewers` | new | `requestReviewers(n: number, logins: string[]): Promise<void>`; empty list is a no-op | yes |
 | `Forge.closePullRequest` | new | `closePullRequest(n: number): Promise<void>`; no-op when closed | yes |
 | `WIP_PREFIX` / `isWipTitle` / `stripWip` | new | `src/forge/wip.ts`: `WIP_PREFIX = "WIP: "`; `isWipTitle(t: string): boolean` (`/^(wip:|\[wip\])\s*/i`); `stripWip(t: string): string` | no |
