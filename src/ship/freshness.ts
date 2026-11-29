@@ -3,7 +3,7 @@
 
 import { gateDigest } from "../engine/locks.ts";
 import type { ChangeState } from "../engine/state-types.ts";
-import { parseMarked } from "../forge/markers.ts";
+import { isOwnMarked } from "../forge/markers.ts";
 import type { Comment } from "../forge/types.ts";
 import { SHIP_PHASE } from "./phase.ts";
 import { writerLookup } from "./writers.ts";
@@ -11,9 +11,9 @@ import { writerLookup } from "./writers.ts";
 
 const time = (iso: string): number => new Date(iso).getTime();
 
-/** The comments that are not the account's own marked ones (author is `login` and a marker parses). */
+/** The comments that are not the account's own marked ones (livespec or surface marker, written by `login`). */
 export function humanVoices(comments: Comment[], login: string): Comment[] {
-	return comments.filter((c) => !(c.author === login && parseMarked(c.body) !== null));
+	return comments.filter((c) => !isOwnMarked(c.body, c.author, login));
 }
 
 /**

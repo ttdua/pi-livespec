@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { gateDigest } from "../../src/engine/locks.ts";
+import { writeSurface } from "../../src/forge/markers.ts";
 import type { Comment } from "../../src/forge/types.ts";
 import { shipStaleness, writerVoices } from "../../src/ship/freshness.ts";
 import { FIXTURE_BODY, stateFor } from "../helpers/change-state.ts";
@@ -70,6 +71,12 @@ describe("writerVoices", () => {
 	test("keeps own plain comments when the account can write", async () => {
 		const plain = comment("2", "t", "t", "me", "plain");
 		expect((await writerVoices([plain], "me", async () => "admin")).map((c) => c.id)).toEqual(["2"]);
+	});
+	test("own and foreign surface comments are not human voices", async () => {
+		const surface = writeSurface("status", "# Status");
+		const own = comment("s1", "t", "t", "me", surface);
+		const foreign = comment("s2", "t", "t", "alice", surface);
+		expect((await writerVoices([own, foreign], "me", permission)).map((c) => c.id)).toEqual(["s2"]);
 	});
 	test("a failed permission read rejects", async () => {
 		await expect(writerVoices([comment("h1", "t", "t", "alice")], "me", async () => { throw new Error("boom"); })).rejects.toThrow("boom");

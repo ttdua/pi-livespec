@@ -104,6 +104,11 @@ export function parseSurface(body: string): string | null {
 	return SURFACE_LINE.exec(firstLine)?.[1] ?? null;
 }
 
+/** Own: written by `login` and carries a livespec marker or a surface marker. Other voices are human, or own only through a finding marker. */
+export function isOwnMarked(body: string, author: string, login: string): boolean {
+	return author === login && (parseMarked(body) !== null || parseSurface(body) !== null);
+}
+
 /** Parses a comment body. Returns null when the body has no valid marker or yaml block. */
 export function parseMarked(body: string): { kind: string; id: string; data: unknown } | null {
 	const newline = body.indexOf("\n");

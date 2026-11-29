@@ -4,6 +4,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { receiptComment } from "../../src/evidence/records.ts";
+import { writeSurface } from "../../src/forge/markers.ts";
 import { stuckFor } from "../../src/subagents/finish-freshness.ts";
 import { stuckReport } from "../../src/tools/spec-stuck.ts";
 import { checkFreshness, readCurrent } from "../../src/subagents/freshness.ts";
@@ -60,6 +61,14 @@ describe("freshness", () => {
 		const world = await makeWorld();
 		const packet = await dispatched(world);
 		world.post(BOT, "<!-- livespec:counter:x -->\n```yaml\nn: 1\n```");
+		expect(await stale(world, packet)).toEqual([]);
+	});
+
+	test("own and foreign surface comments on the pull request do not stop", async () => {
+		const world = await makeWorld();
+		const packet = await dispatched(world);
+		world.post(BOT, writeSurface("status", "# Status"), 41);
+		world.post(HUMAN, writeSurface("status", "# Status"), 41);
 		expect(await stale(world, packet)).toEqual([]);
 	});
 
