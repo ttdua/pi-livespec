@@ -1,12 +1,13 @@
 // Build feedback rounds (design D7, pull-request-feedback "Build feedback round"): the draft's new feedback becomes
 // `pull-request` finding summaries routed to pending units, with no review round, stale comment or move.
 
+import { parseChange } from "../core/change.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import { unitCommits } from "../evidence/unit-commits.ts";
 import type { MarkedComment } from "../forge/markers.ts";
 import { ledgerAsRecord } from "../ledger/merge.ts";
 import type { CheckSummary } from "../forge/types.ts";
-import { raiseQuestion, type RouteEffects } from "../review/effects.ts";
+import { namesFinding, raiseQuestion, type RouteEffects } from "../review/effects.ts";
 import { CHECK_PREFIX, normalizeLocation, unitOwning } from "../review/route.ts";
 import { answeredFindingKeys, changeLevelFindings, checkPassedKey, current, findingKey, findingSummaryComment, type FindingSummaryData, PULL_REQUEST, unresolvedBlocking, type UnresolvedFinding } from "../subagents/records.ts";
 import type { Finding } from "../subagents/roles.ts";
@@ -122,18 +123,26 @@ async function routingQuestion(p: SpecQuestionParams): Promise<string | undefine
 }
 
 /**
- * One non-blocking routing question per `needs-decision` finding of the entries appended now, raised as the route stage
- * raises one (finding-routing "Route effects"). A question that cannot be sent stays in `## Questions` and is recorded.
+ * One non-blocking routing question per `needs-decision` finding of `entries` that no question names, raised as the
+ * route stage raises one (finding-routing "Route effects"). A question that cannot be sent stays in `## Questions` and
+ * is recorded; it is not asked again here (the next step says to send it with `spec_question`).
  */
-async function raiseQuestions(t: Target, appended: MarkedComment[]): Promise<void> {
+async function raiseQuestions(t: Target, entries: MarkedComment[]): Promise<void> {
 	const deps = { forge: t.forge, issue: t.state.issue.number, ask: routingQuestion, reask: routingQuestion };
 	const out: RouteEffects = { posted: [], rejected: [] };
-	for (const m of appended) {
+	const asked = parseChange((await t.forge.getIssue(t.state.issue.number)).body).questions;
+	for (const m of entries) {
 		const { findings } = m.data as FindingSummaryData;
 		for (const [index, finding] of findings.entries()) {
-			if (finding.scope !== "needs-decision") continue;
-			const error = await raiseQuestion(deps, t.state, findingKey(m.ref, index), finding, out);
-			if (error !== undefined) t.session.record(STEP, error);
+			const key = findingKey(m.ref, index);
+			if (finding.scope !== "needs-decision" || asked.some((q) => namesFinding(q.text, key))) continue;
+			try {
+				const error = await raiseQuestion(deps, t.state, key, finding, out);
+				if (error !== undefined) t.session.record(STEP, error);
+			} catch (error) {
+				// The entry is already in the ledger: the next poll reconciles the question.
+				t.session.record(STEP, `the question for ${key} was not written: ${error instanceof Error ? error.message : String(error)}`);
+			}
 		}
 	}
 	if (out.posted.length > 0) await afterForgeWrite(t.session, t.state.issue.number);
@@ -141,12 +150,13 @@ async function raiseQuestions(t: Target, appended: MarkedComment[]): Promise<voi
 
 /**
  * Routes `items`, appends one `pull-request` entry per route target and the check recoveries (read from `checks`, the
- * summary the items came from), then raises the routing questions of the new entries. No `review-run`, no `stale` comment, no move.
+ * summary the items came from), then raises the routing question of every `needs-decision` finding that has none (also after a crash). No `review-run`, no `stale` comment, no move.
  * `t.state.marked` must be the issue's own records read fresh.
  */
 export async function buildRound(t: Target, items: FeedbackItem[], checks: CheckSummary): Promise<FeedbackPollResult> {
 	const marked = [...t.state.marked];
 	await appendGroups(t, marked, recoveries(t.state, marked, checks, t.pushedHead));
-	await raiseQuestions(t, await appendGroups(t, marked, await groupItems(t, items)));
+	await appendGroups(t, marked, await groupItems(t, items));
+	await raiseQuestions(t, current(marked).filter(isPullRequestEntry));
 	return { ingested: items.length };
 }

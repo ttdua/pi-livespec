@@ -83,7 +83,7 @@ const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** `finding:<key>` as a whole token, so `c9:1` never matches `finding:c9:10`. */
-const namesFinding = (text: string, key: string): boolean => new RegExp(`finding:${escapeRegExp(key)}(?!\\d)`).test(text);
+export const namesFinding = (text: string, key: string): boolean => new RegExp(`finding:${escapeRegExp(key)}(?!\\d)`).test(text);
 
 const hasOpenRequest = (state: ChangeState, id: string): boolean => {
 	const subject = `question:${id}`;
@@ -116,7 +116,7 @@ export async function raiseQuestion(deps: QuestionDeps, state: ChangeState, key:
 		if (again === undefined) out.posted.push(`question ${key}`);
 		return again;
 	}
-	const text = oneLine(`Review finding:${key} needs a decision: ${f.severity} ${f.kind} at ${locationText(f.location)}. Proposed fix: ${f.fix}`);
+	const text = oneLine(`Review finding:${key} needs a decision: ${f.severity} ${f.kind} at ${locationText(f.location)}. Evidence: ${f.evidence}. Proposed fix: ${f.fix}`);
 	const error = await deps.ask({ text, ...ROUTING_CANDIDATES });
 	if (error === undefined) out.posted.push(`question ${key}`);
 	return error;

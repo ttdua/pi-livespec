@@ -128,4 +128,26 @@ describe("build feedback round", () => {
 		expect(await pollFeedback(h.session)).toEqual({ ingested: 1 });
 		expect((await prEntries(h))[0]?.data.unit).toBeUndefined();
 	});
+
+	test("I3: a question lost after the append is raised by the next poll, holding the comment text", async () => {
+		const h = await drafted();
+		await h.world.postComment(h.pr, "alice", "should the cap be per user?");
+		const real = h.world.forge.updateIssueBody.bind(h.world.forge);
+		let failing = true;
+		h.world.forge.updateIssueBody = async (...a: Parameters<typeof real>) => {
+			if (failing) throw new Error("body write failed");
+			return real(...a);
+		};
+		expect(await pollFeedback(h.session)).toEqual({ ingested: 1 });
+		expect(await prEntries(h)).toHaveLength(1);
+		expect(parseChange(await h.world.bodyOf(h.n)).questions).toHaveLength(0);
+		failing = false;
+		expect(await pollFeedback(h.session)).toEqual({ ingested: 0 });
+		const questions = parseChange(await h.world.bodyOf(h.n)).questions;
+		expect(questions).toHaveLength(1);
+		expect(questions[0]?.text).toContain("should the cap be per user?");
+		expect(await prEntries(h)).toHaveLength(1);
+		expect(await pollFeedback(h.session)).toEqual({ ingested: 0 });
+		expect(parseChange(await h.world.bodyOf(h.n)).questions).toHaveLength(1);
+	});
 });
