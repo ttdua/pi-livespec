@@ -56,12 +56,6 @@ function checkItem(pushedHead: string, c: Check): FeedbackItem {
 	return { key: `check:${pushedHead}:${c.name}`, finding: { severity: "CRITICAL", kind: "defect", location: `${CHECK_PREFIX}${c.name}`, evidence, fix: FIX, scope: "in-change" } };
 }
 
-/** A failed permission read counts as no access (fail closed): the item is not ingested. */
-function writerCheck(permission: (login: string) => Promise<string>): (author: string) => Promise<boolean> {
-	const lookup = writerLookup(permission);
-	return (author) => lookup(author).catch(() => false);
-}
-
 async function humanWriters<T extends Voice>(items: T[], login: string, isWriter: (author: string) => Promise<boolean>): Promise<T[]> {
 	const humans = items.filter((i) => !isOwn(i, login));
 	const writers = await Promise.all(humans.map((i) => isWriter(i.author)));
@@ -84,7 +78,7 @@ const reviewCommentFeedback = (pr: number, max: number, c: ReviewComment): Feedb
 /**
  * The feedback items not yet ingested, in order: review comments (with a location, else needing a decision), conversation comments, non-approved
  * review bodies, then failing checks of `pushedHead`, with that check summary. Only writers' (`write`/`admin`) human voices count.
- * Forge read failures propagate; the caller records them.
+ * Forge read failures, permission reads included, propagate; the caller records them.
  */
 export async function collectFeedback(
 	forge: FeedbackForge,
@@ -95,7 +89,8 @@ export async function collectFeedback(
 	permission: (login: string) => Promise<string>,
 ): Promise<Feedback> {
 	const [reviewComments, comments, reviews, checks] = await Promise.all([forge.listReviewComments(pr), forge.listComments(pr), forge.listReviews(pr), forge.getChecks(pushedHead)]);
-	const isWriter = writerCheck(permission);
+	// A failed permission read rejects, so the poll fails and the callers refuse; it never counts as no access.
+	const isWriter = writerLookup(permission);
 	const withBody = reviews.filter((r) => r.state !== "approved" && r.body.trim() !== "");
 	const [byComment, byConversation, byReview] = [await humanWriters(reviewComments, login, isWriter), await humanWriters(comments, login, isWriter), await humanWriters(withBody, login, isWriter)];
 	const max = Math.min(MAX_TEXT, Math.max(MIN_TEXT, Math.floor(TEXT_BUDGET / Math.max(1, byComment.length + byConversation.length + byReview.length))));

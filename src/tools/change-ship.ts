@@ -15,6 +15,8 @@ import { staleComment } from "../interaction/stale.ts";
 import { type ShipContext, shipContext } from "../ship/context.ts";
 import { durableDocsRule } from "../ship/durable-docs.ts";
 import { shipStaleness, writerVoices } from "../ship/freshness.ts";
+import { pollFeedback } from "../ship/feedback-poll.ts";
+import { ingestedRefusal, runPoll, type ShipPoll } from "../ship/poll-gate.ts";
 import { SHIP_PHASE } from "../ship/phase.ts";
 import { settleLedger } from "../ship/ledger-settle.ts";
 import { baseOf, linkedPullRequest } from "../ship/linked-pull-request.ts";
@@ -142,9 +144,14 @@ async function shippablePullRequest(s: Ship, login: string): Promise<{ pr: PullR
 }
 
 /** Every refusal in order, then the pull request check, the freshness check and the publish. */
-async function ship(): Promise<ToolResult<undefined>> {
+async function ship(poll: ShipPoll): Promise<ToolResult<undefined>> {
 	const w = await prepareWrite();
 	if (!w.ok) return refuse(w.message);
+	// Feedback that arrived after the last push must be handled before the draft becomes ready (ship-phase "Ship tool").
+	const polled = await runPoll(poll, w.session);
+	if ("refusal" in polled) return refuse(polled.refusal);
+	const ingested = ingestedRefusal(polled.ingested);
+	if (ingested !== undefined) return refuse(ingested);
 	const first = requireChange(w.session);
 	if (!first.ok) return refuse(first.message);
 	const settled = await settleLedger(w, first.state.issue.number);
@@ -168,10 +175,10 @@ async function ship(): Promise<ToolResult<undefined>> {
 	return publish(s, login, linked.pr);
 }
 
-export function runChangeShip(ctx: ToolCtx): Promise<ToolResult<undefined>> {
+export function runChangeShip(ctx: ToolCtx, deps: { poll: ShipPoll } = { poll: pollFeedback }): Promise<ToolResult<undefined>> {
 	const child = childRefusal(TOOL, ctx);
 	if (child) return Promise.resolve(child);
-	return withEvidenceLock(ship);
+	return withEvidenceLock(() => ship(deps.poll));
 }
 
 export function registerChangeShip(pi: ExtensionAPI): void {

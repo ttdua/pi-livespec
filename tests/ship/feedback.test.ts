@@ -71,11 +71,10 @@ describe("collectFeedback voices", () => {
 		expect(await collect(world({ comments: [comment("1", "bob", "nit")] }))).toEqual([]);
 	});
 
-	test("a failed permission read fails closed, and each author is read once", async () => {
+	test("a failed permission read rejects, so the poll fails; each author is read once", async () => {
 		const w = world({ comments: [comment("1", "carol", "a"), comment("2", "carol", "b"), comment("3", "alice", "c")], reviewComments: [reviewComment("4", "alice", "d")] });
-		const items = await collect(w);
-		expect(items.map((i) => i.key)).toEqual([`review-comment:4@${T1}`, `comment:3@${T1}`]);
-		expect(w.permissionCalls.sort()).toEqual(["alice", "carol"]);
+		await expect(collect(w)).rejects.toThrow("no permission for carol");
+		expect(w.permissionCalls.filter((l) => l === "carol")).toHaveLength(1);
 	});
 });
 

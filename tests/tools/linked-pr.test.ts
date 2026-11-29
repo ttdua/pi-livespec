@@ -110,3 +110,51 @@ async function dropDraft(forge?: (w: MemoryWorld) => Forge, o: { head?: string }
 	await h.session.refresh();
 	return { h, pr };
 }
+
+describe("C2 change_ship polls feedback first", () => {
+	/** An own draft on the branch (pushed), `PR` line written, ship gate approved at HEAD. */
+	async function draftShipReady(forge?: (w: MemoryWorld) => Forge): Promise<{ h: ToolHarness; pr: number }> {
+		const r = await withPrLine({ draft: true, noShipGate: true, ...(forge ? { forge } : {}) });
+		r.h.git("push", "-q", "origin", `HEAD:refs/heads/${branchOf(r.h)}`);
+		r.h.git("fetch", "-q", "origin");
+		await r.h.session.refresh();
+		await approveShip(r.h, "a2");
+		return r;
+	}
+
+	test("a comment that arrived after the last push is ingested and the draft stays a draft", async () => {
+		const { h, pr } = await draftShipReady();
+		await h.world.setPermission("alice", "write");
+		await h.world.postComment(pr, "alice", "please rename the cap");
+		const out = await h.call("change_ship");
+		expect(out.isError, textOf(out)).toBe(true);
+		expect(textOf(out)).toContain("feedback");
+		expect((await h.world.forge.getPullRequest(pr)).draft).toBe(true);
+	});
+
+	test("a failing check that appeared after the last push is ingested and the draft stays a draft", async () => {
+		const { h, pr } = await draftShipReady();
+		await h.world.seedStatus(h.git("rev-parse", "HEAD"), { context: "ci/test", state: "failure" } as never);
+		const out = await h.call("change_ship");
+		expect(out.isError, textOf(out)).toBe(true);
+		expect(textOf(out)).toContain("feedback");
+		expect((await h.world.forge.getPullRequest(pr)).draft).toBe(true);
+	});
+
+	test("an unreadable commenter permission refuses and promotes nothing", async () => {
+		const failing = (w: MemoryWorld): Forge =>
+			new Proxy(w.forge, {
+				get: (t, k) => {
+					if (k === "getPermission") return async (login: string) => { if (login === "alice") throw new Error("permission api down"); return t.getPermission(login); };
+					const v = Reflect.get(t, k) as unknown;
+					return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+				},
+			});
+		const { h, pr } = await draftShipReady(failing);
+		await h.world.postComment(pr, "alice", "please rename the cap");
+		const out = await h.call("change_ship");
+		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain("permission api down");
+		expect((await h.world.forge.getPullRequest(pr)).draft).toBe(true);
+	});
+});

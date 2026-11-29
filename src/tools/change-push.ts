@@ -13,6 +13,7 @@ import type { Session } from "../hooks/session.ts";
 import { baseOf, linkedPullRequest } from "../ship/linked-pull-request.ts";
 import { settleLedger } from "../ship/ledger-settle.ts";
 import { pollFeedback } from "../ship/feedback-poll.ts";
+import { ingestedRefusal, runPoll, type ShipPoll } from "../ship/poll-gate.ts";
 import { SHIP_PHASE } from "../ship/phase.ts";
 import { openDraftMode } from "../ship/push-open.ts";
 import { pushDraftMode } from "../ship/push-draft.ts";
@@ -23,29 +24,11 @@ import { prepareWrite, requireChange, type ToolResult, type WriteContext } from 
 import { registerLivespecTool } from "./register.ts";
 import { childRefusal, type ToolCtx } from "./subagent-target.ts";
 
-/** Polls the pull request's feedback (`pollFeedback`); `skipped` when there is nothing to poll. */
-export type ShipPoll = (session: Session) => Promise<{ ingested: number } | { failed: string } | { skipped: true }>;
-
 const PUSH_PHASES: readonly string[] = ["build", "review", SHIP_PHASE];
 
-type Polled = { ingested: number } | { refusal: string };
-
-/** A failed poll refuses; the ingested count is returned for the phase-dependent check. */
-async function runPoll(poll: ShipPoll, session: Session): Promise<Polled> {
-	let result: Awaited<ReturnType<ShipPoll>>;
-	try {
-		result = await poll(session);
-	} catch (error) {
-		return { refusal: `polling the pull request feedback failed: ${untrusted(messageOf(error))}.` };
-	}
-	if ("failed" in result) return { refusal: `polling the pull request feedback failed: ${untrusted(result.failed)}.` };
-	return { ingested: "ingested" in result ? result.ingested : 0 };
-}
-
 /** Only in `ship` does ingested feedback stop the push: in `build` it becomes findings and the fix push must go through. */
-function ingestedRefusal(polled: { ingested: number }, phase: string): string | undefined {
-	if (polled.ingested === 0 || phase !== SHIP_PHASE) return undefined;
-	return `new pull request feedback arrived (${polled.ingested} comment(s) ingested as a feedback round): handle it with spec_review first.`;
+function ingestedPushRefusal(ingested: number, phase: string): string | undefined {
+	return phase === SHIP_PHASE ? ingestedRefusal(ingested) : undefined;
 }
 
 /** The phase must be `build`, `review` or `ship`. */
@@ -89,7 +72,7 @@ async function push(deps: { poll: ShipPoll }): Promise<ToolResult<undefined>> {
 	const phaseBefore = phaseOf(w.session);
 	const polled = await runPoll(deps.poll, w.session);
 	if ("refusal" in polled) return refusePush(polled.refusal);
-	const ingested = ingestedRefusal(polled, phaseBefore);
+	const ingested = ingestedPushRefusal(polled.ingested, phaseBefore);
 	if (ingested !== undefined) return refusePush(ingested);
 	const change = requireChange(w.session);
 	if (!change.ok) return refusePush(change.message);
@@ -116,6 +99,8 @@ async function push(deps: { poll: ShipPoll }): Promise<ToolResult<undefined>> {
 	if (mode === "ready") return pushReadyMode(w, fresh.state, branchPusher(w));
 	return refusePush(mode);
 }
+
+export type { ShipPoll };
 
 export function runChangePush(_params: Record<string, never>, deps: { poll: ShipPoll }, ctx?: ToolCtx): Promise<ToolResult<undefined>> {
 	const child = ctx === undefined ? undefined : childRefusal(PUSH_TOOL, ctx);
