@@ -90,5 +90,5 @@ Blocked by: none
 
 Blocked by: 5, 6, 7, 8
 
-- [ ] 11.1 `README.md` and `README.vi.md`: build opens a draft pull request, milestones, trailer, `ship.reviewers`, ship promotes the draft
-- [ ] 11.2 `docs/architecture.md`: the pull request surface and its writers
+- [x] 11.1 `README.md` and `README.vi.md`: build opens a draft pull request, milestones, trailer, `ship.reviewers`, ship promotes the draft
+- [x] 11.2 `docs/architecture.md`: the pull request surface and its writers
