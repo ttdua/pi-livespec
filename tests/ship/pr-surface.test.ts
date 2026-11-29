@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { parseChange } from "../../src/core/change.ts";
 import { parseSurface } from "../../src/forge/markers.ts";
 import { renderPullRequest, renderStatus, surfaceInput } from "../../src/ship/pr-surface.ts";
+import { readGfm } from "../helpers/gfm.ts";
 import { FIXTURE_BODY, stateFor } from "../helpers/change-state.ts";
 
 const withBody = (text: string) => stateFor("build", { change: parseChange(text) }, text);
@@ -32,8 +33,7 @@ describe("renderPullRequest", () => {
 
 	test("Task item in the Proposal", () => {
 		const body = render(FIXTURE_BODY.replace("Limit each client IP.", "Intro\n- [ ] also do X"));
-		expect(body).toContain("  - [ ] also do X");
-		expect(body).not.toMatch(/^- \[ \] also/m);
+		expect(readGfm(body).tasks).toHaveLength(2);
 	});
 
 	test("Forged marker in a unit title", () => {
@@ -59,11 +59,9 @@ describe("renderPullRequest", () => {
 		expect(body.match(/^\s*- \[[ xX]\]/gm)).toHaveLength(2);
 	});
 
-	test.each(["* [ ] x", "+ [x] y", "1. [ ] z", "2) [X] w", "> - [ ] q", "> > * [x] r"])("task item %s in the Proposal is indented", (item) => {
+	test.each(["* [ ] x", "+ [x] y", "1. [ ] z", "2) [X] w", "> - [ ] q", "> > * [x] r"])("task item %s in the Proposal is not a task", (item) => {
 		const body = render(FIXTURE_BODY.replace("Limit each client IP.", `Intro\n${item}`));
-		expect(body).toContain(`\n  ${item}`);
-		const tasks = body.split("\n").filter((l) => /^[\s>]*(?:[-*+]|\d+[.)])\s+\[[ xX]\]/.test(l));
-		expect(tasks.filter((l) => !l.startsWith("  ") && !l.startsWith("- ["))).toEqual([]);
+		expect(readGfm(body).tasks).toHaveLength(2);
 	});
 
 	test("details close tag in any case or spacing is neutralized", () => {
@@ -76,7 +74,7 @@ describe("renderPullRequest", () => {
 		state.evidence.receipts = { U1: [{ unit: "U1", commits: ["a1b2c3d"], commentId: "r" } as never] };
 		const out = renderStatus(surfaceInput(state, { state: "success", checks: [{ name: "a|b", state: "success", url: "https://ci/x)y|z" }] }));
 		const row = out.split("\n").find((l) => l.startsWith("| U1"))!;
-		expect(row).toContain("a\\|b");
+		expect(row).toContain("a&#124;b");
 		expect(row).toContain("https://ci/x%29y%7Cz");
 		expect(row.replace(/\\\|/g, "").split("|")).toHaveLength(7);
 	});
@@ -96,7 +94,7 @@ describe("renderPullRequest", () => {
 
 	test("holds the durable docs table and the review", () => {
 		const { body } = renderPullRequest({ ...surfaceInput(withBody(FIXTURE_BODY)), review: "Round 2 clean." });
-		expect(body).toContain("| specs/product.md | not needed — <reason> |");
+		expect(body).toContain("| specs/product.md | not needed — &lt;reason> |");
 		expect(body).toContain("Round 2 clean.");
 	});
 });

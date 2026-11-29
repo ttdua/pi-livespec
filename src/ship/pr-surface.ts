@@ -111,12 +111,12 @@ export function renderPullRequest(i: SurfaceInput): { title: string; body: strin
 
 function checksCell(u: SurfaceUnit, checks: CheckSummary | undefined): string {
 	if (checks === undefined || checks.checks.length === 0 || (!u.done && u.commits.length === 0)) return "—";
-	return checks.checks.map((c) => `${c.url === undefined ? escapeCell(c.name) : `[${escapeCell(c.name).replaceAll("]", "\\]")}](${escapeUrl(c.url)})`} ${CHECK_WORDS[c.state]}`).join(", ");
+	return checks.checks.map((c) => `${c.url === undefined ? escapeCell(c.name) : `[${escapeCell(c.name)}](${escapeUrl(c.url)})`} ${CHECK_WORDS[c.state]}`).join(", ");
 }
 
 function unitRow(u: SurfaceUnit, checks: CheckSummary | undefined): string {
 	const commits = u.commits.length > 0 ? u.commits.join(" ") : "—";
-	return `| ${u.id} | ${u.state} | ${commits} | ${u.receipt ?? "—"} | ${checksCell(u, checks)} |`;
+	return `| ${u.id} | ${u.state} | ${commits} | ${u.receipt === undefined ? "—" : escapeCell(u.receipt)} | ${checksCell(u, checks)} |`;
 }
 
 /** The status comment: surface marker, unit table, milestones. */
