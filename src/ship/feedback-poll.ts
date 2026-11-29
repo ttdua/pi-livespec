@@ -17,6 +17,7 @@ import { pullRequestFeedbackKeys } from "../subagents/records.ts";
 import { afterForgeWrite } from "../tools/guard.ts";
 import { buildRound } from "./build-feedback.ts";
 import { collectFeedback, type FeedbackItem } from "./feedback.ts";
+import { baseOf, linkedPullRequest } from "./linked-pull-request.ts";
 import { BUILD_PHASE, SHIP_PHASE, REVIEW_PHASE } from "./phase.ts";
 
 export type FeedbackPollResult = { ingested: number } | { failed: string } | { skipped: true };
@@ -89,6 +90,9 @@ async function pollChange(t: Target): Promise<FeedbackPollResult> {
 	// A review round number comes from the merged records: read them only after the first fetch (ledger-store "Ledger fetched before use").
 	if ((await t.session.ledger.ensureFetched(t.state.issue.number)) === "unknown-offline") return { failed: t.session.record(STEP, `the ledger of #${t.state.issue.number} could not be fetched and no copy of it is known`) };
 	const { login } = await t.forge.whoami();
+	// The `PR` line and `origin/<Branch>` are not trusted: a fresh read must show the change's own open pull request (pull-request-surface "Linked pull request").
+	const linked = await linkedPullRequest(t.forge, t.state, { login, base: await baseOf(t.session), need: "open" });
+	if ("refused" in linked) return { failed: t.session.record(STEP, linked.refused) };
 	// Read the issue's own records fresh: another session may have posted a feedback round since the last refresh.
 	const { records: marked } = await readOwnRecords(t.forge, t.session.ledger, t.state.issue.number, { login });
 	const interrupted = interruptedRound(marked);

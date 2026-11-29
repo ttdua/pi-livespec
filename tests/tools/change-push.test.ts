@@ -493,3 +493,21 @@ describe("change_push from build", () => {
 		expect(originRefs(h.origin, { ignoreLedger: true })).toBe(before);
 	});
 });
+
+describe("Residual C1: change_push with a foreign linked pull request", () => {
+	test.each([
+		["another branch", { head: "livespec/other", author: BOT_LOGIN }],
+		["another account", { head: "", author: "mallory" }],
+	])("refuses when the poll finds a PR of %s", async (_n, seed) => {
+		const h = await shipped();
+		const old = (await openPulls(h))[0]?.number ?? 0;
+		const foreign = await h.world.seedPullRequest({ head: seed.head || branchOf(h), body: `Refs #${h.n}`, author: seed.author });
+		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace(`PR: #${old}`, `PR: #${foreign}`));
+		await h.session.comments?.invalidate(h.n);
+		await h.session.refresh();
+		const out = await runChangePush({}, { poll: pollFeedback });
+		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain(`pull request #${foreign}`);
+		expect((await ofKind(h, "review-run"))).toEqual([]);
+	});
+});

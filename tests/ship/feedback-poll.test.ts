@@ -270,3 +270,30 @@ describe("pollFeedback rounds", () => {
 		expect(reviewRounds(await marked(h), 3)).toEqual({ value: 3, blocking: true });
 	});
 });
+
+describe("Residual C1: the poll validates the linked pull request", () => {
+	async function relinked(seed: { head?: string; author?: string }): Promise<ToolHarness & { foreign: number }> {
+		const h = await shipped();
+		const foreign = await h.world.seedPullRequest({ head: seed.head ?? h.git("branch", "--show-current"), body: `Refs #${h.n}`, ...(seed.author ? { author: seed.author } : { author: BOT_LOGIN }) });
+		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace(`PR: #${h.pr}`, `PR: #${foreign}`));
+		await h.session.comments?.invalidate(h.n);
+		await h.session.refresh();
+		await h.world.postComment(foreign, "alice", "please rename");
+		return { ...h, foreign };
+	}
+
+	test.each([
+		["another branch", { head: "livespec/other" }],
+		["another account", { author: "mallory" }],
+	])("a PR line naming a pull request of %s fails and writes nothing", async (_n, seed) => {
+		const h = await relinked(seed);
+		const before = (await marked(h)).length;
+		const out = await pollFeedback(h.session);
+		expect(out).toHaveProperty("failed");
+		expect(await runs(h)).toEqual([]);
+		expect(await prEntries(h)).toEqual([]);
+		expect((await marked(h)).length).toBe(before);
+		expect((await marked(h)).filter((m) => m.kind === "stale")).toEqual([]);
+		expect(h.session.card.kind === "change" && h.session.card.state.phase).toMatchObject({ id: "ship" });
+	});
+});
