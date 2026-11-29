@@ -77,3 +77,25 @@ describe("M5 status table labels", () => {
 		expect(row).toContain("[c&#91;d](https://ci/1)");
 	});
 });
+
+describe("I6 title and promotion", () => {
+	test.each(["WIP: x", "[wip] x", "Wip:x"])("a leading %s is stripped from the rendered title", (t) => {
+		const input = { ...surfaceInput(withBody(FIXTURE_BODY)), title: t };
+		expect(renderPullRequest(input).title).toBe("x");
+	});
+
+	test("promote throws when markReady returns a pull request that still reads as a draft", async () => {
+		const { promote } = await import("../../src/ship/promote.ts");
+		const pr = { number: 5, draft: true } as never;
+		const forge = { markReady: async () => ({ number: 5, draft: true }), requestReviewers: async () => { throw new Error("must not be called"); } } as never;
+		await expect(promote(forge, pr, ["alice"], "me")).rejects.toThrow("still reads as a draft");
+	});
+
+	test("promote requests reviewers only after the ready read", async () => {
+		const { promote } = await import("../../src/ship/promote.ts");
+		const calls: string[] = [];
+		const forge = { markReady: async () => (calls.push("ready"), { number: 5, draft: false }), requestReviewers: async () => void calls.push("reviewers") } as never;
+		await promote(forge, { number: 5, draft: true } as never, ["alice"], "me");
+		expect(calls).toEqual(["ready", "reviewers"]);
+	});
+});

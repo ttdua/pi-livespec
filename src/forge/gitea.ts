@@ -2,6 +2,7 @@
 // request body edits use `content_version` when the server sends it (strict
 // check); otherwise they fall back to a re-read and compare (best-effort).
 
+import { ForgeError } from "./errors.ts";
 import {
 	type CommentDto,
 	type Guard,
@@ -239,10 +240,24 @@ export class GiteaForge implements Forge, LabelRepo {
 	}
 
 	async markReady(n: number): Promise<PullRequest> {
-		const current = await this.readPull("markReady", n);
-		if (!current.draft) return current;
-		const json = await this.http.object("markReady", "PATCH", `${this.repoPath}/pulls/${n}`, isPullDto, { title: stripWip(current.title) });
-		return this.pullOf(json);
+		// The title write is versioned like every other pull request write: a title or body edited meanwhile is read again, once.
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const current = await this.readPull("markReady", n);
+			if (!current.draft) return current;
+			const written = await this.writeVersioned({
+				operation: "markReady",
+				kind: "pull",
+				n,
+				path: `${this.repoPath}/pulls/${n}`,
+				patch: { title: stripWip(current.title) },
+				expect: current.version,
+				read: () => this.readPull("markReady", n),
+				parse: (json) => this.pullOf(json),
+				guard: isPullDto,
+			});
+			if (written.status === "written") return written.item;
+		}
+		throw new ForgeError({ code: "http", operation: "markReady", message: `markReady: pull request #${n} changed during both title writes` });
 	}
 
 	async requestReviewers(n: number, logins: string[]): Promise<void> {

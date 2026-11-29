@@ -5,6 +5,7 @@ import { sectionText } from "../core/sections.ts";
 import type { Unit } from "../core/change.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import { writeSurface } from "../forge/markers.ts";
+import { stripWip } from "../forge/wip.ts";
 import type { CheckSummary } from "../forge/types.ts";
 import { type Milestone, milestones } from "./milestones.ts";
 import { escapeBlock, escapeCell, escapeInline, escapeUrl } from "./surface-escape.ts";
@@ -106,7 +107,7 @@ export function renderPullRequest(i: SurfaceInput): { title: string; body: strin
 	if (i.durableDocs !== undefined) parts.push(`## Durable docs\n${escapeBlock(i.durableDocs)}`);
 	if (i.review !== undefined && i.review.trim() !== "") parts.push(`## Review\n${escapeBlock(i.review.trim())}`);
 	parts.push(`Refs #${i.issue}`, GENERATED);
-	return { title: i.title, body: parts.filter((p) => p !== "").join("\n\n") };
+	return { title: stripWip(i.title), body: parts.filter((p) => p !== "").join("\n\n") };
 }
 
 function checksCell(u: SurfaceUnit, checks: CheckSummary | undefined): string {

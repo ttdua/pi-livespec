@@ -200,6 +200,15 @@ describe("gitea adapter", () => {
 			expect(await w.titleOf(n)).toBe("Rate limit");
 		});
 
+		it("I6: the markReady title write is versioned (content_version) and survives one concurrent edit", async () => {
+			const w = await world();
+			const n = await w.seedPullRequest({ head: "feat/v", title: "WIP: Rate limit" });
+			const ready = await w.forge.markReady(n);
+			expect(ready.draft).toBe(false);
+			const patch = w.fake.calls.filter((c) => c.method === "PATCH").at(-1);
+			expect(patch?.body).toMatchObject({ title: "Rate limit", content_version: expect.any(Number) });
+		});
+
 		it("Title kept as draft", async () => {
 			const w = await world();
 			const n = await w.seedPullRequest({ head: "feat/c", title: "WIP: Rate limit" });

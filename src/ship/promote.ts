@@ -10,7 +10,11 @@ import { untrusted } from "../hooks/phase-card.ts";
  * is already ready.
  */
 export async function promote(forge: Pick<Forge, "markReady" | "requestReviewers">, pr: PullRequest, reviewers: string[], login: string): Promise<{ reviewersFailed?: string }> {
-	if (pr.draft) await forge.markReady(pr.number);
+	if (pr.draft) {
+		// The returned pull request is the one read after the write: reviewers and the ship record wait for it to read ready.
+		const ready = await forge.markReady(pr.number);
+		if (ready.draft) throw new Error(`pull request #${pr.number} still reads as a draft after markReady`);
+	}
 	const logins = reviewers.filter((r) => r !== login);
 	if (logins.length === 0) return {};
 	try {
