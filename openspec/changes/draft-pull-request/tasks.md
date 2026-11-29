@@ -2,10 +2,10 @@
 
 Blocked by: none
 
-- [ ] 1.1 Add `draft` to `PullRequest`, `draft?` to `createPullRequest`, and `markReady`, `requestReviewers`, `closePullRequest` to `Forge` (`src/forge/types.ts`); refuse the new writes in read-only mode in `CachedForge` (`src/forge/cache.ts`)
-- [ ] 1.2 Contract tests in `tests/forge/contract.ts` for "Draft round trip", "Ready is idempotent", "Close round trip" and the read-only refusal, run against both adapters and `memory-forge.ts`
-- [ ] 1.3 GitHub adapter (`src/forge/github.ts`, fake `tests/forge/fake-gh`): REST `draft`, GraphQL `markPullRequestReadyForReview` via `gh api graphql`, 422 fallback to the `WIP: ` prefix with title kept on update, `requested_reviewers`, `state: closed`
-- [ ] 1.4 Gitea adapter (`src/forge/gitea.ts`, `gitea-dto.ts`, `tests/forge/fake-gitea.ts`): `WIP:`/`[WIP]` draft detection, prefix on create and kept on title update, `markReady` strips it, `requested_reviewers`, `state: closed`
+- [x] 1.1 Add `draft` to `PullRequest`, `draft?` to `createPullRequest`, and `markReady`, `requestReviewers`, `closePullRequest` to `Forge` (`src/forge/types.ts`); refuse the new writes in read-only mode in `CachedForge` (`src/forge/cache.ts`)
+- [x] 1.2 Contract tests in `tests/forge/contract.ts` for "Draft round trip", "Ready is idempotent", "Close round trip" and the read-only refusal, run against both adapters and `memory-forge.ts`
+- [x] 1.3 GitHub adapter (`src/forge/github.ts`, fake `tests/forge/fake-gh`): REST `draft`, GraphQL `markPullRequestReadyForReview` via `gh api graphql`, 422 fallback to the `WIP: ` prefix with title kept on update, `requested_reviewers`, `state: closed`
+- [x] 1.4 Gitea adapter (`src/forge/gitea.ts`, `gitea-dto.ts`, `tests/forge/fake-gitea.ts`): `WIP:`/`[WIP]` draft detection, prefix on create and kept on title update, `markReady` strips it, `requested_reviewers`, `state: closed`
 
 ## 2. Surface markers
 
