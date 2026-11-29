@@ -1,25 +1,31 @@
 // Static check (design D12, ledger-store "No ledger"): ledger kinds are never written as forge comments.
-// Flags `writeMarked("<kind>"` / `registerKind("<kind>"` for each LEDGER_KINDS literal, and `createComment(`
-// whose argument calls a function declared to return `AppendInput`. Pure: the caller supplies the files.
+// Flags, per file:
+//   - `writeMarked(` / `registerKind(` whose first argument is a LEDGER_KINDS literal, or an identifier
+//     declared in the same file as `const X = "<ledger kind>"`;
+//   - `createComment(` whose arguments call any function declared to return `AppendInput`
+//     (collected across ALL files, so cross-file builders such as decisionComment are covered).
+// Pure: the caller supplies the files.
+//
+// Known limit: this is a regex scan, not a parser. It does not follow aliases, re-exports, computed
+// or template-built marker strings, or kinds assigned through other files. A kind hidden that way is
+// not caught; keep marker kinds as literals next to their writer.
 
 import { LEDGER_KINDS } from "../../src/core/record-kinds.ts";
 
 export type SourceFile = { path: string; text: string };
 
-const KIND_CALL = new RegExp(`\\b(?:writeMarked|registerKind)\\(\\s*["'\`](?:${LEDGER_KINDS.join("|")})["'\`]`, "g");
-const HELPER_DECL = /(?:function\s+(\w+)|const\s+(\w+)\s*=)[^\n{=]*\):\s*AppendInput\b/g;
+const KINDS = LEDGER_KINDS.join("|");
+const KIND_LITERAL = `["'\`](?:${KINDS})["'\`]`;
+const KIND_CONST_DECL = new RegExp(`\\bconst\\s+(\\w+)\\s*=\\s*${KIND_LITERAL}`, "g");
+const MARKER_CALL = /\b(?:writeMarked|registerKind)\(\s*/g;
 const CREATE_COMMENT = /\bcreateComment\(/g;
+const DECL_HEAD = /(?:\bfunction\s+(\w+)|\bconst\s+(\w+)\s*=)/g;
 
 /** 1-based line of `index` in `text`. */
 const lineOf = (text: string, index: number): number => text.slice(0, index).split("\n").length;
 
-/** Names of functions in `text` declared to return `AppendInput`. */
-function appendInputHelpers(text: string): string[] {
-	return [...text.matchAll(HELPER_DECL)].map((m) => m[1] ?? m[2] ?? "");
-}
-
-/** The text of the call arguments that open at `start` (just after `(`), up to the matching `)`. */
-function argumentsText(text: string, start: number): string {
+/** Text from `start` (just after an opening `(`) up to its matching `)`. */
+function balancedText(text: string, start: number): string {
 	let depth = 1;
 	for (let i = start; i < text.length; i++) {
 		if (text[i] === "(") depth++;
@@ -28,21 +34,45 @@ function argumentsText(text: string, start: number): string {
 	return text.slice(start);
 }
 
-function kindWrites(file: SourceFile): string[] {
-	return [...file.text.matchAll(KIND_CALL)].map((m) => `${file.path}:${lineOf(file.text, m.index ?? 0)}`);
+/** Names of functions declared in `text` whose return type is `AppendInput`. Parameters may hold braces, `=`, or `:`. */
+function appendInputHelpers(text: string): string[] {
+	const names: string[] = [];
+	for (const m of text.matchAll(DECL_HEAD)) {
+		const name = m[1] ?? m[2];
+		const open = text.indexOf("(", (m.index ?? 0) + m[0].length);
+		if (open < 0) continue;
+		const after = text.slice(open + 1 + balancedText(text, open + 1).length + 1);
+		if (/^\s*:\s*AppendInput\b/.test(after)) names.push(name);
+	}
+	return names;
 }
 
-function appendInputComments(file: SourceFile): string[] {
-	const helpers = appendInputHelpers(file.text);
-	if (helpers.length === 0) return [];
+/** Names of `const` bindings in `text` that hold a ledger kind literal. */
+function kindConstants(text: string): string[] {
+	return [...text.matchAll(KIND_CONST_DECL)].map((m) => m[1]);
+}
+
+function kindWrites(file: SourceFile): string[] {
+	const consts = kindConstants(file.text);
+	const first = `(?:${KIND_LITERAL}${consts.length ? `|(?:${consts.join("|")})\\b` : ""})`;
+	const pattern = new RegExp(`\\b(?:writeMarked|registerKind)\\(\\s*${first}`, "g");
+	return [...file.text.matchAll(pattern)].map((m) => `${file.path}:${lineOf(file.text, m.index ?? 0)}`);
+}
+
+function appendInputComments(file: SourceFile, helpers: RegExp | null): string[] {
+	if (!helpers) return [];
 	return [...file.text.matchAll(CREATE_COMMENT)]
-		.filter((m) => {
-			const args = argumentsText(file.text, (m.index ?? 0) + m[0].length);
-			return helpers.some((h) => new RegExp(`\\b${h}\\(`).test(args));
-		})
+		.filter((m) => helpers.test(balancedText(file.text, (m.index ?? 0) + m[0].length)))
 		.map((m) => `${file.path}:${lineOf(file.text, m.index ?? 0)}`);
 }
 
+/** Names of every function declared to return `AppendInput` across `files`. */
+export function collectAppendInputHelpers(files: SourceFile[]): string[] {
+	return [...new Set(files.flatMap((f) => appendInputHelpers(f.text)))];
+}
+
 export function scanLedgerCommentWrites(files: SourceFile[]): string[] {
-	return files.flatMap((f) => [...kindWrites(f), ...appendInputComments(f)]);
+	const names = collectAppendInputHelpers(files);
+	const helpers = names.length ? new RegExp(`\\b(?:${names.join("|")})\\(`) : null;
+	return files.flatMap((f) => [...kindWrites(f), ...appendInputComments(f, helpers)]);
 }

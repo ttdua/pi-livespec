@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, test } from "vitest";
-import { scanLedgerCommentWrites } from "./ledger-kinds-scan.ts";
+import { collectAppendInputHelpers, scanLedgerCommentWrites } from "./ledger-kinds-scan.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 
@@ -40,6 +40,37 @@ describe("ledger kinds are never forge comments", () => {
 	test("createComment of an arrow AppendInput helper is flagged", () => {
 		const text = "const dispatchComment = (d: Data): AppendInput => ({ kind: \"dispatch\", id: d.id, data: d });\nawait createComment(n, dispatchComment(d));\n";
 		expect(scanLedgerCommentWrites([{ path: "src/d.ts", text }])).toEqual(["src/d.ts:2"]);
+	});
+
+	test("createComment of a helper declared in another file is flagged", () => {
+		const decl = "export function decisionComment(r: Rec): AppendInput {\n\treturn { kind: \"decision\", id: r.id, data: r };\n}\n";
+		const caller = "import { decisionComment } from \"./records.ts\";\n\nawait f.createComment(n, decisionComment(r));\n";
+		expect(
+			scanLedgerCommentWrites([
+				{ path: "src/records.ts", text: decl },
+				{ path: "src/run.ts", text: caller },
+			]),
+		).toEqual(["src/run.ts:3"]);
+	});
+
+	test("createComment of a helper with an object-literal parameter is flagged", () => {
+		const text = [
+			"export function aggregateComment(data: { round: number; head: string; reviews: string[] }): AppendInput {",
+			"\treturn { kind: \"receipt\", id: data.head, data };",
+			"}",
+			"await f.createComment(n, aggregateComment({ round: 1, head: \"h\", reviews: [] }));",
+		].join("\n");
+		expect(scanLedgerCommentWrites([{ path: "src/g.ts", text }])).toEqual(["src/g.ts:4"]);
+	});
+
+	test("writeMarked with a same-file constant holding a ledger kind is flagged", () => {
+		const text = "const K = \"receipt\";\nwriteMarked(K, \"id\", {});\n";
+		expect(scanLedgerCommentWrites([{ path: "src/h.ts", text }])).toEqual(["src/h.ts:2"]);
+	});
+
+	test("collects AppendInput helper names from real src", () => {
+		const names = collectAppendInputHelpers(sourceFiles());
+		expect(names).toEqual(expect.arrayContaining(["decisionComment", "dispatchComment", "aggregateComment"]));
 	});
 
 	test("a clean fixture reports nothing", () => {
