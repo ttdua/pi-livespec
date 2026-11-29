@@ -19,11 +19,11 @@ Blocked by: none
 
 Blocked by: none
 
-- [ ] 3.1 `trailers: true` in new `unit-start` entries and optional `commits` in `ReceiptData` (`src/evidence/records.ts`), old records stay valid
-- [ ] 3.2 Unit commit range helper: first-parent non-merge commits from the pre SHA to HEAD, or to the merged lane head (reuse the lane-head resolution of `src/subagents/finish-gate.ts`), with the `Livespec-Unit` trailer of each
-- [ ] 3.3 `unit_finish` refuses on a missing or foreign trailer before `Verify`, without counting an attempt, and writes `commits` into the receipt (`src/tools/unit-finish.ts`, `src/evidence/refusals.ts`); pending units check the test-only commit too
-- [ ] 3.4 Implementer packet task names the trailer (`src/subagents/` packet builder)
-- [ ] 3.5 Tests for every unit-evidence "Unit commit trailer" and "Receipt" scenario, and subagent-packets "Packet names the trailer"
+- [x] 3.1 `trailers: true` in new `unit-start` entries and optional `commits` in `ReceiptData` (`src/evidence/records.ts`), old records stay valid
+- [x] 3.2 Unit commit range helper: first-parent non-merge commits from the pre SHA to HEAD, or to the merged lane head (reuse the lane-head resolution of `src/subagents/finish-gate.ts`), with the `Livespec-Unit` trailer of each
+- [x] 3.3 `unit_finish` refuses on a missing or foreign trailer before `Verify`, without counting an attempt, and writes `commits` into the receipt (`src/tools/unit-finish.ts`, `src/evidence/refusals.ts`); pending units check the test-only commit too
+- [x] 3.4 Implementer packet task names the trailer (`src/subagents/` packet builder)
+- [x] 3.5 Tests for every unit-evidence "Unit commit trailer" and "Receipt" scenario, and subagent-packets "Packet names the trailer"
 
 ## 4. Pull request surface renderer
 
