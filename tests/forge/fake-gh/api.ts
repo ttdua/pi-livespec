@@ -84,12 +84,16 @@ function pullJson(pull: PullRec, detailed: boolean): unknown {
 		head: { ref: pull.head, sha: `sha-of-${pull.head}` },
 		base: { ref: pull.base },
 		user: userJson(pull.author),
+		draft: pull.draft,
+		node_id: nodeIdOf(pull.number),
 		merged_at: pull.mergedAt ?? null,
 		created_at: pull.createdAt,
 		updated_at: pull.updatedAt,
 		...(detailed ? { merged: pull.merged } : {}),
 	};
 }
+
+export const nodeIdOf = (n: number): string => `PR_node_${n}`;
 
 function pullAsIssue(pull: PullRec): IssueRec {
 	return { ...pull, labels: [] };
@@ -213,6 +217,8 @@ function listPulls(data: FakeGhData, req: ApiRequest): unknown {
 }
 
 function createPull(data: FakeGhData, req: ApiRequest, actor: string): unknown {
+	if (data.rejectPulls !== undefined) unprocessable(data.rejectPulls);
+	if (req.body.draft === true && data.draftsUnsupported) unprocessable("Draft pull requests are not supported in this repository");
 	const now = tick(data);
 	const number = data.nextNumber++;
 	const pull: PullRec = {
@@ -224,6 +230,8 @@ function createPull(data: FakeGhData, req: ApiRequest, actor: string): unknown {
 		title: text(req.body.title),
 		body: text(req.body.body),
 		author: actor,
+		draft: req.body.draft === true,
+		reviewers: [],
 		files: [],
 		reviews: [],
 		reviewComments: [],
@@ -238,8 +246,28 @@ function patchPull(data: FakeGhData, n: string, req: ApiRequest): unknown {
 	const pull = findPull(data, n);
 	if (typeof req.body.title === "string") pull.title = req.body.title;
 	if (typeof req.body.body === "string") pull.body = req.body.body;
+	if (req.body.state === "open" || req.body.state === "closed") pull.state = req.body.state;
 	pull.updatedAt = tick(data);
 	return pullJson(pull, true);
+}
+
+function requestReviewers(data: FakeGhData, n: string, req: ApiRequest): unknown {
+	const pull = findPull(data, n);
+	for (const login of stringList(req.body.reviewers)) if (!pull.reviewers.includes(login)) pull.reviewers.push(login);
+	return pullJson(pull, true);
+}
+
+/** The `markPullRequestReadyForReview` mutation: the only GraphQL the adapter sends. */
+function graphql(data: FakeGhData, req: ApiRequest): unknown {
+	const query = text(req.body.query);
+	if (!query.includes("markPullRequestReadyForReview")) throw new HttpError(400, "fake gh: unsupported GraphQL query");
+	const variables = req.body.variables;
+	const id = typeof variables === "object" && variables !== null ? text((variables as Record<string, unknown>).id) : "";
+	if (id === "") throw new HttpError(400, "fake gh: GraphQL variable id is missing");
+	const pull = Object.values(data.pulls).find((p) => nodeIdOf(p.number) === id) ?? notFound(`node ${id}`);
+	pull.draft = false;
+	pull.updatedAt = tick(data);
+	return { data: { markPullRequestReadyForReview: { pullRequest: { isDraft: false } } } };
 }
 
 function createReviewComment(data: FakeGhData, n: string, req: ApiRequest, actor: string): unknown {
@@ -308,6 +336,7 @@ function routes(data: FakeGhData, actor: string): [string, RegExp, Handler][] {
 		["POST", /^pulls$/, (_m, req) => createPull(data, req, actor)],
 		["GET", /^pulls\/(\d+)$/, (m) => pullJson(findPull(data, m[1]), true)],
 		["PATCH", /^pulls\/(\d+)$/, (m, req) => patchPull(data, m[1], req)],
+		["POST", /^pulls\/(\d+)\/requested_reviewers$/, (m, req) => requestReviewers(data, m[1], req)],
 		["GET", /^pulls\/(\d+)\/files$/, (m) => findPull(data, m[1]).files.map((filename) => ({ filename }))],
 		[
 			"GET",
@@ -354,6 +383,7 @@ export function handleApi(data: FakeGhData, req: ApiRequest): unknown {
 		throw new HttpError(401, req.token === undefined ? "Requires authentication" : "Bad credentials");
 	}
 	if (req.method === "GET" && req.path === "user") return userJson(actor);
+	if (req.method === "POST" && req.path === "graphql") return graphql(data, req);
 	if (req.method === "GET" && req.path === `repos/${data.repo}`) return repoJson(data, actor);
 
 	const prefix = `repos/${data.repo}/`;

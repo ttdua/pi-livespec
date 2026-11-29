@@ -3,7 +3,7 @@
 
 import { gateDigest } from "../engine/locks.ts";
 import type { ChangeState } from "../engine/state-types.ts";
-import { parseMarked } from "../forge/markers.ts";
+import { isOwnMarked } from "../forge/markers.ts";
 import type { Comment } from "../forge/types.ts";
 import { SHIP_PHASE } from "./phase.ts";
 import { writerLookup } from "./writers.ts";
@@ -11,9 +11,9 @@ import { writerLookup } from "./writers.ts";
 
 const time = (iso: string): number => new Date(iso).getTime();
 
-/** The comments that are not the account's own marked ones (author is `login` and a marker parses). */
+/** The comments that are not the account's own marked ones (livespec or surface marker, written by `login`). */
 export function humanVoices(comments: Comment[], login: string): Comment[] {
-	return comments.filter((c) => !(c.author === login && parseMarked(c.body) !== null));
+	return comments.filter((c) => !isOwnMarked(c.body, c.author, login));
 }
 
 /**
@@ -65,7 +65,9 @@ export function shipStaleness(state: ChangeState, gateComment: Comment | undefin
 	const since = time(gateComment.createdAt);
 	const newer = humans.find((c) => time(c.createdAt) > since || time(c.updatedAt) > since);
 	if (newer !== undefined) return { kind: "comment", reason: `a human comment (${newer.id}) was added or edited after the ship gate`, comment: newer };
-	const current = gateDigest(state.change.lines.map((l) => l.text).join("\n"));
-	if (current !== digest) return { kind: "digest", reason: "the issue changed since the ship gate request", digest: current };
+	const body = state.change.lines.map((l) => l.text).join("\n");
+	// The request recorded the issue with or without a `PR:` line; the one `change_ship` wrote itself is not an edit (ship-phase "Ship tool"), every other change is.
+	const current = gateDigest(body);
+	if (current !== digest && gateDigest(body, { ignorePr: true }) !== digest) return { kind: "digest", reason: "the issue changed since the ship gate request", digest: current };
 	return undefined;
 }

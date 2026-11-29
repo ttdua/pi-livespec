@@ -377,6 +377,9 @@ describe("every write is refused while read-only", () => {
 			"updatePullRequest",
 			(f) => f.updatePullRequest(1, { title: "t" }, "v" as Version),
 		],
+		["markReady", (f) => f.markReady(1)],
+		["requestReviewers", (f) => f.requestReviewers(1, ["a"])],
+		["closePullRequest", (f) => f.closePullRequest(1)],
 		[
 			"createReviewComment",
 			(f) => f.createReviewComment(1, { path: "p", line: 1, body: "b" }),

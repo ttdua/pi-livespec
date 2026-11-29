@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import { ForgeError } from "../../src/forge/errors.ts";
 import {
 	assertOwnMarkedComment,
+	filterMarked,
 	parseMarked,
+	parseSurface,
 	readMarkedComments,
 	registerKind,
 	writeMarked,
+	writeSurface,
 } from "../../src/forge/markers.ts";
 import type { Comment, Forge, Version } from "../../src/forge/types.ts";
 
@@ -160,5 +163,38 @@ describe("assertOwnMarkedComment", () => {
 	it("refuses a plain comment even from the current account", async () => {
 		const plain = comment("c3", "naicoi", "hand-written note");
 		await expect(assertOwnMarkedComment(stubForge("naicoi", []), plain)).rejects.toBeInstanceOf(ForgeError);
+	});
+});
+
+describe("surface markers", () => {
+	const surface = writeSurface("status", "# Status\n\n- U1 done");
+
+	it("Not a record: an own surface comment is not returned and raises no warning", () => {
+		const result = filterMarked([comment("s1", "naicoi", surface)], "naicoi");
+		expect(result.comments).toEqual([]);
+		expect(result.warnings).toEqual([]);
+	});
+
+	it("Foreign surface comment ignored: no record and no warning", () => {
+		const result = filterMarked([comment("s2", "mallory", surface)], "naicoi");
+		expect(result.comments).toEqual([]);
+		expect(result.warnings).toEqual([]);
+	});
+
+	it("Edit allowed: assertOwnMarkedComment resolves for an own surface comment and rejects a foreign one", async () => {
+		await expect(assertOwnMarkedComment(stubForge("naicoi", []), comment("s1", "naicoi", surface))).resolves.toBeUndefined();
+		await expect(assertOwnMarkedComment(stubForge("naicoi", []), comment("s2", "mallory", surface))).rejects.toBeInstanceOf(ForgeError);
+	});
+
+	it("Nested marker refused: a line starting with the marker prefix throws", () => {
+		expect(() => writeSurface("status", "a\n<!-- livespec:gate:plan -->")).toThrow();
+	});
+
+	it("round trip: parseSurface returns the name", () => {
+		expect(parseSurface(writeSurface("status", "x"))).toBe("status");
+	});
+
+	it("parseMarked of a surface body is null", () => {
+		expect(parseMarked(writeSurface("status", "x"))).toBeNull();
 	});
 });

@@ -3,7 +3,7 @@ import type { PullRequest } from "../../src/forge/types.ts";
 import { pullRequestChoice, shipLocalRefusal, staleShipId } from "../../src/ship/ship-refusals.ts";
 import { stateFor } from "../helpers/change-state.ts";
 
-const pull = (number: number, author: string, body: string): PullRequest => ({ number, state: "open", merged: false, head: "livespec/x", base: "main", title: "t", body, author, version: "v" as PullRequest["version"] });
+const pull = (number: number, author: string, body: string): PullRequest => ({ number, state: "open", merged: false, head: "livespec/x", base: "main", title: "t", body, author, draft: false, version: "v" as PullRequest["version"] });
 
 describe("pullRequestChoice", () => {
 	test("no open pull request opens one", () => {
@@ -28,10 +28,10 @@ describe("shipLocalRefusal", () => {
 		const state = stateFor("ship", {}, noPr(stateFor("ship").change.lines.map((l) => l.text).join("\n")));
 		expect(shipLocalRefusal(state)).toBeUndefined();
 	});
-	test("wrong phase, PR line, dirty tree, wrong branch", () => {
+	test("wrong phase, dirty tree, wrong branch", () => {
 		const body = noPr(stateFor("ship").change.lines.map((l) => l.text).join("\n"));
 		expect(shipLocalRefusal(stateFor("review", {}, body))).toContain("review");
-		expect(shipLocalRefusal(stateFor("ship"))).toContain("change_push");
+		expect(shipLocalRefusal(stateFor("ship"))).toBeUndefined();
 		expect(shipLocalRefusal(stateFor("ship", { git: { branch: "livespec/per-ip-cap", head: "f", dirty: true, specsChanged: false } }, body))).toContain("clean");
 		expect(shipLocalRefusal(stateFor("ship", { git: { branch: "main", head: "f", dirty: false, specsChanged: false } }, body))).toContain("livespec/per-ip-cap");
 	});

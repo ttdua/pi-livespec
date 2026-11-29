@@ -18,9 +18,10 @@ import { isTestFile, testOnlyCommitCheck } from "../evidence/pending.ts";
 import { previousSignature, progressRecord } from "../evidence/progress-rule.ts";
 import { newEvidenceId, type ReceiptData, receiptComment, type StartRecord } from "../evidence/records.ts";
 import { classifyRun, postOk } from "../evidence/red-green.ts";
-import { blockedRefusal, finishMode, notPerUnitText, unitFinishRefusal } from "../evidence/refusals.ts";
+import { blockedRefusal, finishMode, notPerUnitText, trailerRefusal, unitFinishRefusal } from "../evidence/refusals.ts";
 import { runVerify, type VerifyRun } from "../evidence/runner.ts";
 import { failureSignature } from "../evidence/signature.ts";
+import { unitCommits, unitTip } from "../evidence/unit-commits.ts";
 import { budgetWindow } from "../evidence/unit-state.ts";
 import { RECEIPT_OUTPUT_BYTES } from "../evidence/verify-env.ts";
 import { withTempWorktree } from "../evidence/worktree.ts";
@@ -77,6 +78,8 @@ const tickText = (unit: string, r: Exclude<TickOutcome, "cancelled" | { moved: s
 
 type Pre = { sha: string; exit: number; pendingCommit?: string };
 
+type Commits = { sha: string; unit?: string }[];
+
 /** A cancelled pending check: the same text as an aborted run. */
 const CANCELLED = { refused: invalidText({ invalid: "aborted" }, { exit: null }) };
 
@@ -119,7 +122,7 @@ async function pendingPre(c: UnitCall, start: StartRecord): Promise<Pre | { refu
 
 // --- outcomes -----------------------------------------------------------------------------
 
-async function green(c: UnitCall, start: StartRecord, pre: Pre, run: VerifyRun): Promise<ToolResult<undefined>> {
+async function green(c: UnitCall, start: StartRecord, pre: Pre, run: VerifyRun, commits: Commits): Promise<ToolResult<undefined>> {
 	const { w, state, unit: u } = c;
 	const data: ReceiptData = {
 		unit: u.id,
@@ -129,6 +132,7 @@ async function green(c: UnitCall, start: StartRecord, pre: Pre, run: VerifyRun):
 		post: { sha: state.git.head, exit: run.exit as number },
 		output: run.output,
 		start: start.commentId,
+		commits: commits.map((x) => x.sha),
 	};
 	if (pre.pendingCommit !== undefined) data.pending_commit = pre.pendingCommit;
 	const beforeReceipt = c.cancelled();
@@ -219,6 +223,11 @@ async function runFinish(c: UnitCall, found: Staleness): Promise<ToolResult<unde
 	const start = state.evidence.started[u.id] as StartRecord;
 	const blocked = env.run.guard(start.verify);
 	if (blocked !== undefined) return c.refuse(verifyBlocked(u.id, blocked));
+	const commits = await unitCommits(env.git, start.pre.sha, unitTip(state, u.id));
+	const aborted = c.cancelled();
+	if (aborted !== undefined) return aborted;
+	const untrailered = trailerRefusal(u.id, commits, start.trailers === true);
+	if (untrailered !== undefined) return c.refuse(untrailered);
 	let pre: Pre | { refused: string } = { sha: start.pre.sha, exit: start.pre.exit ?? 0 };
 	if (start.pending === true) pre = await pendingPre(c, start);
 	if ("refused" in pre) return c.refuse(pre.refused);
@@ -226,7 +235,7 @@ async function runFinish(c: UnitCall, found: Staleness): Promise<ToolResult<unde
 	if ("blocked" in run) return c.refuse(verifyBlocked(u.id, run.blocked));
 	const cls = classifyRun(run);
 	if (typeof cls === "object" && cls.invalid === "aborted") return c.refuse(refusedRun(TOOL, cls, run));
-	return postOk(cls) ? green(c, start, pre, run) : failed(c, start, run);
+	return postOk(cls) ? green(c, start, pre, run, commits) : failed(c, start, run);
 }
 
 /** The D10 refusal; a blocked unit's refusal links its receipts and failed attempts from the refreshed state. */

@@ -10,6 +10,7 @@ import { isSubject } from "../interaction/approver.ts";
 import { openRequestFor } from "../interaction/requests.ts";
 import type { Forge } from "../forge/types.ts";
 import { type AggregateFinding, type FindingSummaryData, findingKey } from "../subagents/records.ts";
+import type { Finding } from "../subagents/roles.ts";
 import { untrusted } from "../hooks/phase-card.ts";
 import type { SpecQuestionParams } from "../tools/spec-question.ts";
 import { CHECK_PREFIX, normalizeLocation } from "./route.ts";
@@ -82,7 +83,7 @@ const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** `finding:<key>` as a whole token, so `c9:1` never matches `finding:c9:10`. */
-const namesFinding = (text: string, key: string): boolean => new RegExp(`finding:${escapeRegExp(key)}(?!\\d)`).test(text);
+export const namesFinding = (text: string, key: string): boolean => new RegExp(`finding:${escapeRegExp(key)}(?!\\d)`).test(text);
 
 const hasOpenRequest = (state: ChangeState, id: string): boolean => {
 	const subject = `question:${id}`;
@@ -99,8 +100,14 @@ export const ROUTING_CANDIDATES = {
 	rationale: "The reviewer proposed a fix; applying it keeps the change consistent.",
 } as const satisfies SpecQuestionParams;
 
-/** A question already added for the finding is sent again unless it is answered or has an open request. */
-async function raiseQuestion(deps: EffectDeps, state: ChangeState, key: string, f: AggregateFinding, out: RouteEffects): Promise<string | undefined> {
+/** What raising one routing question needs: the issue, and the `spec_question` calls. */
+export type QuestionDeps = Pick<EffectDeps, "forge" | "issue" | "ask" | "reask">;
+
+/**
+ * Raises the routing question of finding `key` (finding-routing "Route effects"): once per key; a question already
+ * added for it is sent again unless it is answered or has an open request. Returns the tool's error text, if any.
+ */
+export async function raiseQuestion(deps: QuestionDeps, state: ChangeState, key: string, f: Finding, out: RouteEffects): Promise<string | undefined> {
 	const body = (await deps.forge.getIssue(deps.issue)).body;
 	const asked = parseChange(body).questions.find((q) => namesFinding(q.text, key));
 	if (asked !== undefined) {
@@ -109,7 +116,7 @@ async function raiseQuestion(deps: EffectDeps, state: ChangeState, key: string, 
 		if (again === undefined) out.posted.push(`question ${key}`);
 		return again;
 	}
-	const text = oneLine(`Review finding:${key} needs a decision: ${f.severity} ${f.kind} at ${locationText(f.location)}. Proposed fix: ${f.fix}`);
+	const text = oneLine(`Review finding:${key} needs a decision: ${f.severity} ${f.kind} at ${locationText(f.location)}. Evidence: ${f.evidence}. Proposed fix: ${f.fix}`);
 	const error = await deps.ask({ text, ...ROUTING_CANDIDATES });
 	if (error === undefined) out.posted.push(`question ${key}`);
 	return error;

@@ -40,7 +40,7 @@ describe("loadConfig", () => {
 	test("empty project file is initialized with defaults", async () => {
 		projectFile("");
 		const { project, warnings } = await loadConfig(root, home);
-		expect(project).toEqual({ githubHosts: [], agentSkillsChannelSet: false, ledger: { retain: true } });
+		expect(project).toEqual({ githubHosts: [], agentSkillsChannelSet: false, ledger: { retain: true }, ship: { reviewers: [] } });
 		expect(warnings).toEqual([]);
 	});
 
@@ -56,7 +56,7 @@ describe("loadConfig", () => {
 			giteaUrl: "https://g.example",
 			integrationBranch: "dev",
 			agentSkillsChannelSet: false,
-			ledger: { retain: true },
+			ledger: { retain: true }, ship: { reviewers: [] },
 		});
 	});
 
@@ -104,7 +104,7 @@ describe("loadConfig", () => {
 		projectFile("forge: [unclosed\n");
 		userFile("agentSkills: {channel\n");
 		const { project, user, warnings } = await loadConfig(root, home);
-		expect(project).toEqual({ githubHosts: [], agentSkillsChannelSet: false, ledger: { retain: true } });
+		expect(project).toEqual({ githubHosts: [], agentSkillsChannelSet: false, ledger: { retain: true }, ship: { reviewers: [] } });
 		expect(user.agentSkills.channel).toBe("auto");
 		expect(warnings.some((w) => w.includes(join(root, ".pi/livespec/config.yaml")))).toBe(true);
 		expect(warnings.some((w) => w.includes(join(home, ".pi/agent/livespec/config.yaml")))).toBe(true);
@@ -326,5 +326,33 @@ describe("ledger config", () => {
 		projectFile("ledger: { keep: true }\n");
 		const { warnings } = await loadConfig(root, home);
 		expect(warnings.some((w) => w.includes("ledger.keep"))).toBe(true);
+	});
+});
+
+describe("ship config", () => {
+	test("Ship reviewers", async () => {
+		projectFile("ship: { reviewers: [alice, bob] }\n");
+		const { project, warnings } = await loadConfig(root, home);
+		expect(project?.ship).toEqual({ reviewers: ["alice", "bob"] });
+		expect(warnings).toEqual([]);
+	});
+
+	test("Ship reviewers default to none", async () => {
+		projectFile("forge: github\n");
+		const { project } = await loadConfig(root, home);
+		expect(project?.ship).toEqual({ reviewers: [] });
+	});
+
+	test("Invalid ship reviewers", async () => {
+		projectFile("ship: { reviewers: alice }\n");
+		const { project, warnings } = await loadConfig(root, home);
+		expect(project?.ship).toEqual({ reviewers: [] });
+		expect(warnings.some((w) => w.includes("ship.reviewers"))).toBe(true);
+	});
+
+	test("unknown ship key warns", async () => {
+		projectFile("ship: { owners: [a] }\n");
+		const { warnings } = await loadConfig(root, home);
+		expect(warnings.some((w) => w.includes("ship.owners"))).toBe(true);
 	});
 });

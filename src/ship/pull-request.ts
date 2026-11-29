@@ -43,6 +43,7 @@ export async function readPullRequest(forge: Forge, git: Git, header: Change["he
 			number,
 			state: pull.state,
 			merged: pull.merged,
+			draft: pull.draft,
 			...(pull.mergedAt === undefined ? {} : { mergedAt: pull.mergedAt }),
 			...(pushedHead === undefined ? {} : { pushedHead }),
 		},

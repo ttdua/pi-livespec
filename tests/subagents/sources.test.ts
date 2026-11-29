@@ -126,7 +126,7 @@ describe("manifest", () => {
 
 	test("scout finds a closed pull request by paths only, and states the search scope", async () => {
 		const world = await makeWorld();
-		const pr = (number: number) => ({ number, state: "closed" as const, merged: true, mergedAt: `2026-01-${String(number).padStart(2, "0")}`, head: "h", base: "b", title: `pr ${number}`, body: "b", author: "h", version: "p" as never });
+		const pr = (number: number) => ({ number, state: "closed" as const, merged: true, mergedAt: `2026-01-${String(number).padStart(2, "0")}`, head: "h", base: "b", title: `pr ${number}`, body: "b", author: "h", draft: false, version: "p" as never });
 		world.pulls.push(pr(50), pr(51));
 		world.prFiles.set(50, ["src/limits/window.ts"]);
 		world.prFiles.set(51, ["README.md"]);
@@ -140,7 +140,7 @@ describe("manifest", () => {
 
 	test("scout reads the 30 highest-numbered closed pull requests, merged or not", async () => {
 		const world = await makeWorld();
-		const closed = (number: number, merged: boolean) => ({ number, state: "closed" as const, merged, ...(merged ? { mergedAt: "2026-03-01" } : {}), head: "h", base: "b", title: `pr ${number}`, body: "b", author: "h", version: "p" as never });
+		const closed = (number: number, merged: boolean) => ({ number, state: "closed" as const, merged, ...(merged ? { mergedAt: "2026-03-01" } : {}), head: "h", base: "b", title: `pr ${number}`, body: "b", author: "h", draft: false, version: "p" as never });
 		world.pulls.push(closed(5, true));
 		for (let n = 101; n <= 130; n++) world.pulls.push(closed(n, false));
 		for (const p of world.pulls) world.prFiles.set(p.number, ["src/limits/x.ts"]);
@@ -304,6 +304,37 @@ describe("verifier of an in-change finding", () => {
 		expect(placed.find((p) => p.source.id === "file:src/free/clock.ts")?.source.text).toContain("export const now");
 		expect(placed.some((p) => p.source.id.startsWith("comment:finding-"))).toBe(true);
 		expect(placed.some((p) => p.source.id.startsWith("receipt:"))).toBe(false);
+	});
+});
+
+describe("Fixed finding in the packet", () => {
+	const data = { role: "pull-request", subject: "pull-request", round: 1, status: "DONE", advisory: false, head: "p1", sources_used: [], required: [], completed: true, agentSource: "livespec", feedback_keys: ["check:p1:ci/lint"], findings: [{ severity: "CRITICAL", kind: "defect", location: "check:ci/lint", evidence: "lint fails on src/a.ts", fix: "fix the lint errors", scope: "in-change" }] };
+
+	test("U3 with a Fixes line holds the finding as a required source", async () => {
+		const world = await makeWorld();
+		const posted = world.record({ kind: "finding-summary", id: "finding-summary.change.pull-request.1.abc", data });
+		world.setBody(world.issueBody.replace(/(### U3 — [\s\S]*?Verify: .*\n)/, `$1Fixes: finding:${posted.ref}:0\n`));
+		world.ctx = world.refreshed();
+		const found = (await sourcesOf(world, "implementer", "U3")).find((p) => p.source.id === `finding:${posted.ref}:0`)?.source;
+		expect(found?.required).toBe(true);
+		expect(found?.untrusted).toBe(true);
+		expect(found?.text).toContain("check:ci/lint");
+		expect(found?.text).toContain("lint fails on src/a.ts");
+	});
+
+	test("M7: a Fixes reference that names no record is a required source saying so", async () => {
+		const world = await makeWorld();
+		world.setBody(world.issueBody.replace(/(### U3 — [\s\S]*?Verify: .*\n)/, "$1Fixes: finding:nope~00:0\n"));
+		world.ctx = world.refreshed();
+		const found = (await sourcesOf(world, "implementer", "U3")).find((p) => p.source.id === "finding:nope~00:0")?.source;
+		expect(found?.required).toBe(true);
+		expect(found?.text).toContain("no finding-summary record holds that finding");
+	});
+
+	test("a unit without Fixes holds no such source", async () => {
+		const world = await makeWorld();
+		world.record({ kind: "finding-summary", id: "finding-summary.change.pull-request.1.abc", data });
+		expect(ids(await sourcesOf(world, "implementer", "U3")).some((id) => id.startsWith("finding:"))).toBe(false);
 	});
 });
 

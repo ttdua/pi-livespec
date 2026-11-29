@@ -75,7 +75,7 @@ describe("change_ship", () => {
 		const h = await shipReady({ branch: "livespec/rate-limit" });
 		const out = await h.call("change_ship");
 		expect(out.isError, textOf(out)).toBeFalsy();
-		expect(h.gitCalls).toContainEqual(["push", "--", "origin", "HEAD:refs/heads/livespec/rate-limit"]);
+		expect(h.gitCalls).toContainEqual(["push", "--", "origin", `${h.git("rev-parse", "HEAD")}:refs/heads/livespec/rate-limit`]);
 	});
 
 	test("Commit after the reviewed SHA (the ship gate names both SHAs)", async () => {
@@ -130,6 +130,18 @@ describe("change_ship", () => {
 		expect(originRefs(h.origin, { ignoreLedger: true })).toBe(before);
 		expect(await openPulls(h)).toHaveLength(1);
 		expect(parseChange(await h.world.bodyOf(h.n)).header.pr).toBeUndefined();
+	});
+
+	test("a foreign pull request refuses without a stale comment although a human commented after the gate", async () => {
+		const h = await shipReady();
+		const other = await h.world.seedPullRequest({ head: "livespec/per-ip-cap", author: OTHER_LOGIN, body: `Refs #${h.n}` });
+		await h.world.setPermission("alice", "write");
+		await h.world.postComment(h.n, "alice", "wait, one more thing");
+		await h.session.comments?.invalidate(h.n);
+		const out = await h.call("change_ship");
+		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain(`#${other}`);
+		expect(await ofKind(h, "stale")).toEqual([]);
 	});
 
 	test("Retry after a partial ship", async () => {
@@ -345,14 +357,17 @@ describe("change_ship", () => {
 		await expectNothingShipped(h, before);
 	});
 
-	test("a PR line refuses naming change_push", async () => {
-		const h = await shipReady({ body: (b) => b.replace("Depends: —", "Depends: —\nPR: #99") });
+	test("Foreign pull request on the PR line", async () => {
+		const h = await shipReady();
+		const pr = await h.world.seedPullRequest({ head: branchOf(h), body: `Refs #${h.n}` });
+		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace("Depends: —", `Depends: —\nPR: #${pr}`));
+		await h.session.comments?.invalidate(h.n);
+		await h.session.refresh();
 		const before = originRefs(h.origin, { ignoreLedger: true });
 		const out = await h.call("change_ship");
 		expect(out.isError).toBe(true);
-		expect(textOf(out)).toContain("change_push");
+		expect(textOf(out)).toContain(`#${pr}`);
 		expect(originRefs(h.origin, { ignoreLedger: true })).toBe(before);
-		expect(await openPulls(h)).toEqual([]);
 	});
 
 	test("two concurrent calls open one pull request", async () => {
@@ -415,8 +430,102 @@ describe("change_ship ledger sync", () => {
 		expect(out.isError, textOf(out)).toBeFalsy();
 		const pushes = h.gitCalls.filter((args) => args[0] === "push");
 		const ledgerAt = pushes.findIndex((args) => args.some((s) => /:refs\/livespec\/\d+$/.test(s)));
-		const branchAt = pushes.findIndex((args) => args.includes(`HEAD:refs/heads/${h.git("branch", "--show-current")}`));
+		const branchAt = pushes.findIndex((args) => args.includes(`${h.git("rev-parse", "HEAD")}:refs/heads/${h.git("branch", "--show-current")}`));
 		expect(ledgerAt).toBeGreaterThanOrEqual(0);
 		expect(branchAt).toBeGreaterThan(ledgerAt);
+	});
+});
+
+describe("change_ship promotes a draft", () => {
+	const REVIEWERS = `${FORGE_CHAIN}ship: { reviewers: [alice, bob, ${BOT_LOGIN}] }\n`;
+
+	/** A change in `build` whose draft is open (via change_push), then moved to `ship` with the gates at HEAD. */
+	async function drafted(o: Opts = {}): Promise<{ h: ToolHarness; pr: number }> {
+		const h = await shipReady({ phase: "build", noShipGate: true, config: REVIEWERS, body: (b) => b.replace("- [x] done", "- [ ] done"), ...o });
+		expect((await h.call("change_push")).isError).toBeFalsy();
+		const [draft] = await openPulls(h);
+		if (draft === undefined || !draft.draft) throw new Error("no draft");
+		await h.world.forge.addLabels(h.n, ["livespec:phase/ship"]);
+		await h.world.forge.removeLabels(h.n, ["livespec:phase/build"]);
+		await approveShip(h, "a1");
+		return { h, pr: draft.number };
+	}
+
+	test("Draft promoted", async () => {
+		const { h, pr } = await drafted();
+		const out = await h.call("change_ship");
+		expect(out.isError, textOf(out)).toBeFalsy();
+		const pulls = await openPulls(h);
+		expect(pulls).toHaveLength(1);
+		expect(pulls[0]).toMatchObject({ number: pr, draft: false });
+		expect((await h.world.reviewersOf(pr)).sort()).toEqual(["alice", "bob"]);
+		expect((await ofKind(h, "ship")).map((m) => m.id)).toEqual([`ship.${pr}.${h.git("rev-parse", "HEAD")}`]);
+	});
+
+	test("Retry after a partial promotion", async () => {
+		let failing = true;
+		const { h, pr } = await drafted({
+			forge: (world) =>
+				new Proxy(world.forge, {
+					get(target, prop, receiver) {
+						if (prop === "createComment" && failing) {
+							return async (n: number, body: string) => {
+								if (body.includes("livespec:ship")) {
+									failing = false;
+									throw new Error("comment failed");
+								}
+								return target.createComment(n, body);
+							};
+						}
+						if (prop === "markReady" && !failing) {
+							return async () => {
+								throw new Error("markReady must not be called again");
+							};
+						}
+						return Reflect.get(target, prop, receiver);
+					},
+				}),
+		});
+		expect((await h.call("change_ship")).isError).toBe(true);
+		expect((await openPulls(h))[0]?.draft).toBe(false);
+		await h.session.comments?.invalidate(h.n);
+		await h.session.refresh();
+		const out = await h.call("change_ship");
+		expect(out.isError, textOf(out)).toBeFalsy();
+		expect(await openPulls(h)).toHaveLength(1);
+		expect((await ofKind(h, "ship")).map((m) => m.id)).toEqual([`ship.${pr}.${h.git("rev-parse", "HEAD")}`]);
+	});
+
+	test("Self review not requested", async () => {
+		const { h, pr } = await drafted({ config: `${FORGE_CHAIN}ship: { reviewers: [${BOT_LOGIN}] }\n` });
+		const out = await h.call("change_ship");
+		expect(out.isError, textOf(out)).toBeFalsy();
+		expect(await h.world.reviewersOf(pr)).toEqual([]);
+	});
+
+	test("a failed reviewer request is reported and does not fail the ship", async () => {
+		const { h, pr } = await drafted({
+			forge: (world) =>
+				new Proxy(world.forge, {
+					get(target, prop, receiver) {
+						if (prop === "requestReviewers") return async () => { throw new Error("no such user"); };
+						return Reflect.get(target, prop, receiver);
+					},
+				}),
+		});
+		const out = await h.call("change_ship");
+		expect(out.isError, textOf(out)).toBeFalsy();
+		expect(textOf(out)).toContain("no such user");
+		expect((await openPulls(h))[0]).toMatchObject({ number: pr, draft: false });
+		expect(await ofKind(h, "ship")).toHaveLength(1);
+	});
+
+	test("no PR line opens a ready pull request with the status comment", async () => {
+		const h = await shipReady({ config: REVIEWERS });
+		expect((await h.call("change_ship")).isError).toBeFalsy();
+		const [pr] = await openPulls(h);
+		expect(pr?.draft).toBe(false);
+		expect((await h.world.forge.listComments(pr?.number ?? 0)).some((c) => c.body.includes("livespec:surface:status"))).toBe(true);
+		expect((await h.world.reviewersOf(pr?.number ?? 0)).sort()).toEqual(["alice", "bob"]);
 	});
 });

@@ -42,6 +42,9 @@ export function commitAll(root: string, message = "init"): void {
 	execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", message], { cwd: root });
 }
 
+/** `message` with the `Livespec-Unit: <unit>` trailer in its last paragraph. */
+export const withTrailer = (message: string, unit: string): string => `${message}\n\nLivespec-Unit: ${unit}`;
+
 /** `git status --porcelain` output lines. */
 export function gitStatus(root: string): string[] {
 	return execFileSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);

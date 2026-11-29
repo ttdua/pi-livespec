@@ -18,7 +18,7 @@ import { readOwnRecords } from "../../src/ledger/records.ts";
 import type { Forge, Issue, Version, WriteResult } from "../../src/forge/types.ts";
 import { BOT_LOGIN } from "../forge/world.ts";
 import type { FakeUI } from "../hooks/fake-pi.ts";
-import { commitAll, writeIn } from "../helpers/repo.ts";
+import { commitAll, withTrailer, writeIn } from "../helpers/repo.ts";
 import { type ToolHarness, type ToolHarnessOptions, toolHarness } from "./helpers.ts";
 
 export type UnitSpec = { id: string; verify: string; files?: string[]; depends?: string[]; kind?: "refactor"; difficulty?: string };
@@ -100,8 +100,11 @@ export type UnitHarness = ToolHarness & {
 	writes: BodyWrites;
 	start(unit: string, signal?: AbortSignal): ReturnType<ToolHarness["call"]>;
 	finish(unit: string, signal?: AbortSignal): ReturnType<ToolHarness["call"]>;
-	/** Writes `files`, commits them and refreshes the session. */
-	commit(files: Record<string, string>, message?: string): Promise<string>;
+	/**
+	 * Writes `files`, commits them and refreshes the session. The message ends with the `Livespec-Unit: <unit>`
+	 * trailer of `unit`, by default the unit of the latest `unit-start` record (`U1` before any); `null` commits without one.
+	 */
+	commit(files: Record<string, string>, message?: string, unit?: string | null): Promise<string>;
 	/** The own records: marked comments merged with the ledger entries. */
 	marked(): Promise<MarkedComment[]>;
 	ofKind(kind: string): Promise<MarkedComment[]>;
@@ -136,7 +139,7 @@ export async function unitHarness(o: UnitHarnessOptions): Promise<UnitHarness> {
 	const writes: BodyWrites = { calls: 0, written: 0 };
 	const options: ToolHarnessOptions = {
 		files,
-		change: { body: changeBody(o.units) },
+		change: { body: changeBody(o.units), draft: true },
 		locked: true,
 		forge: (world) => scriptedForge(world.forge, writes, o.update),
 		...(o.config !== undefined ? { config: o.config } : {}),
@@ -164,9 +167,10 @@ export async function unitHarness(o: UnitHarnessOptions): Promise<UnitHarness> {
 		},
 		start: (unit, signal) => h.call("unit_start", { unit }, signal),
 		finish: (unit, signal) => h.call("unit_finish", { unit }, signal),
-		commit: async (changes, message = "work") => {
+		commit: async (changes, message = "work", unit) => {
 			for (const [path, text] of Object.entries(changes)) await writeIn(h.root, path, text);
-			commitAll(h.root, message);
+			const named = unit === undefined ? (((await marked()).filter((m) => m.kind === "unit-start").at(-1)?.data as { unit?: string } | undefined)?.unit ?? "U1") : unit;
+			commitAll(h.root, named === null ? message : withTrailer(message, named));
 			await h.session.refresh();
 			return h.git("rev-parse", "HEAD");
 		},

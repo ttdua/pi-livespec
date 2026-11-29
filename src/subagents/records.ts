@@ -1,9 +1,10 @@
 // Records of subagent runs: `dispatch` and `finding-summary` ledger entries, and the queries the flow reads from them.
 
-import type { Question } from "../core/change.ts";
+import type { Question, Unit } from "../core/change.ts";
 import { type MarkedComment } from "../forge/markers.ts";
 import type { AppendInput } from "../ledger/entry.ts";
 import { canonicalKey, canonicalRef } from "../ledger/alias.ts";
+import { CHECK_PREFIX } from "../review/route.ts";
 import { isDispatchData, isSummaryData } from "./validate.ts";
 import { type Finding, isQuestionTopic, type QuestionTopic, type ReviewSubject, type Role, type SubagentResult } from "./roles.ts";
 
@@ -57,23 +58,29 @@ export const NON_RUN_STATUSES: readonly string[] = ["QUESTION", "ANSWERED", "RET
 /** What `subagent_answer` needs to record the resumed run as the dispatch would have: the packet and the launch facts. */
 export type QuestionLaunch = { packet: string; agentSource: string; requested: { thinking: Thinking }; effective: { model?: string; thinking?: string }; advisory?: boolean };
 
+/** The role and subject of a build feedback round's entry (pull-request-feedback "Build feedback round"): made by livespec, no child ran. */
+export const PULL_REQUEST = "pull-request";
+
 export type FindingSummaryData = {
-	role: Role;
-	subject: ReviewSubject;
+	role: Role | typeof PULL_REQUEST;
+	subject: ReviewSubject | typeof PULL_REQUEST;
 	unit?: string;
 	agentId?: string;
 	round: number;
 	status: SubagentResult["status"];
 	advisory: boolean;
 	head: string;
-	packet: string;
+	/** Absent only on a `pull-request` entry, which holds no packet hash, thinking or model. */
+	packet?: string;
 	sources_used: string[];
 	required: string[];
 	completed: boolean;
 	agentSource: string;
-	requested: { thinking: Thinking };
-	effective: { model?: string; thinking?: string };
+	requested?: { thinking: Thinking };
+	effective?: { model?: string; thinking?: string };
 	findings: Finding[];
+	/** A `pull-request` entry: the feedback keys of the items it ingested (or, for a recovery entry, `check-passed:<head>:<name>`). */
+	feedback_keys?: string[];
 	/** The unit's n-th `NEEDS_CONTEXT` request of this role (set by the parent): no review round is used. */
 	contextRequest?: number;
 	/** Set only by lane code for a record the parent makes itself: never a review, a round or a resolution of other findings. */
@@ -241,12 +248,56 @@ export const isBlocking = (f: Finding): boolean => f.severity === "CRITICAL" || 
 
 const sameSpot = (a: Finding, b: Finding): boolean => a.location === b.location && a.kind === b.kind;
 
+const isPullRequest = (d: FindingSummaryData): boolean => d.subject === PULL_REQUEST;
+
+/** The feedback keys that build feedback rounds ingested: the `feedback_keys` of every valid `pull-request` entry. */
+export function pullRequestFeedbackKeys(marked: MarkedComment[]): Set<string> {
+	const keys = new Set<string>();
+	for (const s of summariesOf(marked)) {
+		if (!isPullRequest(s.data)) continue;
+		for (const key of s.data.feedback_keys ?? []) {
+			// A recovery entry re-opens its check on that head: a failure after it is new feedback.
+			if (key.startsWith(CHECK_PASSED)) keys.delete(`check:${key.slice(CHECK_PASSED.length)}`);
+			else keys.add(key);
+		}
+	}
+	return keys;
+}
+
+/** The feedback key of a check recovery entry (pull-request-feedback "Build feedback round"): `check-passed:<pushed head>:<name>`. */
+const CHECK_PASSED = "check-passed:";
+export const checkPassedKey = (head: string, name: string): string => `${CHECK_PASSED}${head}:${name}`;
+
+/**
+ * A later `pull-request` entry resolves a `pull-request` finding of the same scope only as a check recovery: build rounds
+ * carry only new items, so an entry that merely lacks the finding (a new comment's entry) says nothing about it.
+ */
+const recovers = (o: FindingSummaryData, f: Finding): boolean =>
+	f.location.startsWith(CHECK_PREFIX) && (o.feedback_keys ?? []).includes(checkPassedKey(o.head, f.location.slice(CHECK_PREFIX.length)));
+
+/** A later completed non-advisory unit review of the finding's unit at another HEAD (review-findings "Pull request findings during build"). */
+const laterUnitReview = (s: Summary, o: Summary): boolean =>
+	s.data.unit !== undefined && o.data.role === "reviewer" && o.data.subject === "unit" && o.data.unit === s.data.unit && o.data.head !== s.data.head;
+
+const latestReports = (o: Summary | undefined, f: Finding): boolean => o !== undefined && o.data.findings.some((g) => isBlocking(g) && sameSpot(f, g));
+
+/** A `pull-request` finding: a check recovery of the same scope, or (located, with a unit) a later unit review that no longer reports it. */
+function fixedPullRequestFinding(s: Summary, f: Finding, later: Summary[]): boolean {
+	const sameScope = later.filter((o) => isPullRequest(o.data) && o.data.unit === s.data.unit);
+	const recovery = sameScope.filter((o) => recovers(o.data, f)).at(-1);
+	if (recovery !== undefined && !latestReports(recovery, f)) return true;
+	if (f.location.startsWith(CHECK_PREFIX)) return false;
+	const review = later.filter((o) => laterUnitReview(s, o)).at(-1);
+	return review !== undefined && !latestReports(review, f);
+}
+
 /** True when the latest completed round after `s` for the same unit and subject no longer reports `f`. */
 function fixedByLaterReview(s: Summary, f: Finding, all: Summary[]): boolean {
 	if (isDerived(s.data)) return false;
-	const later = all.filter((o) => o.at > s.at && o.data.completed && !o.data.advisory && !isDerived(o.data) && o.data.unit === s.data.unit && o.data.subject === s.data.subject);
-	const latest = later.at(-1);
-	return latest !== undefined && !latest.data.findings.some((g) => isBlocking(g) && sameSpot(f, g));
+	const later = all.filter((o) => o.at > s.at && o.data.completed && !o.data.advisory && !isDerived(o.data));
+	if (isPullRequest(s.data)) return fixedPullRequestFinding(s, f, later);
+	const latest = later.filter((o) => o.data.unit === s.data.unit && o.data.subject === s.data.subject).at(-1);
+	return latest !== undefined && !latestReports(latest, f);
 }
 
 function routed(s: Summary, f: Finding, index: number, answered: Set<string>, gatesShown: Set<string>): boolean {
@@ -261,11 +312,28 @@ function routed(s: Summary, f: Finding, index: number, answered: Set<string>, ga
  * or shown `out-of-scope` gate resolves. Findings of advisory summaries never block.
  */
 export function unresolvedBlocking(marked: MarkedComment[], unit: string, answered: Set<string>, gatesShown: Set<string>): UnresolvedFinding[] {
+	return openFindingsOf(marked, (s) => s.data.unit === unit, answered, gatesShown);
+}
+
+/**
+ * Change-level findings (review-findings "Pull request findings during build"): unresolved blocking findings of
+ * `pull-request` entries with no unit. While one is open, the change does not leave `build`. A done unit whose `Fixes`
+ * line names a finding resolves it.
+ */
+export function changeLevelFindings(marked: MarkedComment[], answered: Set<string>, units: Pick<Unit, "done" | "fixes">[] = []): UnresolvedFinding[] {
+	const fixed = new Set(units.filter((u) => u.done).flatMap((u) => u.fixes));
+	return openFindingsOf(marked, (s) => s.data.unit === undefined && isPullRequest(s.data), answered, new Set()).filter((o) => !fixed.has(fixReference(o)));
+}
+
+/** The `Fixes` reference of a finding: `finding:<ref>:<index>`. */
+export const fixReference = (o: Pick<UnresolvedFinding, "comment" | "index">): string => `finding:${findingKey(o.comment, o.index)}`;
+
+function openFindingsOf(marked: MarkedComment[], scope: (s: Summary) => boolean, answered: Set<string>, gatesShown: Set<string>): UnresolvedFinding[] {
 	const all = summariesOf(marked);
 	const rebutted = rebuttedKeys(marked);
 	const open: UnresolvedFinding[] = [];
 	for (const s of all) {
-		if (s.data.unit !== unit || s.data.advisory || isDerived(s.data)) continue;
+		if (!scope(s) || s.data.advisory || isDerived(s.data)) continue;
 		s.data.findings.forEach((finding, index) => {
 			if (!isBlocking(finding)) return;
 			if (finding.kind !== "missed-context" && rebutted.has(findingKey(s.commentId, index))) return;

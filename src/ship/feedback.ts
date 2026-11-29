@@ -1,8 +1,8 @@
 // Pull request feedback (design D7, D8): human review comments, conversation comments, review bodies and failing
 // checks of the pushed head, mapped to findings with a key per item version.
 
-import { parseMarked } from "../forge/markers.ts";
-import type { Check, Comment, Forge, Review, ReviewComment } from "../forge/types.ts";
+import { isOwnMarked, parseMarked } from "../forge/markers.ts";
+import type { Check, CheckSummary, Comment, Forge, Review, ReviewComment } from "../forge/types.ts";
 import { untrusted } from "../hooks/phase-card.ts";
 import { prMarker } from "../review/effects.ts";
 import { CHECK_PREFIX } from "../review/route.ts";
@@ -10,6 +10,9 @@ import type { Finding } from "../subagents/roles.ts";
 import { writerLookup } from "./writers.ts";
 
 export type FeedbackItem = { key: string; finding: Finding };
+
+/** The new items, and the check summary of the pushed head they were read from (the build round's check recovery reads it). */
+export type Feedback = { items: FeedbackItem[]; checks: CheckSummary };
 
 type FeedbackForge = Pick<Forge, "listComments" | "listReviews" | "listReviewComments" | "getChecks">;
 
@@ -19,9 +22,9 @@ const FINDING_MARKER = prMarker("").slice(0, -" -->".length);
 
 type Voice = { author: string; body: string };
 
-/** Own: the current login wrote it and it carries a livespec marker; everything else is a human voice. */
+/** Own: the current login wrote it and it carries a livespec or surface marker; everything else is a human voice. */
 export function isOwn(item: Voice, login: string): boolean {
-	return item.author === login && (parseMarked(item.body) !== null || item.body.includes(FINDING_MARKER));
+	return isOwnMarked(item.body, item.author, login) || (item.author === login && item.body.includes(FINDING_MARKER));
 }
 
 /** One review-run comment holds every item; its forge limit is 65 536 characters, so the texts share this budget. */
@@ -53,12 +56,6 @@ function checkItem(pushedHead: string, c: Check): FeedbackItem {
 	return { key: `check:${pushedHead}:${c.name}`, finding: { severity: "CRITICAL", kind: "defect", location: `${CHECK_PREFIX}${c.name}`, evidence, fix: FIX, scope: "in-change" } };
 }
 
-/** A failed permission read counts as no access (fail closed): the item is not ingested. */
-function writerCheck(permission: (login: string) => Promise<string>): (author: string) => Promise<boolean> {
-	const lookup = writerLookup(permission);
-	return (author) => lookup(author).catch(() => false);
-}
-
 async function humanWriters<T extends Voice>(items: T[], login: string, isWriter: (author: string) => Promise<boolean>): Promise<T[]> {
 	const humans = items.filter((i) => !isOwn(i, login));
 	const writers = await Promise.all(humans.map((i) => isWriter(i.author)));
@@ -80,8 +77,8 @@ const reviewCommentFeedback = (pr: number, max: number, c: ReviewComment): Feedb
 
 /**
  * The feedback items not yet ingested, in order: review comments (with a location, else needing a decision), conversation comments, non-approved
- * review bodies, then failing checks of `pushedHead`. Only writers' (`write`/`admin`) human voices count.
- * Forge read failures propagate; the caller records them.
+ * review bodies, then failing checks of `pushedHead`, with that check summary. Only writers' (`write`/`admin`) human voices count.
+ * Forge read failures, permission reads included, propagate; the caller records them.
  */
 export async function collectFeedback(
 	forge: FeedbackForge,
@@ -90,9 +87,10 @@ export async function collectFeedback(
 	login: string,
 	ingested: Set<string>,
 	permission: (login: string) => Promise<string>,
-): Promise<FeedbackItem[]> {
+): Promise<Feedback> {
 	const [reviewComments, comments, reviews, checks] = await Promise.all([forge.listReviewComments(pr), forge.listComments(pr), forge.listReviews(pr), forge.getChecks(pushedHead)]);
-	const isWriter = writerCheck(permission);
+	// A failed permission read rejects, so the poll fails and the callers refuse; it never counts as no access.
+	const isWriter = writerLookup(permission);
 	const withBody = reviews.filter((r) => r.state !== "approved" && r.body.trim() !== "");
 	const [byComment, byConversation, byReview] = [await humanWriters(reviewComments, login, isWriter), await humanWriters(comments, login, isWriter), await humanWriters(withBody, login, isWriter)];
 	const max = Math.min(MAX_TEXT, Math.max(MIN_TEXT, Math.floor(TEXT_BUDGET / Math.max(1, byComment.length + byConversation.length + byReview.length))));
@@ -102,5 +100,5 @@ export async function collectFeedback(
 		...byReview.map((r) => reviewItem(pr, max, r)),
 		...failingChecks(checks.checks).map((c) => checkItem(pushedHead, c)),
 	];
-	return items.filter((i) => !ingested.has(i.key));
+	return { items: items.filter((i) => !ingested.has(i.key)), checks };
 }

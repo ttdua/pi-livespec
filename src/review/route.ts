@@ -31,7 +31,8 @@ export function normalizeLocation(location: string): { path: string; line: numbe
 	return { path, line: line > 0 ? line : 1 };
 }
 
-const unitOwning = (path: string, units: RouteFacts["units"]): string | undefined =>
+/** The first unit whose `Files` match `path`. */
+export const unitOwning = (path: string, units: RouteFacts["units"]): string | undefined =>
 	units.find((u) => u.files.some((f) => f === path || matchGlob(f, path)))?.id;
 
 /** Design D5 order: record, question, check, unit, in-change, out-of-scope. */

@@ -6,11 +6,12 @@ import { withEvidenceLock } from "../../src/evidence/lock.ts";
 import { getSession, setSession } from "../../src/hooks/session-store.ts";
 import { gitStatus } from "../helpers/repo.ts";
 import { asChild } from "./fake-pi.ts";
-import { allDone, BUILD_LABELS, CHANGE_BRANCH, cardText, cleanupHomes, contextCall, harness, type Msg, resumeBody, TREE_SHA } from "./helpers.ts";
+import { allDone, BUILD_LABELS, CHANGE_BRANCH, cardText, cleanupHomes, contextCall, harness, type Msg, resumeBody, seedWithDraft, TREE_SHA } from "./helpers.ts";
 import { writeIn } from "../helpers/repo.ts";
 import { execFileSync } from "node:child_process";
 import type { Forge } from "../../src/forge/types.ts";
 import type { MemoryWorld } from "../forge/memory-forge.ts";
+import { BOT_LOGIN } from "../forge/world.ts";
 
 afterEach(async () => {
 	setSession(undefined);
@@ -24,7 +25,7 @@ const resumeMessages = (entries: { customType: string; data: unknown }[]) =>
 describe("session_start", () => {
 	test("Resume mid-change", async () => {
 		const h = await harness({ branch: CHANGE_BRANCH });
-		const n = await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
+		const n = await seedWithDraft(h, resumeBody(h.head));
 		await h.start();
 		const [resume] = resumeMessages(h.pi.entries);
 		expect(resume?.content).toContain(`#${n}`);
@@ -97,7 +98,7 @@ describe("session_start", () => {
 
 	test("Build complete", async () => {
 		const h = await harness({ branch: CHANGE_BRANCH });
-		const n = await h.world.seedIssue({ title: "per-ip-cap", body: allDone(resumeBody(h.head)), labels: BUILD_LABELS });
+		const n = await seedWithDraft(h, allDone(resumeBody(h.head)));
 		await h.start();
 		const issue = await h.world.forge.getIssue(n);
 		expect(issue.labels).toContain("livespec:phase/review");
@@ -177,7 +178,7 @@ describe("session_start", () => {
 
 	test("resume card is UI-only and never persisted into the LLM context", async () => {
 		const h = await harness({ branch: CHANGE_BRANCH });
-		await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
+		await seedWithDraft(h, resumeBody(h.head));
 		await h.start();
 		expect(resumeMessages(h.pi.entries)).toHaveLength(1);
 		expect(h.pi.entryRenderers.has("livespec-resume")).toBe(true);
@@ -330,7 +331,7 @@ describe("derived advance with a pull request", () => {
 		const advance = await import("../../src/engine/advance.ts");
 		const spy = vi.spyOn(advance, "advancePhase");
 		const h = await harness({ branch: CHANGE_BRANCH });
-		await h.world.seedIssue({ title: "per-ip-cap", body: allDone(resumeBody(h.head)), labels: BUILD_LABELS });
+		await seedWithDraft(h, allDone(resumeBody(h.head)));
 		await h.start();
 		expect(spy).toHaveBeenCalledWith(expect.anything(), expect.any(Number), "review", expect.anything(), { merged: false });
 		spy.mockRestore();
@@ -365,7 +366,8 @@ describe("pull request feedback poll at session start", () => {
 				},
 			});
 		const h = await harness({ branch: CHANGE_BRANCH, forge: failing });
-		const pr = await h.world.seedPullRequest({ head: CHANGE_BRANCH });
+		// The own pull request of the change (the issue takes the next number): the poll validates it before reading feedback.
+		const pr = await h.world.seedPullRequest({ head: CHANGE_BRANCH, author: BOT_LOGIN, body: `Refs #${(await h.world.forge.listPullRequests({ state: "all" })).length + 2}` });
 		const body = allDone(resumeBody(h.head)).replace(/^PR: .*$/m, `PR: #${pr}`);
 		await h.world.seedIssue({ title: "per-ip-cap", body, labels: ["livespec", "livespec:phase/ship"] });
 		execFileSync("git", ["update-ref", `refs/remotes/origin/${CHANGE_BRANCH}`, "HEAD"], { cwd: h.root });

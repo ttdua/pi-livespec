@@ -38,7 +38,9 @@ export function renderTask(t: { target: Target; unitText: string | undefined; no
 	if (t.notes?.length) parts.push("### Search scope", ...t.notes);
 	parts.push("### Spilled sources", t.spilled.length === 0 ? "none" : t.spilled.map((s) => `- ${s.source.id} ${s.source.version} ${s.path}${s.source.required ? "" : " (optional)"}`).join("\n"));
 	if (t.verify !== undefined) parts.push(`### Verify\n${t.verify}`);
-	parts.push(`### Files\n${t.files.length === 0 ? "none" : t.files.join("\n")}`, `### Prohibitions\n${PROHIBITIONS.map((p) => `- ${p}`).join("\n")}`);
+	parts.push(`### Files\n${t.files.length === 0 ? "none" : t.files.join("\n")}`);
+	if (target.unit) parts.push(`### Commit trailer\nEvery commit you make carries the trailer \`Livespec-Unit: ${target.unit.id}\` in the last paragraph of its message (\`git commit --trailer "Livespec-Unit: ${target.unit.id}"\`).`);
+	parts.push(`### Prohibitions\n${PROHIBITIONS.map((p) => `- ${p}`).join("\n")}`);
 	return `${parts.join("\n")}\n`;
 }
 

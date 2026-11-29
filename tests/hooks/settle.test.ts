@@ -61,6 +61,9 @@ async function finishU2(h: UnitHarness): Promise<void> {
 	await h.commit({ "src/u2.ts": "x\n" });
 	const out = await h.finish("U2");
 	if (out.isError) throw new Error(textOf(out));
+	// The finished unit is on the pushed head, so build is no longer held by `change_push` (flow-engine rule 17).
+	h.git("push", "-q", "origin", `HEAD:refs/heads/${h.git("branch", "--show-current")}`);
+	await h.session.refresh();
 }
 
 /** Settles twice so the own `incomplete` comment lists the unfinished items, then ends the run. */
@@ -268,10 +271,12 @@ describe("settle-continuation", () => {
 		expect((await s.settle())?.continue).toBe(true);
 		expect((await incompletes(h))[0]?.data.items).toEqual(["U3 is started", "U4 is started"]);
 		// Both receipts move the change to review, and the next run clears the comment.
-		await h.commit({ "src/u3.ts": "x\n" });
+		await h.commit({ "src/u3.ts": "x\n" }, "work", "U3");
 		expect((await h.finish("U3")).isError).toBeFalsy();
-		await h.commit({ "src/u4.ts": "x\n" });
+		await h.commit({ "src/u4.ts": "x\n" }, "work", "U4");
 		expect((await h.finish("U4")).isError).toBeFalsy();
+		h.git("push", "-q", "origin", `HEAD:refs/heads/${h.git("branch", "--show-current")}`);
+		await h.session.refresh();
 		expect((await h.world.forge.getIssue(h.n)).labels).toContain("livespec:phase/review");
 		await s.settled();
 		expect(await s.settle()).toBeUndefined();

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
+import { parseChange } from "../../src/core/change.ts";
 import { gateDigest } from "../../src/engine/locks.ts";
+import { writeSurface } from "../../src/forge/markers.ts";
 import type { Comment } from "../../src/forge/types.ts";
 import { shipStaleness, writerVoices } from "../../src/ship/freshness.ts";
 import { FIXTURE_BODY, stateFor } from "../helpers/change-state.ts";
@@ -71,7 +73,29 @@ describe("writerVoices", () => {
 		const plain = comment("2", "t", "t", "me", "plain");
 		expect((await writerVoices([plain], "me", async () => "admin")).map((c) => c.id)).toEqual(["2"]);
 	});
+	test("own and foreign surface comments are not human voices", async () => {
+		const surface = writeSurface("status", "# Status");
+		const own = comment("s1", "t", "t", "me", surface);
+		const foreign = comment("s2", "t", "t", "alice", surface);
+		const writable = async (login: string): Promise<string> => (login === "me" ? "write" : permission(login));
+		expect((await writerVoices([own, foreign], "me", writable)).map((c) => c.id)).toEqual(["s2"]);
+	});
 	test("a failed permission read rejects", async () => {
 		await expect(writerVoices([comment("h1", "t", "t", "alice")], "me", async () => { throw new Error("boom"); })).rejects.toThrow("boom");
+	});
+});
+
+describe("I1 the PR line written by change_ship", () => {
+	const withoutPr = FIXTURE_BODY.replace("PR: #41\n", "");
+	const withPr = FIXTURE_BODY;
+	const state = (body: string, digest: string) => ({ ...shipState(digest), change: parseChange(body) });
+	const gateComment = GATE;
+
+	test("a request digest without the line is not stale once only that line was added", () => {
+		expect(shipStaleness(state(withPr, gateDigest(withoutPr)), gateComment, [])).toBeUndefined();
+	});
+	test("another edit of the issue is still stale", () => {
+		const edited = withPr.replace("## Proposal", "## Proposal\nextra");
+		expect(shipStaleness(state(edited, gateDigest(withoutPr)), gateComment, [])).toMatchObject({ kind: "digest" });
 	});
 });

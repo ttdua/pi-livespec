@@ -23,6 +23,7 @@ import { deriveUnitEvidence } from "../evidence/unit-state.ts";
 import { readCounters } from "./counters.ts";
 import { type Git, GitError } from "./git.ts";
 import { discoveredDeps } from "./deps-facts.ts";
+import { unpushedUnits } from "./unpushed.ts";
 import { deriveIterations } from "./iterations.ts";
 import { deriveLocks } from "./locks.ts";
 import { parkedRecord } from "./parked.ts";
@@ -161,6 +162,7 @@ export async function readChangeSnapshot(d: SnapshotDeps, n: number): Promise<Om
 	const comments = await readCommentFacts(d, issue, change);
 	const git = await readGitFacts(d.git, change.header.base);
 	const pull = await readPullRequest(d.forge, d.git, change.header, change.header.branch, d.isReadOnly());
+	const unpushed = await unpushedUnits(d.git, change, comments.evidence, pull.pr?.pushedHead);
 	return {
 		issue: { number: issue.number, title: issue.title, labels: [...issue.labels], state: issue.state, ...(issue.url === undefined ? {} : { url: issue.url }) },
 		phase: phaseFromLabels(issue.labels),
@@ -174,12 +176,14 @@ export async function readChangeSnapshot(d: SnapshotDeps, n: number): Promise<Om
 		stale: issue.stale === true || comments.stale,
 		readOnly: d.isReadOnly(),
 		...(comments.fetchState === undefined ? {} : { fetchState: comments.fetchState }),
-		warnings: [...comments.warnings, ...git.warnings, ...pull.warnings],
+		warnings: [...comments.warnings, ...git.warnings, ...pull.warnings, ...unpushed.warnings],
 		marked: comments.marked,
 		requests: comments.requests,
 		lock: comments.lock,
 		iterations: comments.iterations,
 		commandWarnings: [],
+		unpushedUnits: unpushed.units,
+		...(unpushed.unknown === undefined ? {} : { unpushedUnknown: unpushed.unknown }),
 		evidence: comments.evidence,
 		subagents: comments.subagents,
 		...(comments.parkedCore === undefined ? {} : { parkedCore: comments.parkedCore }),

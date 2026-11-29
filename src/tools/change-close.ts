@@ -4,8 +4,10 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { messageOf } from "../core/messages.ts";
 import { withEvidenceLock } from "../evidence/lock.ts";
-import { closeInitiative, closeRefusal, type CloseEvents, initiativeNumber, initiativeRefusal, postChangeSummary, summaryData } from "../ship/close.ts";
+import type { ChangeState } from "../engine/state-types.ts";
+import { closeDraft, closeInitiative, closeRefusal, type CloseEvents, initiativeNumber, initiativeRefusal, postChangeSummary, summaryData, type CloseSummary } from "../ship/close.ts";
 import type { Forge } from "../forge/types.ts";
+import { baseOf, linkedPullRequest } from "../ship/linked-pull-request.ts";
 import type { Session } from "../hooks/session.ts";
 import { afterForgeWrite, prepareWrite, requireChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
 import { registerLivespecTool } from "./register.ts";
@@ -14,9 +16,43 @@ import { childRefusal, type ToolCtx } from "./subagent-target.ts";
 const TOOL = "change_close";
 
 export type ChangeCloseParams = { abandon?: string };
+type Ready = WriteContext & { state: ChangeState };
 type Emitter = { events: { emit: (name: string, data: unknown) => void } };
 
 const refuse = (message: string): ToolResult<undefined> => toolResult(`${TOOL} refused: ${message} Nothing was written.`, undefined, true);
+
+/** Every refusal of `change_close`, all read-only: the change state, the abandon reason and an own open draft. */
+async function refusalOf(w: Ready, abandon: string | undefined): Promise<string | undefined> {
+	const { state } = w;
+	const why = closeRefusal(state, abandon);
+	if (why !== undefined) return why;
+	const initiative = initiativeNumber(state.change.header);
+	if (abandon === undefined && initiative !== undefined) {
+		const missing = await initiativeRefusal(w.forge, initiative, state.issue.number).catch((error: unknown) => `initiative #${initiative} cannot be read (${messageOf(error)}).`);
+		if (missing !== undefined) return missing;
+	}
+	if (abandon !== undefined && state.pr?.state === "open") {
+		return draftRefusal(w, state);
+	}
+	return undefined;
+}
+
+/** The refusal unless the `PR` line names the change's own open draft, read now; undefined when it does. */
+async function draftRefusal(w: WriteContext, state: ChangeState): Promise<string | undefined> {
+	const linked = await linkedPullRequest(w.forge, state, { login: (await w.forge.whoami()).login, base: await baseOf(w.session), need: "draft" });
+	return "refused" in linked ? linked.refused : undefined;
+}
+
+/** The idempotent writes in order; the caller reports a throw. Returns the initiative-closed event data. */
+async function writeClose(w: WriteContext, state: ChangeState, abandon: string | undefined, data: CloseSummary): Promise<CloseEvents["initiativeClosed"]> {
+	const n = state.issue.number;
+	const initiative = initiativeNumber(state.change.header);
+	if (abandon !== undefined && state.pr?.state === "open") await closeDraft(w.forge, state.pr.number, abandon, () => draftRefusal(w, state));
+	await postChangeSummary(w.forge, state, data);
+	const initiativeClosed = abandon === undefined && initiative !== undefined ? await closeInitiative(w.forge, initiative, n, data) : undefined;
+	await closeChangeIssue(w.forge, n);
+	return initiativeClosed;
+}
 
 async function close(p: ChangeCloseParams, pi: Emitter): Promise<ToolResult<undefined>> {
 	const w = await prepareWrite();
@@ -25,20 +61,13 @@ async function close(p: ChangeCloseParams, pi: Emitter): Promise<ToolResult<unde
 	if (!change.ok) return refuse(change.message);
 	const { state } = change;
 	const abandon = typeof p.abandon === "string" ? p.abandon : undefined;
-	const why = closeRefusal(state, abandon);
+	const why = await refusalOf({ ...w, state }, abandon);
 	if (why !== undefined) return refuse(why);
 	const n = state.issue.number;
-	const data = summaryData(state, state.pr, abandon);
 	const initiative = initiativeNumber(state.change.header);
-	if (abandon === undefined && initiative !== undefined) {
-		const missing = await initiativeRefusal(w.forge, initiative, n).catch((error: unknown) => `initiative #${initiative} cannot be read (${messageOf(error)}).`);
-		if (missing !== undefined) return refuse(missing);
-	}
 	let initiativeClosed: CloseEvents["initiativeClosed"];
 	try {
-		await postChangeSummary(w.forge, state, data);
-		initiativeClosed = abandon === undefined && initiative !== undefined ? await closeInitiative(w.forge, initiative, n, data) : undefined;
-		await closeChangeIssue(w.forge, n);
+		initiativeClosed = await writeClose(w, state, abandon, summaryData(state, state.pr, abandon));
 	} catch (error) {
 		await refreshQuietly(w.session, n); // the failure reported is the write error; a refresh problem here adds nothing
 		return toolResult(`${TOOL} failed: ${messageOf(error)}. Steps already done are kept; run ${TOOL} again.`, undefined, true);

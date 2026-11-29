@@ -5,8 +5,9 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Change } from "../core/change.ts";
 import type { ChangeState } from "../engine/state-types.ts";
-import { parseMarked } from "../forge/markers.ts";
+import { isOwnMarked, parseSurface } from "../forge/markers.ts";
 import type { Comment, Forge, Issue } from "../forge/types.ts";
+import { pullRequestFeedbackKeys } from "./records.ts";
 import type { PacketContext, PacketSource, Placed, Placement, Target } from "./source-types.ts";
 
 export type Reads = {
@@ -81,14 +82,21 @@ export async function readText(root: string, rel: string): Promise<string | unde
 /** A relative path inside the tree; anything else (absolute, `..`) is refused. */
 export const safeRelative = (p: string): boolean => p !== "" && !p.startsWith("/") && !p.split("/").includes("..");
 
+/** Surface comments never stop a unit, whoever wrote them (subagent-packets "Freshness before finish"). */
+const isHumanComment = (c: Comment, login: string): boolean => parseSurface(c.body) === null && !isOwnMarked(c.body, c.author, login);
+
+/** The pull request feedback key of a conversation comment (`src/ship/feedback.ts`). */
+const feedbackKey = (c: Comment): string => `comment:${c.id}@${c.updatedAt}`;
+
 /**
- * Human comments on the change issue and its pull request, as `comment:<id>` with their versions. Only a comment that
- * both was written by the plugin account and carries a valid marker is own; a plain comment by that account is human.
+ * Human comments on the change issue and its pull request, as `comment:<id>` with their versions. Own marked comments
+ * (`isOwnMarked`), surface comments and comments a build feedback round ingested (they reach the unit as findings) are
+ * dropped, whoever wrote them; a plain comment by the plugin account is human.
  * Reads go through `reads`, so a build that shares one `Reads` sees one snapshot.
  */
 export async function humanComments(ctx: PacketContext, reads: Reads = makeReads(ctx.forge)): Promise<{ id: string; version: string }[]> {
 	const login = await reads.login();
+	const ingested = pullRequestFeedbackKeys(ctx.state.marked);
 	const lists = await Promise.all(threadNumbers(ctx.state).map((n) => reads.comments(n)));
-	const own = (c: Comment): boolean => c.author === login && parseMarked(c.body) !== null;
-	return lists.flat().filter((c) => !own(c)).map((c) => ({ id: `comment:${c.id}`, version: c.updatedAt }));
+	return lists.flat().filter((c) => isHumanComment(c, login) && !ingested.has(feedbackKey(c))).map((c) => ({ id: `comment:${c.id}`, version: c.updatedAt }));
 }

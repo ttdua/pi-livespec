@@ -246,3 +246,29 @@ describe("ledger operations", () => {
 		expect(calls).toEqual([]);
 	});
 });
+
+describe("pinned commit refspec", () => {
+	const sha = "a".repeat(40);
+	const fake = (): { exec: GitExec; calls: string[][] } => {
+		const calls: string[][] = [];
+		return { calls, exec: async (args) => (calls.push(args), { stdout: "", stderr: "", code: 0 }) };
+	};
+
+	test.each([sha, "b".repeat(64)])("a full hex commit id is pushed as the source", async (id) => {
+		const { exec, calls } = fake();
+		await guardedPush(exec, "/r", "origin", `${id}:refs/heads/livespec/x`);
+		expect(calls).toEqual([["push", "--", "origin", `${id}:refs/heads/livespec/x`]]);
+	});
+
+	test.each(["abc123:refs/heads/x", "main:refs/heads/x", `${sha.toUpperCase()}:refs/heads/x`, "a".repeat(39) + ":refs/heads/x", `${sha}~1:refs/heads/x`, ":refs/heads/x", `+${sha}:refs/heads/x`, `${sha}:refs/tags/x`])("source %s is refused without running git", async (spec) => {
+		const { exec, calls } = fake();
+		await expect(guardedPush(exec, "/r", "origin", spec)).rejects.toBeInstanceOf(GitError);
+		expect(calls).toEqual([]);
+	});
+
+	test("HEAD:refs/heads/<branch> stays allowed", async () => {
+		const { exec, calls } = fake();
+		await guardedPush(exec, "/r", "origin", "HEAD:refs/heads/fix/x");
+		expect(calls).toHaveLength(1);
+	});
+});

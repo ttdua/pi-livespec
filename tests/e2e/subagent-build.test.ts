@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { registerSessionHooks } from "../../src/hooks/session.ts";
 import { getSession, setSession } from "../../src/hooks/session-store.ts";
 import { fakeContent } from "../hooks/helpers.ts";
-import { commitAll, writeIn } from "../helpers/repo.ts";
+import { commitAll, withTrailer, writeIn } from "../helpers/repo.ts";
 import { done, type Spawned, unpublish } from "../subagents/fake-executor.ts";
 import { cleanupDirs, textOf, type ToolOut } from "../tools/helpers.ts";
 import { footerIds, type SubagentHarness, subagentHarness } from "../tools/subagent-helpers.ts";
@@ -34,7 +34,7 @@ const honest: Work = async (role, unitId, cwd, prompt) => {
 	const sources_used = footerIds(prompt);
 	if (role !== "implementer") return { status: "DONE", notes: "clean", discoveries: [], sources_used, findings: [] };
 	await writeIn(cwd, `src/${unitId.toLowerCase()}.ts`, `export const ${unitId.toLowerCase()} = 1;\n`);
-	commitAll(cwd, `implement ${unitId}`);
+	commitAll(cwd, withTrailer(`implement ${unitId}`, unitId));
 	return done({ sources_used });
 };
 
@@ -113,6 +113,9 @@ async function act(h: SubagentHarness, work: Work, log: string[], allow: string[
 	const finish = /^Finish (U\d+) with unit_finish/.exec(step.next);
 	if (finish) {
 		await call("unit_finish", { unit: finish[1] }, `unit_finish ${finish[1]}`);
+		// The pushed head follows each finished unit, as `change_push` would leave it (flow-engine rule 17).
+		h.git("push", "-q", "origin", `HEAD:refs/heads/${h.git("branch", "--show-current")}`);
+		await h.session.refresh();
 		return;
 	}
 	throw new Error(`the driver does not know the step: ${step.next}`);

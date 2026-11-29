@@ -7,7 +7,7 @@ import { gatePayload } from "../../src/engine/gate-payload.ts";
 import { createGit } from "../../src/engine/git.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
 import { asChild } from "../hooks/fake-pi.ts";
-import { commitAll, gitStatus, writeIn } from "../helpers/repo.ts";
+import { commitAll, gitStatus, withTrailer, writeIn } from "../helpers/repo.ts";
 import { buildPacket, changeName } from "../../src/subagents/packet.ts";
 import { writePacket } from "../../src/subagents/packet-store.ts";
 import { DEFAULT_SKILLS, makeTree } from "../subagents/packet-world.ts";
@@ -60,7 +60,7 @@ const ok = (out: ToolOut): ToolOut => {
 async function laneCommit(h: LaneHarness, u: string, files: Record<string, string>): Promise<string> {
 	const path = h.lanePath(u);
 	for (const [p, t] of Object.entries(files)) await writeIn(path, p, t);
-	commitAll(path, `work ${u}`);
+	commitAll(path, withTrailer(`work ${u}`, u));
 	await h.session.refresh();
 	return createGit(path).head();
 }
@@ -178,6 +178,19 @@ describe("parallel-lanes tools", () => {
 		ok(await h.finish("U3"));
 		expect((await h.units()).filter((u) => u.done).map((u) => u.id)).toEqual(["U2", "U3"]);
 		expect(h.git("rev-list", "--merges", "--count", "HEAD")).toBe("2");
+	});
+
+	test("Lane unit measured on its lane", async () => {
+		const h = await laneHarness();
+		const laneHead = await laneDone(h, "U2", { "src/u2.ts": "x\n" });
+		// An untrailered commit on the change branch after the lane opened is not U2's: the merge brings the lane in.
+		await writeIn(h.root, "main.txt", "m\n");
+		commitAll(h.root, "integration work");
+		await h.session.refresh();
+		ok(await h.merge("U2"));
+		ok(await h.finish("U2"));
+		const [receipt] = await kinds(h, "receipt");
+		expect(receipt?.commits).toEqual([laneHead]);
 	});
 
 	test("Files violation", async () => {

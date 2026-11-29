@@ -47,6 +47,12 @@ function stubText(unit: string | undefined): string {
 	return `${text} <unit>; the follow-up change exists.${unit === undefined ? "" : `\nDrafted unit: ${oneLine(unit)}`}`;
 }
 
+/** The D step note when an open pull request exists: abandon closes a draft too; a ready one a human closes on the forge first. */
+function draftCloseNote(pr: ChangeState["pr"]): string {
+	if (pr?.state !== "open" || pr.merged) return "";
+	return pr.draft ? `; it also closes the draft pull request #${pr.number}` : `; pull request #${pr.number} is ready for review, so a human closes it on the forge first, because the tool never closes a ready pull request`;
+}
+
 /** The step text; drafted and forge prose is wrapped and sits outside the command, and the D reason sits on its own line. */
 function followUpText(state: ChangeState, latest: LatestDependencyChoice): string {
 	const pending = state.change.units.filter((u) => !u.done).map((u) => u.id);
@@ -58,7 +64,7 @@ function followUpText(state: ChangeState, latest: LatestDependencyChoice): strin
 		case "C":
 			return stubText(latest.unit);
 		case "D":
-			return `The new-dependency gate chose D: drop the change with change_close --abandon <reason>, giving the reason below.\nReason: ${oneLine(latest.reason ?? "")}`;
+			return `The new-dependency gate chose D: drop the change with change_close --abandon <reason>, giving the reason below${draftCloseNote(state.pr)}.\nReason: ${oneLine(latest.reason ?? "")}`;
 		case "split":
 			return `The new-dependency gate chose split: move the units not done (${oneLine(pending.join(", "))}) to a new change with change_split.`;
 	}

@@ -16,7 +16,7 @@ import type { Finding, SubagentEntry } from "../subagents/roles.ts";
 import { needsContextCount, nextAttempt, nextRound, nextVerifyRound, type RecordDeps } from "../subagents/run-record.ts";
 import type { Packet, PacketContext } from "../subagents/source-types.ts";
 import { unitRoot } from "../subagents/state.ts";
-import type { AppendInput } from "../ledger/entry.ts";
+import type { AppendInput, LedgerEntry } from "../ledger/entry.ts";
 import { lastForgeRef } from "../ledger/merge.ts";
 import { afterLedgerWrite, requireChange, type WriteContext } from "./guard.ts";
 import type { Target } from "./subagent-target.ts";
@@ -81,10 +81,16 @@ export async function dispatchRequest(w: WriteContext, state: ChangeState, t: Ta
 
 /** Appends `input` to the change's ledger after the last own forge record of the session's current card, then refreshes the card. */
 export async function appendRecord(w: WriteContext, issue: number, input: AppendInput): Promise<void> {
+	await appendEntryOf(w, issue, input);
+}
+
+/** {@link appendRecord}, returning the appended entry (its `ref` names it). */
+export async function appendEntryOf(w: WriteContext, issue: number, input: AppendInput): Promise<LedgerEntry> {
 	const change = requireChange(w.session);
 	const after = change.ok ? lastForgeRef(change.state.marked) : undefined;
-	await w.ledger.append(issue, { ...input, ...(after === undefined ? {} : { after }) });
+	const entry = await w.ledger.append(issue, { ...input, ...(after === undefined ? {} : { after }) });
 	await afterLedgerWrite(w.session, issue);
+	return entry;
 }
 
 /** Appends to the ledger and keeps the card fresh; git reads run in the run's cwd. */

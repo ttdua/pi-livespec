@@ -4,6 +4,7 @@ import { staleComment } from "../../src/interaction/stale.ts";
 import type { Check, Comment, Review, ReviewComment, Version } from "../../src/forge/types.ts";
 import { untrusted } from "../../src/hooks/phase-card.ts";
 import { prMarker } from "../../src/review/effects.ts";
+import { writeSurface } from "../../src/forge/markers.ts";
 import { collectFeedback } from "../../src/ship/feedback.ts";
 import { isFindingData } from "../../src/subagents/validate.ts";
 
@@ -21,7 +22,11 @@ const comment = (id: string, author: string, body: string, updatedAt = T1): Comm
 const reviewComment = (id: string, author: string, body: string, over: Partial<ReviewComment> = {}): ReviewComment => ({ id, author, body, path: "src/limit.ts", line: 12, updatedAt: T1, ...over });
 const review = (id: string, author: string, state: Review["state"], body: string): Review => ({ id, author, state, body, updatedAt: T1 });
 
-function collect(w: World, ingested: string[] = []) {
+async function collect(w: World, ingested: string[] = []) {
+	return (await collectWithChecks(w, ingested)).items;
+}
+
+function collectWithChecks(w: World, ingested: string[] = []) {
 	const forge = {
 		listComments: async (n: number) => {
 			expect(n).toBe(PR);
@@ -57,15 +62,19 @@ describe("collectFeedback voices", () => {
 		expect(items.map((i) => i.key)).toEqual([`comment:2@${T1}`]);
 	});
 
+	test("Own status comment: an own surface comment is not ingested", async () => {
+		const status = writeSurface("status", "# Status");
+		expect(await collect(world({ comments: [comment("1", BOT, status)] }))).toEqual([]);
+	});
+
 	test("Reader comment: an author with read permission is not ingested", async () => {
 		expect(await collect(world({ comments: [comment("1", "bob", "nit")] }))).toEqual([]);
 	});
 
-	test("a failed permission read fails closed, and each author is read once", async () => {
+	test("a failed permission read rejects, so the poll fails; each author is read once", async () => {
 		const w = world({ comments: [comment("1", "carol", "a"), comment("2", "carol", "b"), comment("3", "alice", "c")], reviewComments: [reviewComment("4", "alice", "d")] });
-		const items = await collect(w);
-		expect(items.map((i) => i.key)).toEqual([`review-comment:4@${T1}`, `comment:3@${T1}`]);
-		expect(w.permissionCalls.sort()).toEqual(["alice", "carol"]);
+		await expect(collect(w)).rejects.toThrow("no permission for carol");
+		expect(w.permissionCalls.filter((l) => l === "carol")).toHaveLength(1);
 	});
 });
 
@@ -131,6 +140,13 @@ describe("collectFeedback keys (Review Focus 3)", () => {
 		const checks = { [PUSHED]: [{ name: "ci/test", state: "failure" as const }, { name: "ci/test", state: "failure" as const }] };
 		expect((await collect(world({ checks }))).map((i) => i.key)).toEqual([`check:${PUSHED}:ci/test`]);
 		expect(await collect(world({ checks }), [`check:${PUSHED}:ci/test`])).toEqual([]);
+	});
+
+	test("the check summary of the pushed head is returned with the items, ingested or not", async () => {
+		const checks = { [PUSHED]: [{ name: "ci/test", state: "success" as const }], other: [{ name: "ci/test", state: "failure" as const }] };
+		const read = await collectWithChecks(world({ checks }), [`check:${PUSHED}:ci/test`]);
+		expect(read.items).toEqual([]);
+		expect(read.checks.checks).toEqual([{ name: "ci/test", state: "success" }]);
 	});
 
 	test("a check name with markup is wrapped in the evidence; the location stays raw", async () => {

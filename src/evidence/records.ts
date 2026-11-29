@@ -20,6 +20,8 @@ export type StartData = {
 	pre: { sha: string; exit?: number; verdict?: StartVerdict; output?: string };
 	pending?: true;
 	refactor?: true;
+	/** Written by versions that check the `Livespec-Unit` trailer. */
+	trailers?: true;
 };
 
 export type ReceiptData = {
@@ -32,6 +34,8 @@ export type ReceiptData = {
 	/** The `ref` of the matching `unit-start` entry. */
 	start: string;
 	pending_commit?: string;
+	/** Full SHAs of the unit's commits, oldest first. */
+	commits?: string[];
 };
 
 /** A review-routed finding that sends a built unit back to be rebuilt: id `rebuild.<unit>.<round>`. */
@@ -60,12 +64,12 @@ function isStartPre(v: unknown): boolean {
 
 function isStartData(d: unknown): d is StartData {
 	if (!isObject(d) || !hasUnitFields(d) || !isStartPre(d.pre)) return false;
-	return optional(d, "pending", (x) => x === true) && optional(d, "refactor", (x) => x === true);
+	return optional(d, "pending", (x) => x === true) && optional(d, "refactor", (x) => x === true) && optional(d, "trailers", (x) => x === true);
 }
 
 function isReceiptData(d: unknown): d is ReceiptData {
 	if (!isObject(d) || !hasUnitFields(d) || !isRun(d.pre) || !isRun(d.post)) return false;
-	return isString(d.output) && isString(d.start) && optional(d, "pending_commit", isString);
+	return isString(d.output) && isString(d.start) && optional(d, "pending_commit", isString) && optional(d, "commits", (x) => Array.isArray(x) && x.every(isString));
 }
 
 /** The `unit-start` ledger entry input. */

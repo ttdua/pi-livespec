@@ -40,6 +40,78 @@ describe("github adapter", () => {
 		expect(w.calls()).toEqual([]);
 	});
 
+	describe("draft pull requests", () => {
+		it("Ready through GraphQL", async () => {
+			const w = make();
+			const created = await w.forge.createPullRequest({ head: "feat/g", base: "main", title: "Rate limit", body: "b", draft: true });
+			expect(created.draft).toBe(true);
+			expect(w.calls().find((c) => c.route.endsWith("/pulls") && c.method === "POST")?.body).toMatchObject({ draft: true, title: "Rate limit" });
+
+			const ready = await w.forge.markReady(created.number);
+
+			expect(ready.draft).toBe(false);
+			expect((await w.forge.getPullRequest(created.number)).draft).toBe(false);
+			const graphql = w.calls().find((c) => c.route === "graphql");
+			expect(graphql?.method).toBe("POST");
+			expect(graphql?.body).toMatchObject({ variables: { id: `PR_node_${created.number}` } });
+			expect(graphql?.body).not.toHaveProperty("id");
+			expect(String((graphql?.body as { query: string }).query)).toContain("markPullRequestReadyForReview");
+			expect(w.calls().filter((c) => c.method === "PATCH")).toEqual([]);
+		});
+
+		it("Ready on a ready pull request sends no write", async () => {
+			const w = make();
+			const n = await w.seedPullRequest({ head: "feat/n" });
+			await w.forge.markReady(n);
+			expect(w.calls().filter((c) => c.method !== "GET")).toEqual([]);
+		});
+
+		it("Draft not supported", async () => {
+			const w = make();
+			await w.rejectDrafts();
+
+			const created = await w.forge.createPullRequest({ head: "feat/w", base: "main", title: "Rate limit", body: "b", draft: true });
+
+			expect(created).toMatchObject({ title: "WIP: Rate limit", draft: true });
+			expect(await w.titleOf(created.number)).toBe("WIP: Rate limit");
+			const posts = w.calls().filter((c) => c.method === "POST" && c.route.endsWith("/pulls"));
+			expect(posts).toHaveLength(2);
+			expect(posts[1].body).not.toHaveProperty("draft");
+
+			const update = await w.forge.updatePullRequest(created.number, { title: "Rate limit v2" }, created.version);
+			expect(update.status).toBe("written");
+			expect(await w.titleOf(created.number)).toBe("WIP: Rate limit v2");
+
+			const ready = await w.forge.markReady(created.number);
+			expect(ready).toMatchObject({ title: "Rate limit v2", draft: false });
+			expect(await w.titleOf(created.number)).toBe("Rate limit v2");
+			expect(w.calls().some((c) => c.route === "graphql")).toBe(false);
+		});
+
+		it("a 422 that is not about drafts is not retried", async () => {
+			const w = make();
+			await w.rejectPullCreation("no commits between main and h");
+			const error = await w.forge.createPullRequest({ head: "h", base: "b", title: "t", body: "b", draft: true }).then(() => undefined, (e: unknown) => e);
+			expect(error).toBeInstanceOf(ForgeError);
+			expect((error as ForgeError).status).toBe(422);
+			expect(w.calls().filter((c) => c.method === "POST" && c.route.endsWith("/pulls"))).toHaveLength(1);
+		});
+
+		it("a draft keeps a plain title on update", async () => {
+			const w = make();
+			const created = await w.forge.createPullRequest({ head: "feat/k", base: "main", title: "T", body: "b", draft: true });
+			await w.forge.updatePullRequest(created.number, { title: "T2" }, created.version);
+			expect(await w.titleOf(created.number)).toBe("T2");
+		});
+
+		it("requestReviewers posts the logins", async () => {
+			const w = make();
+			const n = await w.seedPullRequest({ head: "feat/rv" });
+			await w.forge.requestReviewers(n, ["alice"]);
+			expect(w.calls().find((c) => c.route.endsWith("/requested_reviewers"))?.body).toEqual({ reviewers: ["alice"] });
+		});
+	});
+
 	describe("hostname", () => {
 		it("passes --hostname to gh auth status and every gh api call when set", async () => {
 			const w = new GitHubWorld({ hostname: "ghe.example.com" });

@@ -239,11 +239,24 @@ function questionLines(texts: string[]): Set<number> {
 	return skip;
 }
 
-/** sha256 hex of the body without `## Questions`, with unit status lines blanked and line endings normalized. */
-export function gateDigest(body: string): string {
+/** Index of the header `PR:` line (before the first H2), or -1. */
+function prLineIndex(texts: string[]): number {
+	const end = texts.findIndex((t) => t.startsWith("## "));
+	return texts.slice(0, end === -1 ? texts.length : end).findIndex((t) => t.startsWith("PR:"));
+}
+
+/**
+ * sha256 hex of the body without `## Questions`, with unit status lines blanked and line endings normalized.
+ * `ignorePr` also leaves out the header `PR:` line, the one line `change_ship` writes itself.
+ */
+export function gateDigest(body: string, o: { ignorePr?: boolean } = {}): string {
 	const change = parseChange(body);
 	const texts = change.lines.map((l) => l.text);
 	const skip = questionLines(texts);
+	if (o.ignorePr === true) {
+		const pr = prLineIndex(texts);
+		if (pr !== -1) skip.add(pr);
+	}
 	const status = new Set(change.units.map((u) => u.statusLine).filter((i) => i >= 0));
 	const kept = texts.flatMap((t, i) => (skip.has(i) ? [] : [status.has(i) ? "" : t]));
 	return createHash("sha256").update(kept.join("\n")).digest("hex");

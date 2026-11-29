@@ -226,9 +226,26 @@ export class CachedForge implements Forge {
 		base: string;
 		title: string;
 		body: string;
+		draft?: boolean;
 	}): Promise<PullRequest> {
 		return this.writeAttempt("createPullRequest", () =>
 			this.inner.createPullRequest(p),
+		);
+	}
+
+	markReady(n: number): Promise<PullRequest> {
+		return this.writeAttempt("markReady", () => this.inner.markReady(n));
+	}
+
+	async requestReviewers(n: number, logins: string[]): Promise<void> {
+		await this.writeAttempt("requestReviewers", () =>
+			this.inner.requestReviewers(n, logins),
+		);
+	}
+
+	async closePullRequest(n: number): Promise<void> {
+		await this.writeAttempt("closePullRequest", () =>
+			this.inner.closePullRequest(n),
 		);
 	}
 

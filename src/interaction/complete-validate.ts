@@ -40,6 +40,7 @@ async function stateNow(ctx: CompletionCtx, issue: Issue): Promise<ChangeState> 
 		readOnly: false,
 		warnings: git.warnings,
 		commandWarnings: [],
+		unpushedUnits: [],
 	};
 	const ship = await ctx.shipFor?.(snapshot);
 	return { ...snapshot, checks: await runChecks(ctx.pack, snapshot, { root: ctx.root, git: ctx.git, ...(ship === undefined ? {} : { ship }) }) };

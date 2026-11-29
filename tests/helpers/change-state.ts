@@ -16,6 +16,7 @@ export function stateFor(phase: string, overrides: Partial<ChangeState> = {}, bo
 		skillNotes: [],
 		incomplete: [],
 		git: { branch: "livespec/per-ip-cap", head: "f".repeat(40), dirty: false, specsChanged: true },
+		unpushedUnits: [],
 		checks: [],
 		stale: false,
 		readOnly: false,

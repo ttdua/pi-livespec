@@ -49,12 +49,10 @@ export function closingCommitsRefusal(commits: { sha: string; message: string }[
 	return `commit messages hold a closing reference, which would close the issue on merge without change_close: ${closing.join("; ")}; reword them to \`Refs #<n>\` (e.g. git rebase -i with reword) first.`;
 }
 
-/** Phase, no `PR` line, clean tree, current branch = `Branch` line; undefined when all hold. */
+/** Phase, clean tree, current branch = `Branch` line; undefined when all hold. A `PR` line is checked against the forge by the tool. */
 export function shipLocalRefusal(state: ChangeState): string | undefined {
 	const phase = shipPhaseRefusal(state, "change_ship");
 	if (phase !== undefined) return phase;
-	const { pr } = state.change.header;
-	if (pr !== undefined) return `the issue already records PR: ${untrusted(pr)}; update that pull request with change_push.`;
 	return cleanBranchRefusal(state);
 }
 

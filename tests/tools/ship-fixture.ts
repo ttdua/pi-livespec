@@ -44,7 +44,7 @@ const BODY = [
 	"",
 ].join("\n");
 
-export type Opts = { branch?: string; config?: string; ui?: FakeUI; forge?: (world: MemoryWorld) => Forge; body?: (b: string) => string; noShipGate?: boolean; files?: Record<string, string> };
+export type Opts = { branch?: string; config?: string; ui?: FakeUI; forge?: (world: MemoryWorld) => Forge; body?: (b: string) => string; noShipGate?: boolean; phase?: string; files?: Record<string, string> };
 
 export const gateComment = (phase: string, id: string, head: string, extra: Record<string, unknown> = {}): string =>
 	writeMarked("gate", `${phase}.${id}`, { phase, outcome: "approved", notes: "", by: "alice", at: AT, adapter: "forge", head_sha: head, waivers: [], ...extra });
@@ -70,7 +70,7 @@ export async function shipReady(o: Opts = {}): Promise<ToolHarness> {
 	commitAll(base.root, "limit");
 	const head = base.git("rev-parse", "HEAD");
 	const body = `Base: ${base.head}\nBranch: ${branch}\n${(o.body ?? ((b: string) => b))(BODY)}`;
-	const n = await base.world.seedIssue({ title: "per-ip-cap", body, labels: ["livespec", "livespec:phase/ship"] });
+	const n = await base.world.seedIssue({ title: "per-ip-cap", body, labels: ["livespec", `livespec:phase/${o.phase ?? "ship"}`] });
 	const h = { ...base, n };
 	await h.world.postComment(h.n, BOT_LOGIN, gateComment("review", "self-1", head));
 	if (o.noShipGate) {

@@ -4,6 +4,7 @@
 
 import type { Question, Unit } from "../core/change.ts";
 import { ADAPTER_NAMES, type AdapterName, type RequestMode } from "../interaction/approver.ts";
+import { changeLevelStep, draftStep } from "./build-steps.ts";
 import { atOrAfterUnits } from "./gates.ts";
 import { gateResultDecision } from "./gate-decision.ts";
 import { escalationForecast } from "./gate-escalation-facts.ts";
@@ -327,7 +328,10 @@ const syncStep: Rule = ({ state, phase }) => {
 	return { next: "A sibling change of the initiative merged and origin moved ahead: run change_sync before continuing." };
 };
 
-/** Rule 13: in a `per: unit` phase, the next ready unit, or the waiting units; no decision once every unit is done. */
+/** Rule 17 (flow-engine "Next step precedence"): open the draft pull request in `build`, then push the finished units to it. */
+const draftPullRequest: Rule = ({ state, phase }) => draftStep(state, phase.id);
+
+/** Rule 18: in a `per: unit` phase, the next ready unit, or the waiting units; no decision once every unit is done. */
 const nextUnit: Rule = ({ units, state }) => {
 	const rebuilds = state.evidence.rebuilds ?? {};
 	const rebuild = units.ready.find((u) => u.id in rebuilds);
@@ -339,13 +343,16 @@ const nextUnit: Rule = ({ units, state }) => {
 	return { next: `No unit is ready: ${waits}.` };
 };
 
-/** Rule 14: in the review phase, the review steps before the gate (review-phase "Review next steps"). */
+/** Rule 18, once no unit is pending: an unresolved change-level pull request finding holds `build`. */
+const changeLevelFinding: Rule = ({ state, phase }) => changeLevelStep(state, phase.id);
+
+/** Rule 19: in the review phase, the review steps before the gate (review-phase "Review next steps"). */
 const reviewPhase: Rule = ({ pack, state, phase }) => (reviewEntriesRunBySpecReview(phase.id) ? reviewStep(pack, state) : undefined);
 
 /** Rule 2 (change-close "Pull request outcome"): a merged or closed pull request, before every rule but label repair. */
 const prOutcome: Rule = ({ pack, state }) => prOutcomeStep(state, pack);
 
-/** Rule 16: the ship steps (ship-phase "Ship next steps") and the close steps (change-close "Close next steps"). */
+/** Rule 20: the ship steps (ship-phase "Ship next steps") and the close steps (change-close "Close next steps"). */
 const shipPhase: Rule = ({ pack, state }) => shipStep(state, pack);
 const closePhase: Rule = ({ pack, state }) => closeStep(state, pack);
 
@@ -379,7 +386,9 @@ const RULES: Rule[] = [
 	startedUnit,
 	receiptedUnit,
 	syncStep,
+	draftPullRequest,
 	nextUnit,
+	changeLevelFinding,
 	reviewPhase,
 	shipPhase,
 	closePhase,

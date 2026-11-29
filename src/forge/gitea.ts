@@ -2,6 +2,7 @@
 // request body edits use `content_version` when the server sends it (strict
 // check); otherwise they fall back to a re-read and compare (best-effort).
 
+import { ForgeError } from "./errors.ts";
 import {
 	type CommentDto,
 	type Guard,
@@ -40,6 +41,7 @@ import type {
 } from "./types.ts";
 import { type SnapshotKind, SnapshotStore } from "./snapshots.ts";
 import { bodyVersion, type ComparableIssue, changedFields } from "./version.ts";
+import { WIP_PREFIX, isWipTitle, stripWip } from "./wip.ts";
 
 export interface GiteaOptions {
 	/** Server root, e.g. `https://gitea.example.org` (no `/api/v1`). */
@@ -215,23 +217,65 @@ export class GiteaForge implements Forge, LabelRepo {
 		}));
 	}
 
-	async createPullRequest(p: { head: string; base: string; title: string; body: string }): Promise<PullRequest> {
-		const json = await this.http.object("createPullRequest", "POST", `${this.repoPath}/pulls`, isPullDto, p);
+	async createPullRequest(p: { head: string; base: string; title: string; body: string; draft?: boolean }): Promise<PullRequest> {
+		const { draft, ...rest } = p;
+		const payload = draft === true && !isWipTitle(p.title) ? { ...rest, title: WIP_PREFIX + p.title } : rest;
+		const json = await this.http.object("createPullRequest", "POST", `${this.repoPath}/pulls`, isPullDto, payload);
 		return this.pullOf(json);
 	}
 
 	async updatePullRequest(n: number, p: { title?: string; body?: string }, expect: Version): Promise<WriteResult<PullRequest>> {
+		const patch = await this.keepDraftPrefix(n, p);
 		return this.writeVersioned({
 			operation: "updatePullRequest",
 			kind: "pull",
 			n,
 			path: `${this.repoPath}/pulls/${n}`,
-			patch: p,
+			patch,
 			expect,
 			read: () => this.readPull("updatePullRequest", n),
 			parse: (json) => this.pullOf(json),
 			guard: isPullDto,
 		});
+	}
+
+	async markReady(n: number): Promise<PullRequest> {
+		// The title write is versioned like every other pull request write: a title or body edited meanwhile is read again, once.
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const current = await this.readPull("markReady", n);
+			if (!current.draft) return current;
+			const written = await this.writeVersioned({
+				operation: "markReady",
+				kind: "pull",
+				n,
+				path: `${this.repoPath}/pulls/${n}`,
+				patch: { title: stripWip(current.title) },
+				expect: current.version,
+				read: () => this.readPull("markReady", n),
+				parse: (json) => this.pullOf(json),
+				guard: isPullDto,
+			});
+			if (written.status === "written") return written.item;
+		}
+		throw new ForgeError({ code: "http", operation: "markReady", message: `markReady: pull request #${n} changed during both title writes` });
+	}
+
+	async requestReviewers(n: number, logins: string[]): Promise<void> {
+		if (logins.length === 0) return;
+		await this.http.call("requestReviewers", "POST", `${this.repoPath}/pulls/${n}/requested_reviewers`, { reviewers: logins });
+	}
+
+	async closePullRequest(n: number): Promise<void> {
+		const current = await this.readPull("closePullRequest", n);
+		if (current.state === "closed") return;
+		await this.http.call("closePullRequest", "PATCH", `${this.repoPath}/pulls/${n}`, { state: "closed" });
+	}
+
+	/** A new title on a draft keeps the `WIP: ` marker; other edits and ready pull requests pass through. */
+	private async keepDraftPrefix(n: number, p: { title?: string; body?: string }): Promise<{ title?: string; body?: string }> {
+		if (p.title === undefined || isWipTitle(p.title)) return p;
+		const current = await this.readPull("updatePullRequest", n);
+		return current.draft ? { ...p, title: WIP_PREFIX + p.title } : p;
 	}
 
 	async listReviewComments(pr: number): Promise<ReviewComment[]> {
@@ -416,6 +460,7 @@ function toPull(json: PullDto): PullRequest {
 		title: String(json.title ?? ""),
 		body,
 		author: String(json.user?.login ?? ""),
+		draft: isWipTitle(String(json.title ?? "")),
 		version: toVersion(json, body),
 	};
 }

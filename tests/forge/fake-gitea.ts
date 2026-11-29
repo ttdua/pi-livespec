@@ -35,6 +35,8 @@ interface PullRec {
 	body: string;
 	files: string[];
 	reviews: ReviewRec[];
+	/** Logins a review was requested from. */
+	reviewers: string[];
 	author: string;
 	updatedAt: string;
 	cv: number;
@@ -245,6 +247,7 @@ export class FakeGitea {
 			body: p.body ?? "",
 			files: p.files ?? [],
 			reviews: [],
+			reviewers: [],
 			author: p.author ?? "mallory",
 			updatedAt: this.tick(),
 			cv: 1,
@@ -374,6 +377,7 @@ export class FakeGitea {
 		);
 		this.route("GET", `${r}/pulls/${id}`, (c) => this.withPull(c, (p) => ok(this.pullJson(p))));
 		this.route("PATCH", `${r}/pulls/${id}`, (c) => this.withPull(c, (p) => this.patchPull(p, c.body)));
+		this.route("POST", `${r}/pulls/${id}/requested_reviewers`, (c) => this.withPull(c, (p) => this.requestReviewers(p, c.body)));
 		this.route("GET", `${r}/pulls/${id}/files`, (c) => this.withPull(c, (p) => ok(this.pageOf(p.files, c.query).map((filename) => ({ filename })))));
 		this.route("GET", `${r}/pulls/${id}/reviews`, (c) => this.withPull(c, (p) => ok(this.pageOf(p.reviews, c.query).map((x) => this.reviewJson(x)))));
 		this.route("POST", `${r}/pulls/${id}/reviews`, (c) => this.withPull(c, (p) => this.postReview(p, c.body)));
@@ -442,9 +446,25 @@ export class FakeGitea {
 		if (this.isStale(pull.cv, b.content_version)) return { status: 409, json: { message: "the pull request is already changed" } };
 		if (typeof b.body === "string") pull.body = b.body;
 		if (typeof b.title === "string") pull.title = b.title;
+		if (b.state === "open" || b.state === "closed") pull.state = b.state;
 		pull.cv += 1;
 		pull.updatedAt = this.tick();
 		return created(this.pullJson(pull));
+	}
+
+	private requestReviewers(pull: PullRec, b: Record<string, unknown>): Reply {
+		const logins = Array.isArray(b.reviewers) ? b.reviewers.filter((v): v is string => typeof v === "string") : [];
+		for (const login of logins) if (!pull.reviewers.includes(login)) pull.reviewers.push(login);
+		return created([]);
+	}
+
+	/** Reads a pull request as the forge stores it, for assertions. */
+	pullTitle(n: number): string {
+		return this.pull(n).title;
+	}
+
+	pullReviewers(n: number): string[] {
+		return [...this.pull(n).reviewers];
 	}
 
 	private isStale(current: number, sent: unknown): boolean {

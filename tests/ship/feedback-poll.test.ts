@@ -5,6 +5,7 @@ import { setSession } from "../../src/hooks/session-store.ts";
 import { aggregateComment, type ReviewRunData, reviewRunComment } from "../../src/review/records.ts";
 import { reviewRounds } from "../../src/review/status.ts";
 import { pollFeedback } from "../../src/ship/feedback-poll.ts";
+import { runChangePush } from "../../src/tools/change-push.ts";
 import type { MemoryWorld } from "../forge/memory-forge.ts";
 import { BOT_LOGIN } from "../forge/world.ts";
 import { appendSeed } from "../helpers/ledger.ts";
@@ -29,18 +30,45 @@ async function shipped(o: Opts = {}): Promise<ToolHarness & { pr: number; pushed
 }
 
 const runs = async (h: ToolHarness) => (await marked(h)).filter((m) => m.kind === "review-run");
+const prEntries = async (h: ToolHarness) => (await marked(h)).filter((m) => m.kind === "finding-summary" && (m.data as { subject?: string }).subject === "pull-request");
+
+/** A change in `build` with U1 pending and its draft pull request opened by `change_push`. */
+async function drafted(o: Opts = {}): Promise<ToolHarness & { pr: number; pushedHead: string }> {
+	const h = await shipReady({ phase: "build", noShipGate: true, body: (b) => b.replace("- [x] done", "- [ ] done"), ...o });
+	const out = await runChangePush({}, { poll: async () => ({ skipped: true }) });
+	expect(out.isError, textOf(out)).toBeFalsy();
+	const card = h.session.card;
+	if (card.kind !== "change" || card.state.pr?.pushedHead === undefined) throw new Error("no draft");
+	await h.world.setPermission("alice", "write");
+	return { ...h, pr: card.state.pr.number, pushedHead: card.state.pr.pushedHead };
+}
+
+/** Moves the change's phase label behind the session's back, then refreshes. */
+async function movePhase(h: ToolHarness, from: string, to: string): Promise<void> {
+	await h.world.forge.addLabels(h.n, [`livespec:phase/${to}`]);
+	await h.world.forge.removeLabels(h.n, [`livespec:phase/${from}`]);
+	await h.session.comments?.invalidate(h.n);
+	await h.session.refresh();
+}
 const labels = async (h: ToolHarness) => (await h.world.forge.getIssue(h.n)).labels;
 
 describe("pollFeedback preconditions", () => {
-	test("Not in ship: a human comment in build is not ingested", async () => {
+	test("Not in ship: a human comment in plan is not ingested", async () => {
 		const h = await shipped();
-		await h.world.forge.addLabels(h.n, ["livespec:phase/build"]);
-		await h.world.forge.removeLabels(h.n, ["livespec:phase/ship"]);
+		await movePhase(h, "ship", "plan");
 		await h.world.postComment(h.pr, "alice", "please rename");
-		await h.session.comments?.invalidate(h.n);
-		await h.session.refresh();
 		expect(await pollFeedback(h.session)).toEqual({ skipped: true });
 		expect(await runs(h)).toEqual([]);
+		expect(await prEntries(h)).toEqual([]);
+	});
+
+	test("Not polled in review: a human comment is not ingested", async () => {
+		const h = await shipped();
+		await movePhase(h, "ship", "review");
+		await h.world.postComment(h.pr, "alice", "please rename");
+		expect(await pollFeedback(h.session)).toEqual({ skipped: true });
+		expect(await runs(h)).toEqual([]);
+		expect(await prEntries(h)).toEqual([]);
 	});
 
 	test("a dirty tree skips", async () => {
@@ -96,6 +124,40 @@ describe("pollFeedback preconditions", () => {
 		const result = await pollFeedback(h.session);
 		expect(result).toEqual({ failed: expect.stringContaining("review comments unavailable") });
 		expect(h.session.errors.join("\n")).toContain("review comments unavailable");
+	});
+});
+
+describe("pollFeedback in build", () => {
+	test("Polled in build: a failing check becomes a pull-request entry; no review-run, no stale, no move", async () => {
+		const h = await drafted();
+		const before = reviewRounds(await marked(h), 3);
+		await h.world.seedStatus(h.pushedHead, { name: "ci/test", state: "failure" });
+		expect(await pollFeedback(h.session)).toEqual({ ingested: 1 });
+		const own = await marked(h);
+		expect(own.filter((m) => m.kind === "review-run" || m.kind === "stale")).toEqual([]);
+		expect(await labels(h)).toContain("livespec:phase/build");
+		expect(reviewRounds(own, 3)).toEqual(before);
+		const [entry] = await prEntries(h);
+		expect(entry?.source).toBe("ledger");
+		expect(entry?.data).toMatchObject({ role: "pull-request", subject: "pull-request", status: "DONE", completed: true, sources_used: [], required: [], head: h.pushedHead, feedback_keys: [`check:${h.pushedHead}:ci/test`] });
+		expect(entry?.data).not.toHaveProperty("packet");
+		expect(entry?.data).not.toHaveProperty("agentId");
+		expect(entry?.data).not.toHaveProperty("requested");
+		expect(entry?.data).not.toHaveProperty("effective");
+		expect((entry?.data as { findings: unknown[] }).findings).toEqual([expect.objectContaining({ severity: "CRITICAL", location: "check:ci/test" })]);
+		expect(await pollFeedback(h.session)).toEqual({ ingested: 0 });
+		expect(await prEntries(h)).toHaveLength(1);
+	});
+
+	test("Build item not ingested again at ship", async () => {
+		const h = await drafted();
+		await h.world.postComment(h.pr, "alice", "should the cap be per user?");
+		expect(await pollFeedback(h.session)).toEqual({ ingested: 1 });
+		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace("- [ ] done", "- [x] done"));
+		await movePhase(h, "build", "ship");
+		expect(await pollFeedback(h.session)).toEqual({ ingested: 0 });
+		expect(await runs(h)).toEqual([]);
+		expect(await labels(h)).toContain("livespec:phase/ship");
 	});
 });
 
@@ -206,5 +268,32 @@ describe("pollFeedback rounds", () => {
 		await appendSeed(h, aggregateComment({ round: 3, head: fb.head, reviews: [], findings: [finding] }));
 		await h.world.postComment(h.n, BOT_LOGIN, reviewRunComment({ ...fb, routed: true }));
 		expect(reviewRounds(await marked(h), 3)).toEqual({ value: 3, blocking: true });
+	});
+});
+
+describe("Residual C1: the poll validates the linked pull request", () => {
+	async function relinked(seed: { head?: string; author?: string }): Promise<ToolHarness & { foreign: number }> {
+		const h = await shipped();
+		const foreign = await h.world.seedPullRequest({ head: seed.head ?? h.git("branch", "--show-current"), body: `Refs #${h.n}`, ...(seed.author ? { author: seed.author } : { author: BOT_LOGIN }) });
+		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace(`PR: #${h.pr}`, `PR: #${foreign}`));
+		await h.session.comments?.invalidate(h.n);
+		await h.session.refresh();
+		await h.world.postComment(foreign, "alice", "please rename");
+		return { ...h, foreign };
+	}
+
+	test.each([
+		["another branch", { head: "livespec/other" }],
+		["another account", { author: "mallory" }],
+	])("a PR line naming a pull request of %s fails and writes nothing", async (_n, seed) => {
+		const h = await relinked(seed);
+		const before = (await marked(h)).length;
+		const out = await pollFeedback(h.session);
+		expect(out).toHaveProperty("failed");
+		expect(await runs(h)).toEqual([]);
+		expect(await prEntries(h)).toEqual([]);
+		expect((await marked(h)).length).toBe(before);
+		expect((await marked(h)).filter((m) => m.kind === "stale")).toEqual([]);
+		expect(h.session.card.kind === "change" && h.session.card.state.phase).toMatchObject({ id: "ship" });
 	});
 });

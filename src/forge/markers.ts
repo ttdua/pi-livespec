@@ -49,6 +49,11 @@ const ID_TOKEN = new RegExp(`^${ID_PATTERN}$`);
 const MARKER_LINE = new RegExp(`^<!-- livespec:(${KIND_PATTERN}):(${ID_PATTERN}) -->$`);
 const YAML_BLOCK = /^```yaml\n([\s\S]*?)^```\s*$/m;
 
+/** Surface marker: markdown only, never a record. */
+const SURFACE_NAME = /^[a-z0-9-]+$/;
+const SURFACE_LINE = /^<!-- livespec:surface:([a-z0-9-]+) -->$/;
+const NESTED_MARKER = /^<!-- livespec:/m;
+
 /** Adds a kind to the registry so `writeMarked` accepts it. Throws on a kind that cannot be written as a marker token. */
 export function registerKind(name: string): void {
 	if (!KIND_TOKEN.test(name)) {
@@ -81,12 +86,35 @@ export function writeMarked(kind: string, id: string, data: unknown): string {
 	return `<!-- livespec:${kind}:${id} -->\n\`\`\`yaml\n${yaml}\`\`\``;
 }
 
+/** Builds a surface comment: first line `<!-- livespec:surface:<name> -->`, then markdown only. Throws on a nested `<!-- livespec:` line. */
+export function writeSurface(name: string, markdown: string): string {
+	if (!SURFACE_NAME.test(name)) {
+		throw new Error(`invalid surface name "${name}": use only [a-z0-9-]`);
+	}
+	if (NESTED_MARKER.test(markdown)) {
+		throw new Error(`surface "${name}" markdown holds a marker line; surfaces carry no records`);
+	}
+	return `<!-- livespec:surface:${name} -->\n${markdown}`;
+}
+
+/** Returns the surface name of a surface comment body, or null when the body is not a surface comment. */
+export function parseSurface(body: string): string | null {
+	const newline = body.indexOf("\n");
+	const firstLine = (newline === -1 ? body : body.slice(0, newline)).trimEnd();
+	return SURFACE_LINE.exec(firstLine)?.[1] ?? null;
+}
+
+/** Own: written by `login` and carries a livespec marker or a surface marker. Other voices are human, or own only through a finding marker. */
+export function isOwnMarked(body: string, author: string, login: string): boolean {
+	return author === login && (parseMarked(body) !== null || parseSurface(body) !== null);
+}
+
 /** Parses a comment body. Returns null when the body has no valid marker or yaml block. */
 export function parseMarked(body: string): { kind: string; id: string; data: unknown } | null {
 	const newline = body.indexOf("\n");
 	const firstLine = (newline === -1 ? body : body.slice(0, newline)).trimEnd();
 	const marker = MARKER_LINE.exec(firstLine);
-	if (!marker || newline === -1) return null;
+	if (!marker || marker[1] === "surface" || newline === -1) return null;
 
 	const block = YAML_BLOCK.exec(body.slice(newline + 1));
 	if (!block) return null;
@@ -148,7 +176,7 @@ export function filterMarked(comments: Comment[], login: string): MarkedReadResu
 /** Refuses (throws ForgeError) unless `comment` carries a marker and was written by the current account. */
 export async function assertOwnMarkedComment(forge: Forge, comment: Comment): Promise<void> {
 	const { login } = await forge.whoami();
-	if (parseMarked(comment.body) && comment.author === login) return;
+	if (isOwnMarked(comment.body, comment.author, login)) return;
 
 	throw new ForgeError({
 		code: "unsupported",

@@ -148,9 +148,9 @@ Use this for any change that adds or changes behavior. One change = one issue = 
 | `shape` | agent interviews you | self gate (checks only) |
 | `define` | agent writes the proposal and the spec delta | **human gate** |
 | `plan` | agent splits the work into units | self gate, **human** when it escalates |
-| `build` | agent (or implementer children) builds unit by unit | every unit ticked with a receipt |
+| `build` | agent (or implementer children) builds unit by unit; the draft pull request opens at the first push | every unit ticked with a receipt |
 | `review` | reviewers, verifier, agent fixes | self gate (`review-clean`) |
-| `ship` | agent fills the durable docs table and opens the PR | **human gate**, then `change_ship` |
+| `ship` | agent fills the durable docs table and marks the draft pull request ready | **human gate**, then `change_ship` |
 | `close` | you merge the PR; agent closes the issue | `change_close` |
 
 ### 1. Shape: say what you want
@@ -204,6 +204,12 @@ For each ready unit the card says `Build U<n>`. The loop is:
 2. The agent (or an implementer child) writes the test and code within the unit's `Files` and commits.
 3. `unit_finish U<n>` runs `Verify` again. When it is **green**, livespec records a receipt with both SHAs and exit codes and ticks the unit.
 
+**The draft pull request.** The approved plan gate is the permission to push. The first `change_push` in `build` pushes the branch, opens a draft pull request (on Gitea the title gets a `WIP: ` prefix), writes `PR: #<n>` on the issue and posts the status comment. Later pushes happen at milestones, not per commit: after a unit is finished (the card names the push while a done unit is unpushed), or whenever you want CI on the work in progress.
+
+Each push re-renders the pull request body (a unit checklist with a folded `<details>` per unit, and `Refs #<issue>`) and edits one status comment in place: a unit table with state, commits, verify evidence and CI run, and the last 15 milestones. Every unit commit carries `Livespec-Unit: U<n>`; `unit_finish` refuses without it for units started by this version, and the receipt lists the unit's commits.
+
+Feedback on the draft during build becomes unit findings. A failing check blocks its unit until it passes on a later push; a comment becomes a question. A finding that no unit owns is fixed by a unit added with `unit_amend --add` (`Fixes: finding:<ref>:<index>`), or rebutted. The change stays in `build`.
+
 You do nothing here unless something waits for you:
 
 - **A failed attempt** is counted. After `loops.unit_attempts` (3) failures, or two identical failures in a row, the unit is `BLOCKED` and the agent sends a **stuck report** ([Stuck report](#stuck-report-pick-a-way-out)).
@@ -227,15 +233,15 @@ The review gate is `self`: it passes when the latest round ran at the current `H
 
 The agent fills the `## Durable docs` table with `docs_table` (which of `spec.md`, `product.md`, `glossary.md`, `constraints.md`, `decisions/` were updated, and why the others were not needed), then requests the **ship gate**: see [Ship gate](#ship-gate-is-this-ready-to-publish).
 
-After you approve, the agent runs `change_ship`. It pushes the reviewed commit and opens one pull request that says `Refs #<issue>`. It never writes a closing keyword, so the forge does not close the issue on merge.
+After you approve, the agent runs `change_ship`. It pushes the reviewed commit, marks the draft ready and requests the reviewers listed in `ship.reviewers` (the agent's own login is left out). It never opens a second pull request. The body says `Refs #<issue>` and never has a closing keyword, so the forge does not close the issue on merge. A change that reached `ship` without a draft (started before this version) gets a ready pull request from `change_ship`, as before.
 
-**Feedback on the pull request.** Review comments from people with write access and failing CI checks are pulled in automatically at session start and on `/livespec next`. They move the change back to `review`; the agent fixes them on the same branch, the review gate passes again, and `change_push` updates the pull request. If the fix touches `specs/`, the ship gate is asked again.
+**Feedback on the pull request.** Review comments from people with write access and failing CI checks are pulled in automatically at session start and on `/livespec next`, from `build` on. In `build` they become unit findings (see step 5). In `ship` they move the change back to `review`; the agent fixes them on the same branch, the review gate passes again, and `change_push` updates the pull request. If the fix touches `specs/`, the ship gate is asked again.
 
 ### 8. Close
 
 **You merge the pull request on the forge.** livespec never merges. On the next refresh the card says to move to `close`, and the agent runs `change_close`: it posts a summary, ticks the change in its initiative (if any) and closes the issue.
 
-To abandon a change instead, close its pull request without merging and ask the agent to run `change_close --abandon <reason>`. (A change dropped through option D of [Workflow 4](#workflow-4-a-dependency-found-mid-build) can be abandoned without a pull request.)
+To abandon a change instead, close its pull request without merging and ask the agent to run `change_close --abandon <reason>`. `change_close --abandon` closes the change's own draft pull request only after a dropped dependency (option D). Otherwise, and for a ready pull request, close it yourself first. A change dropped through option D of [Workflow 4](#workflow-4-a-dependency-found-mid-build) can be abandoned without a pull request.
 
 ## Human gates: what to read and how to answer
 
@@ -397,7 +403,7 @@ Rules that decide whether your comment counts:
 1. **Durable docs**: each `updated` row names a file in the diff; each `not needed` row has a reason you agree with.
 2. **Disputed and rebutted findings**: you are the tie-breaker. If you side with the reviewer, request changes.
 3. **Follow-ups**: create issues for out-of-scope findings you want to keep.
-4. **The diff itself** on the branch, since the pull request does not exist yet.
+4. **The diff itself** on the branch and its draft pull request (unit checklist and CI are there too).
 
 **Answer:** approve, then tell the agent to ship. Approval binds to the reviewed `HEAD`; a later commit (other than a clean merge of the integration branch) needs review again.
 
@@ -432,7 +438,7 @@ Use this for a typo, a small bug that restores specified behavior or a tiny refa
 1. **Start:** ask the agent to start a fix, for example "fix the typo in the README as a small fix". It runs `fix_start <slug>` from a clean tree on the integration branch, creating `fix/<slug>`. (A branch you create by hand with that name also counts.)
 2. **Edit:** the agent edits code, tests and, if needed, the living spec, and commits.
 3. **Lane check:** the card shows the lane outcome after each commit. The fix must stay **small**: at most 3 files and 100 changed lines, no added or removed requirement or scenario, no new capability, no edit to `specs/constraints.md` or `specs/decisions/`.
-4. **Ship:** the agent runs `fix_ship`. It runs `testCommand`, refuses unless it exits 0, pushes `fix/<slug>` and opens (or updates) one pull request with the test result and the lane decision.
+4. **Ship:** the agent runs `fix_ship`. It runs `testCommand`, refuses unless it exits 0, pushes `fix/<slug>` and opens (or updates) one pull request with the test result and the lane decision. The first line of its body is a status line (`Status: tests passed at <sha> · lane <outcome>`); a small fix has no status comment.
 5. **You review and merge** the pull request on the forge.
 
 **When the fix outgrows the lane**, the card says it is forced into a full change. Ask the agent to run `change_new <name> --from-fix`: the issue is created in `define`, the commits are kept, and the branch is renamed to `livespec/<name>`. Continue with [Workflow 1](#workflow-1-a-full-change) from step 3.
@@ -556,6 +562,7 @@ Project config: `.pi/livespec/config.yaml`. User config: `~/.pi/agent/livespec/c
 | `host`, `githubHosts`, `giteaUrl` | project | — | self-hosted forge hosts |
 | `integrationBranch` | project | forge default branch | branch changes start from and merge into |
 | `testCommand` | project | — | command `fix_ship` runs; required for the small-fix lane |
+| `ship.reviewers` | project | `[]` | logins requested as reviewers when `change_ship` marks the pull request ready |
 | `verify.setup` | project | symlink `node_modules`, `.venv`, `vendor` | command that prepares a temporary Verify worktree |
 | `verify.timeout` | project | `600` | seconds per Verify run |
 | `interaction.adapter` | project, then user | `[in-session]` | ordered approver chain: `in-session`, `forge` |

@@ -55,6 +55,8 @@ export interface PullRequest {
 	body: string;
 	/** Login of the account that opened the pull request. */
 	author: string;
+	/** True while the pull request is a draft (native draft state or a `WIP:` title prefix). */
+	draft: boolean;
 	version: Version;
 }
 
@@ -136,7 +138,13 @@ export interface Forge {
 	listPullRequests(q: { state: "open" | "closed" | "all"; head?: string }): Promise<PullRequest[]>;
 	getPullRequestFiles(pr: number): Promise<string[]>;
 	listReviews(pr: number): Promise<Review[]>;
-	createPullRequest(p: { head: string; base: string; title: string; body: string }): Promise<PullRequest>;
+	createPullRequest(p: { head: string; base: string; title: string; body: string; draft?: boolean }): Promise<PullRequest>;
+	/** Makes a draft ready for review; a ready pull request is returned unchanged. */
+	markReady(n: number): Promise<PullRequest>;
+	/** Requests a review from each login; an empty list does nothing. */
+	requestReviewers(n: number, logins: string[]): Promise<void>;
+	/** Closes without merging; a closed pull request is left as it is. */
+	closePullRequest(n: number): Promise<void>;
 	updatePullRequest(n: number, p: { title?: string; body?: string }, expect: Version): Promise<WriteResult<PullRequest>>;
 	listReviewComments(pr: number): Promise<ReviewComment[]>;
 	createReviewComment(pr: number, c: { path: string; line: number; body: string }): Promise<void>;

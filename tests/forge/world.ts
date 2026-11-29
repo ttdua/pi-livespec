@@ -30,6 +30,8 @@ export interface SeedPullRequest {
 	state?: "open" | "closed";
 	merged?: boolean;
 	files?: string[];
+	/** Memory world only; defaults to false. */
+	draft?: boolean;
 }
 
 export interface SeedReview {
@@ -76,6 +78,10 @@ export interface ContractWorld {
 
 	/** Creates a pull request and returns its number. */
 	seedPullRequest(pr: SeedPullRequest): Promise<number>;
+	/** Logins a review was requested from on the pull request, as the forge stores them. */
+	reviewersOf(pr: number): Promise<string[]>;
+	/** Title of the pull request as the forge stores it. */
+	titleOf(pr: number): Promise<string>;
 	/** Replaces a pull request body as another client would. */
 	editPullRequestBodyBehindBack(n: number, body: string): Promise<void>;
 	seedReview(pr: number, review: SeedReview): Promise<void>;

@@ -3,10 +3,11 @@
 // from `state.ship`, filled at refresh.
 
 import { gateResultDecision } from "../engine/gate-decision.ts";
-import { validApproval } from "../engine/locks.ts";
+import { approvedAtHead, validApproval } from "../engine/locks.ts";
 import type { Pack } from "../engine/pack-types.ts";
 import type { ChangeState, Decision } from "../engine/state-types.ts";
 import { SHIP_PHASE, REVIEW_PHASE, CLOSE_PHASE } from "./phase.ts";
+import { hasShipRecordFor } from "./records.ts";
 
 
 const phaseOf = (state: ChangeState): string | undefined => (state.phase.kind === "ok" ? state.phase.id : undefined);
@@ -40,7 +41,13 @@ function reconfirmation(state: ChangeState, pack: Pack): Decision {
 	return gateResultDecision(phase, CLOSE_PHASE, stale ? undefined : result, false);
 }
 
-/** Ship-phase "Ship next steps"; undefined when the gate decides (no `PR` line). */
+/** HEAD is the pushed head: `change_ship` again while its `ship` record is missing and the ship gate holds, else wait for the merge. */
+function pushedHeadStep(state: ChangeState, number: number): Decision | undefined {
+	if (hasShipRecordFor(state.marked, state.git.head)) return { next: `Wait for a human to merge #${number} on the forge.` };
+	return approvedAtHead(state, SHIP_PHASE) ? { next: `Run change_ship again to record the ship record for #${number}.` } : undefined;
+}
+
+/** Ship-phase "Ship next steps"; undefined when the gate decides (no `PR` line, a draft, or a missing ship record without a valid ship gate). */
 export function shipStep(state: ChangeState, pack: Pack): Decision | undefined {
 	if (phaseOf(state) !== SHIP_PHASE) return undefined;
 	if (state.ship?.reviewed === false) return { next: "New commits after the reviewed SHA need review: move to review.", advance: REVIEW_PHASE };
@@ -51,7 +58,9 @@ export function shipStep(state: ChangeState, pack: Pack): Decision | undefined {
 	const number = pr.number;
 	// Reached with a closed or merged pull request only once the issue is closed (the outcome rule fires before).
 	if (pr.state !== "open") return { next: `The pull request #${number} and the change issue are closed: nothing is left to do.` };
-	if (pr.pushedHead === state.git.head) return { next: `Wait for a human to merge #${number} on the forge.` };
+	// A draft is made ready by `change_ship`, after the ship gate (the gate decides); a ready pull request below.
+	if (pr.draft) return undefined;
+	if (pr.pushedHead === state.git.head) return pushedHeadStep(state, number);
 	if (state.ship?.needsShipGate === true && !shipApprovedAtHead(state)) return reconfirmation(state, pack);
 	return { next: `Run change_push to update #${number}.` };
 }

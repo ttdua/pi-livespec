@@ -1,5 +1,5 @@
-// The fix pull request title and body (small-fix-lane "Fix pull request body", design D3): commit subjects,
-// `## Test`, then the `lane` decision block. Pure. The test output is untrusted (repository code prints it), so
+// The fix pull request title and body (small-fix-lane "Fix pull request body", design D3, D10): status line,
+// commit subjects, `## Test`, then the `lane` decision block. Pure. The test output is untrusted (repository code prints it), so
 // its fence outgrows its longest backtick run; the command is flattened into a longer inline span; and every
 // decision-marker line before the real block is indented: no forged record parses.
 
@@ -42,9 +42,15 @@ function testSection(t: FixTest): string {
 	return ["## Test", "", `${inlineCode(t.command)} → exit ${t.exit} at ${t.head.slice(0, SHORT_SHA)}`, "", `${fence}text`, `${output}${fence}`].join("\n");
 }
 
+/** The status line: the first body line, refreshed by every `fix_ship` (design D10). */
+function statusLine(i: FixBodyInput): string {
+	const lane = (i.record.outcome as { lane?: unknown }).lane;
+	return `Status: tests passed at ${i.test.head.slice(0, SHORT_SHA)} · lane ${String(lane)}`;
+}
+
 export function fixPullRequestBody(i: FixBodyInput): { title: string; body: string } {
 	const commits = i.subjects.map((s) => `- ${s}`).join("\n");
 	// Every text before the block is defused: a repository-controlled command or output cannot start a marker line.
 	const text = defuseMarkers(neutralizeClosing(`${commits}\n\n${testSection(i.test)}`));
-	return { title: i.subjects[0] ?? `fix/${i.slug}`, body: `${text}\n\n${formatDecisionBlock("lane", i.record)}\n` };
+	return { title: i.subjects[0] ?? `fix/${i.slug}`, body: `${statusLine(i)}\n\n${text}\n\n${formatDecisionBlock("lane", i.record)}\n` };
 }

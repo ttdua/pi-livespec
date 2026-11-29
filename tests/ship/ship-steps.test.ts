@@ -17,9 +17,10 @@ beforeAll(async () => {
 const HEAD = "f".repeat(40);
 const OLD = "c".repeat(40);
 type Pr = NonNullable<ChangeState["pr"]>;
-const pr = (over: Partial<Pr> = {}): Pr => ({ number: 41, state: "open", merged: false, ...over });
+const pr = (over: Partial<Pr> = {}): Pr => ({ number: 41, state: "open", merged: false, draft: false, ...over });
 const ship = (over: NonNullable<ChangeState["ship"]> = {}): NonNullable<ChangeState["ship"]> => ({ reviewed: true, needsShipGate: false, gatesAtHead: { review: true, ship: true }, ...over });
 const approvedAt = (headSha: string): GateResult => ({ outcome: "approved", superseded: false, at: "t", waivers: [], notes: "", headSha, commentId: "g" });
+const shipRecord = (pushedHead: string) => ({ kind: "ship", id: `ship.41.${pushedHead}`, data: { pr: 41, pushedHead, confirmed: [] } }) as never;
 const closedIssue = (phase: string) => ({ ...stateFor(phase).issue, state: "closed" as const });
 
 describe("prOutcomeStep", () => {
@@ -67,8 +68,31 @@ describe("shipStep", () => {
 		expect(out?.advance).toBeUndefined();
 	});
 
-	test("HEAD at the pushed head waits for the merge", () => {
-		expect(shipStep(stateFor("ship", { pr: pr({ pushedHead: HEAD }), ship: ship() }), pack)).toEqual({ next: "Wait for a human to merge #41 on the forge." });
+	test("Waiting for merge", () => {
+		expect(shipStep(stateFor("ship", { pr: pr({ pushedHead: HEAD }), marked: [shipRecord(HEAD)], ship: ship() }), pack)).toEqual({ next: "Wait for a human to merge #41 on the forge." });
+	});
+
+	test("Draft waits for the ship gate", () => {
+		const lock = { locked: undefined, frozen: [], staleUnits: [], gates: { ship: approvedAt(HEAD) } };
+		expect(shipStep(stateFor("ship", { pr: pr({ draft: true, pushedHead: OLD }), lock, ship: ship() }), pack)).toBeUndefined();
+		expect(shipStep(stateFor("ship", { pr: pr({ draft: true, pushedHead: HEAD }), lock, ship: ship() }), pack)).toBeUndefined();
+	});
+
+	test("Ship record missing after promotion", () => {
+		const lock = { locked: undefined, frozen: [], staleUnits: [], gates: { ship: approvedAt(HEAD) } };
+		expect(shipStep(stateFor("ship", { pr: pr({ pushedHead: HEAD }), lock, ship: ship() }), pack)?.next).toBe("Run change_ship again to record the ship record for #41.");
+		// A record for an older pushed head does not count.
+		expect(shipStep(stateFor("ship", { pr: pr({ pushedHead: HEAD }), marked: [shipRecord(OLD)], lock, ship: ship() }), pack)?.next).toContain("change_ship again");
+	});
+
+	test("a ship record of the pushed head counts although a later record names another head", () => {
+		expect(shipStep(stateFor("ship", { pr: pr({ pushedHead: HEAD }), marked: [shipRecord(HEAD), shipRecord(OLD)], ship: ship() }), pack)).toEqual({ next: "Wait for a human to merge #41 on the forge." });
+	});
+
+	test("Ship record missing without a valid ship gate goes to the ship gate steps", () => {
+		expect(shipStep(stateFor("ship", { pr: pr({ pushedHead: HEAD }), ship: ship() }), pack)).toBeUndefined();
+		const lock = { locked: undefined, frozen: [], staleUnits: [], gates: { ship: approvedAt(HEAD) } };
+		expect(shipStep(stateFor("ship", { pr: pr({ pushedHead: HEAD }), lock, ship: ship({ gatesAtHead: { review: true, ship: false } }) }), pack)).toBeUndefined();
 	});
 
 	test("re-confirmation without a ship gate at HEAD is the ship gate", () => {

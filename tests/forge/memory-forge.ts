@@ -2,7 +2,7 @@
 // green against a backend that behaves per spec; adapters must match it.
 
 import { ForgeError } from "../../src/forge/errors.ts";
-import { parseMarked } from "../../src/forge/markers.ts";
+import { isOwnMarked } from "../../src/forge/markers.ts";
 import type {
 	Check,
 	CheckState,
@@ -58,6 +58,8 @@ interface PullRecord {
 	title: string;
 	body: string;
 	author: string;
+	draft: boolean;
+	reviewers: string[];
 	files: string[];
 	reviews: Review[];
 	reviewComments: ReviewComment[];
@@ -140,6 +142,8 @@ export class MemoryWorld implements ContractWorld {
 			title: pr.title ?? `pull ${number}`,
 			body: pr.body ?? "",
 			author: pr.author ?? OTHER_LOGIN,
+			draft: pr.draft ?? false,
+			reviewers: [],
 			files: pr.files ?? [],
 			reviews: [],
 			reviewComments: [],
@@ -152,6 +156,14 @@ export class MemoryWorld implements ContractWorld {
 		const pull = this.state.pull(n);
 		pull.body = body;
 		pull.rev += 1;
+	}
+
+	async titleOf(n: number): Promise<string> {
+		return this.state.pull(n).title;
+	}
+
+	async reviewersOf(n: number): Promise<string[]> {
+		return [...this.state.pull(n).reviewers];
 	}
 
 	async closePullRequestBehindBack(n: number, merged = false): Promise<void> {
@@ -402,7 +414,7 @@ class MemoryForge implements Forge {
 	async updateComment(id: string, body: string, _expect: Version): Promise<WriteResult<Comment>> {
 		this.guard("updateComment");
 		const comment = this.s.comment(id);
-		if (!parseMarked(comment.body) || comment.author !== BOT_LOGIN) {
+		if (!isOwnMarked(comment.body, comment.author, BOT_LOGIN)) {
 			throw new ForgeError({
 				code: "unsupported",
 				operation: "updateComment",
@@ -444,10 +456,10 @@ class MemoryForge implements Forge {
 		return this.s.pull(pr).reviews.map((r) => ({ ...r }));
 	}
 
-	async createPullRequest(p: { head: string; base: string; title: string; body: string }): Promise<PullRequest> {
+	async createPullRequest(p: { head: string; base: string; title: string; body: string; draft?: boolean }): Promise<PullRequest> {
 		this.guard("createPullRequest");
 		const number = this.s.nextNumber++;
-		const record: PullRecord = { number, state: "open", merged: false, ...p, author: BOT_LOGIN, files: [], reviews: [], reviewComments: [], rev: 1 };
+		const record: PullRecord = { number, state: "open", merged: false, head: p.head, base: p.base, title: p.title, body: p.body, draft: p.draft === true, reviewers: [], author: BOT_LOGIN, files: [], reviews: [], reviewComments: [], rev: 1 };
 		this.s.pulls.set(number, record);
 		return this.pullView(record);
 	}
@@ -463,6 +475,30 @@ class MemoryForge implements Forge {
 		if (p.body !== undefined) pull.body = p.body;
 		pull.rev += 1;
 		return { status: "written", item: this.pullView(pull), check: "strict" };
+	}
+
+	async markReady(n: number): Promise<PullRequest> {
+		this.guard("markReady");
+		const pull = this.s.pull(n);
+		if (pull.draft) {
+			pull.draft = false;
+			pull.rev += 1;
+		}
+		return this.pullView(pull);
+	}
+
+	async requestReviewers(n: number, logins: string[]): Promise<void> {
+		this.guard("requestReviewers");
+		const pull = this.s.pull(n);
+		for (const login of logins) if (!pull.reviewers.includes(login)) pull.reviewers.push(login);
+	}
+
+	async closePullRequest(n: number): Promise<void> {
+		this.guard("closePullRequest");
+		const pull = this.s.pull(n);
+		if (pull.state === "closed") return;
+		pull.state = "closed";
+		pull.rev += 1;
 	}
 
 	async listReviewComments(pr: number): Promise<ReviewComment[]> {
@@ -497,6 +533,7 @@ class MemoryForge implements Forge {
 			title: p.title,
 			body: p.body,
 			author: p.author,
+			draft: p.draft,
 			version,
 		};
 	}

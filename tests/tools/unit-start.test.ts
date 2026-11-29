@@ -47,6 +47,14 @@ describe("unit-evidence", () => {
 		expect(Object.keys(cardState(h).state.evidence.started)).toEqual(["U1"]);
 	});
 
+	test("new entries carry trailers: true", async () => {
+		for (const unit of [U1, { ...U1, files: ["src/u1.ts", "test/u1.test.ts"] }]) {
+			const h = await unitHarness({ units: [unit], scripts: SCRIPTS });
+			expect((await h.start("U1")).isError).toBeFalsy();
+			expect((await h.ofKind("unit-start"))[0]?.data).toMatchObject({ trailers: true });
+		}
+	});
+
 	test("Green at pre is refused", async () => {
 		const h = await unitHarness({ units: [{ id: "U1", verify: "sh pass.sh" }], scripts: SCRIPTS });
 		await expectRefusal(h, "U1", ["green", "exit 0", "regression pin", "drop", "unit_amend", "fix"]);

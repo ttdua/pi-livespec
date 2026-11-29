@@ -68,6 +68,14 @@ export class GiteaWorld implements ContractWorld {
 		return this.fake.seedPull(pr);
 	}
 
+	async reviewersOf(n: number): Promise<string[]> {
+		return this.fake.pullReviewers(n);
+	}
+
+	async titleOf(n: number): Promise<string> {
+		return this.fake.pullTitle(n);
+	}
+
 	async editPullRequestBodyBehindBack(n: number, body: string): Promise<void> {
 		this.fake.editPullBody(n, body);
 	}

@@ -1,4 +1,7 @@
 import { existsSync, writeFileSync } from "node:fs";
+import { parseChange } from "../../src/core/change.ts";
+import { unitDigest } from "../../src/core/digest.ts";
+import { writeIn as writeFileSyncIn } from "../helpers/repo.ts";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { registerSessionHooks } from "../../src/hooks/session.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
@@ -218,7 +221,7 @@ describe("unit-evidence", () => {
 	test("pending unit with an empty first commit refuses", async () => {
 		const h = await unitHarness({ units: [PENDING_U1], scripts: SCRIPTS });
 		expect((await h.start("U1")).isError).toBeFalsy();
-		h.git("commit", "-q", "--allow-empty", "-m", "empty");
+		h.git("commit", "-q", "--allow-empty", "-m", "empty\n\nLivespec-Unit: U1");
 		await h.session.refresh();
 		await expectFinishRefusal(h, "U1", ["changes no file", "test/limit.test.ts"]);
 		expect(h.runs()).toBe(0);
@@ -610,5 +613,125 @@ describe("spec cascade trigger", () => {
 		await h.call("lane_merge", { unit: "U1" });
 		expect(run).not.toHaveBeenCalled();
 		run.mockRestore();
+	});
+});
+
+describe("unit commit trailer", () => {
+	const TRAILER_U1 = "Livespec-Unit: U1";
+	const attempts = (h: UnitHarness) => cardState(h).state.counters["unit_attempts.U1"];
+
+	test("Missing trailer", async () => {
+		const h = await started();
+		const bare = await h.commit({ "src/u1.ts": "x\n" }, "work", null);
+		const runs = h.runs();
+		const text = await expectFinishRefusal(h, "U1", [bare.slice(0, 7), TRAILER_U1, "--trailer"]);
+		expect(text).toContain("rebase -i");
+		expect(h.runs()).toBe(runs);
+		expect(attempts(h)).toBeUndefined();
+		expect(await h.ofKind("receipt")).toHaveLength(0);
+	});
+
+	test("Trailer of another unit", async () => {
+		const h = await started();
+		const other = await h.commit({ "src/u1.ts": "x\n" }, "work", "U2");
+		await expectFinishRefusal(h, "U1", [other.slice(0, 7), "U2", TRAILER_U1]);
+		expect(attempts(h)).toBeUndefined();
+	});
+
+	test("Unit started before the upgrade", async () => {
+		const h = await unitHarness({ units: [U1], scripts: SCRIPTS });
+		const head = h.head;
+		await h.seed("unit-start", "U1.old", { unit: "U1", digest: unitDigest(parseChange(await h.world.bodyOf(h.n)).units[0] as never), verify: "sh check.sh", pre: { sha: head, exit: 1, verdict: "red", output: "" } });
+		const bare = await h.commit({ "src/u1.ts": "x\n" }, "work", null);
+		const out = await h.finish("U1");
+		expect(out.isError, textOf(out)).toBeFalsy();
+		expect(dataOf((await h.ofKind("receipt"))[0])).toMatchObject({ commits: [bare] });
+	});
+
+	test("Merge commits exempt", async () => {
+		const h = await started();
+		const base = h.git("rev-parse", "HEAD");
+		h.git("checkout", "-q", "-b", "side");
+		await writeFileSyncIn(h.root, "side.txt", "s\n");
+		h.git("add", "-A");
+		h.git("commit", "-q", "-m", "side work");
+		h.git("checkout", "-q", "-");
+		const mine = await h.commit({ "src/u1.ts": "x\n" });
+		h.git("merge", "--no-ff", "-q", "-m", "merge origin/main", "side");
+		await h.session.refresh();
+		const out = await h.finish("U1");
+		expect(out.isError, textOf(out)).toBeFalsy();
+		expect(dataOf((await h.ofKind("receipt"))[0])).toMatchObject({ commits: [mine] });
+		expect(base).not.toBe(mine);
+	});
+
+	test("Integration commits not checked", async () => {
+		const h = await started();
+		h.git("checkout", "-q", "-b", "other");
+		await writeFileSyncIn(h.root, "o1.txt", "1\n");
+		h.git("add", "-A");
+		h.git("commit", "-q", "-m", "other one");
+		await writeFileSyncIn(h.root, "o2.txt", "2\n");
+		h.git("add", "-A");
+		h.git("commit", "-q", "-m", "other two");
+		h.git("checkout", "-q", "-");
+		const mine = await h.commit({ "src/u1.ts": "x\n" });
+		h.git("merge", "--no-ff", "-q", "-m", "Merge origin/main", "other");
+		await h.session.refresh();
+		const out = await h.finish("U1");
+		expect(out.isError, textOf(out)).toBeFalsy();
+		expect(dataOf<{ commits: string[] }>((await h.ofKind("receipt"))[0]).commits).toEqual([mine]);
+	});
+
+	test("Commits recorded", async () => {
+		const h = await started();
+		const a = await h.commit({ "docs/a.md": "a\n" });
+		const b = await h.commit({ "src/u1.ts": "x\n" });
+		const out = await h.finish("U1");
+		expect(out.isError, textOf(out)).toBeFalsy();
+		expect(dataOf<{ commits: string[] }>((await h.ofKind("receipt"))[0]).commits).toEqual([a, b]);
+	});
+
+	test("pending unit: a test-only commit without the trailer refuses", async () => {
+		const h = await unitHarness({ units: [PENDING_U1], scripts: SCRIPTS });
+		expect((await h.start("U1")).isError).toBeFalsy();
+		const bare = await h.commit({ "test/limit.test.ts": "t\n" }, "test", null);
+		await h.commit({ "src/u1.ts": "x\n" }, "impl");
+		await expectFinishRefusal(h, "U1", [bare.slice(0, 7), TRAILER_U1]);
+		expect(h.runs()).toBe(0);
+		expect(attempts(h)).toBeUndefined();
+	});
+});
+
+describe("pull request findings at unit_finish", () => {
+	/** A build feedback round's entry for `unit` at the current HEAD. */
+	const prEntry = (h: UnitHarness, id: string, over: Record<string, unknown>) =>
+		h.seed("finding-summary", id, { role: "pull-request", subject: "pull-request", unit: "U1", round: 1, status: "DONE", advisory: false, head: h.git("rev-parse", "HEAD"), sources_used: [], required: [], completed: true, agentSource: "livespec", findings: [], feedback_keys: [], ...over });
+	const failing = { severity: "CRITICAL", kind: "defect", location: "check:ci/test", evidence: "ci/test failed", fix: "f", scope: "in-change" };
+	const MEDIUM_U1: UnitSpec = { id: "U1", verify: "sh check.sh", difficulty: "medium" };
+
+	test("Failing check blocks its unit: unit_finish refuses naming the finding", async () => {
+		const h = await started();
+		await h.commit({ "src/u1.ts": "x\n" });
+		await prEntry(h, "finding-summary.U1.pull-request.1.a", { findings: [failing] });
+		await expectFinishRefusal(h, "U1", ["check:ci/test", "finding_rebut"]);
+	});
+
+	test("Check passes later: the recovery entry resolves it and unit_finish ticks", async () => {
+		const h = await started();
+		await h.commit({ "src/u1.ts": "x\n" });
+		await prEntry(h, "finding-summary.U1.pull-request.1.a", { findings: [failing] });
+		const head = h.git("rev-parse", "HEAD");
+		await prEntry(h, "finding-summary.U1.pull-request.2.b", { round: 2, feedback_keys: [`check-passed:${head}:ci/test`] });
+		const out = await h.finish("U1");
+		expect(out.isError, textOf(out)).toBeFalsy();
+	});
+
+	test("Not a unit review: a pull-request entry at HEAD does not satisfy a required unit review", async () => {
+		const h = await unitHarness({ units: [MEDIUM_U1], scripts: SCRIPTS });
+		expect((await h.start("U1")).isError).toBeFalsy();
+		await h.commit({ "src/u1.ts": "x\n" });
+		await prEntry(h, "finding-summary.U1.pull-request.1.a", {});
+		await expectFinishRefusal(h, "U1", ["needs a completed unit review", "reviewer U1 unit"]);
 	});
 });

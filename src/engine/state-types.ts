@@ -37,11 +37,15 @@ export type ChangeState = {
 	incomplete: string[];
 	/** `specsChanged` is undefined without `Base`, else whether `git diff <Base>..HEAD -- specs/` is non-empty. */
 	git: { branch: string; head: string; dirty: boolean; specsChanged: boolean | undefined };
+	/** Done units whose latest receipt `post.sha` is not an ancestor of the pushed head; empty without a pushed head. */
+	unpushedUnits: string[];
+	/** Why the unpushed units cannot be told (no pushed head, or an ancestry check failed); then `unpushedUnits` is not an answer. */
+	unpushedUnknown?: string;
 	checks: CheckResult[];
 	/** Gate-only checks reported with no valid last result; undefined when unknown. */
 	gateChecksUnrun?: string[];
 	/** The pull request the `PR:` line names; absent without one, or when it cannot be read. */
-	pr?: { number: number; state: "open" | "closed"; merged: boolean; mergedAt?: string; pushedHead?: string };
+	pr?: { number: number; state: "open" | "closed"; merged: boolean; draft: boolean; mergedAt?: string; pushedHead?: string };
 	/**
 	 * Git-dependent ship facts, filled at refresh in `src/hooks/card-input.ts` (`nextStep` does no git work).
 	 * `reviewed`: HEAD is reviewed against the review gate's SHA; `needsShipGate`: `change_push` would need a ship

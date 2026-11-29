@@ -18,6 +18,7 @@ import {
 	type Msg,
 	promptEvent,
 	resumeBody,
+	seedWithDraft,
 	TREE_SHA,
 } from "./helpers.ts";
 
@@ -39,7 +40,7 @@ const user = (text: string, timestamp: number): Msg => ({ role: "user", content:
 
 async function resumed() {
 	const h = await harness({ branch: CHANGE_BRANCH, activeTree: TREE });
-	const n = await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
+	const n = await seedWithDraft(h, resumeBody(h.head));
 	await h.start();
 	return { ...h, n };
 }
@@ -161,7 +162,7 @@ describe("context hooks", () => {
 				return flaky.forge;
 			},
 		});
-		await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
+		await seedWithDraft(h, resumeBody(h.head));
 		await h.start();
 		flaky.fail(true);
 		const event = promptEvent();

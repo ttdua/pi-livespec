@@ -1,6 +1,7 @@
-// The pull request feedback poll (design D8): in `ship`, collects human feedback and failing checks of the open pull
-// request and posts them as a `source: pull-request` review round, then marks review and ship stale and moves the
-// change back to `review`. Single-flight per session; never throws: failures go to `session.record`.
+// The pull request feedback poll (design D7, D8): collects human feedback and failing checks of the open pull request.
+// In `ship` it posts them as a `source: pull-request` review round, marks review and ship stale and moves the change
+// back to `review`; in `build` it hands them to the build round (`buildRound`). Single-flight per session; never
+// throws: failures go to `session.record`.
 
 import { advancePhase } from "../engine/advance.ts";
 import type { Pack } from "../engine/pack-types.ts";
@@ -12,24 +13,30 @@ import { readOwnRecords } from "../ledger/records.ts";
 import { staleComment } from "../interaction/stale.ts";
 import { latestRun, reviewRunComment } from "../review/records.ts";
 import { roundNumber } from "../review/round.ts";
+import { pullRequestFeedbackKeys } from "../subagents/records.ts";
 import { afterForgeWrite } from "../tools/guard.ts";
+import { buildRound } from "./build-feedback.ts";
 import { collectFeedback, type FeedbackItem } from "./feedback.ts";
-import { SHIP_PHASE, REVIEW_PHASE } from "./phase.ts";
+import { baseOf, linkedPullRequest } from "./linked-pull-request.ts";
+import { BUILD_PHASE, SHIP_PHASE, REVIEW_PHASE } from "./phase.ts";
 
 export type FeedbackPollResult = { ingested: number } | { failed: string } | { skipped: true };
 
 const STEP = "feedback-poll";
 const SKIPPED: FeedbackPollResult = { skipped: true };
 
-type Target = { session: Session; forge: CachedForge; pack: Pack; state: ChangeState; pr: number; pushedHead: string };
+export type Target = { session: Session; forge: CachedForge; pack: Pack; state: ChangeState; pr: number; pushedHead: string };
 
-/** Design D8 preconditions: ship, an open unmerged pull request with a known pushed head, a clean tree, a writable forge, no unrouted round. */
+/** The phases the poll runs in; `review` is skipped: a review round reads the change then. */
+const POLL_PHASES: readonly string[] = [BUILD_PHASE, SHIP_PHASE];
+
+/** Design D7/D8 preconditions: build or ship, an open unmerged pull request with a known pushed head, a clean tree, a writable forge, no unrouted round. */
 function pollTarget(session: Session): Target | undefined {
 	const { forge, card } = session;
 	if (!forge || forge.isReadOnly() || session.accountBlock !== undefined || !session.pack.ok) return undefined;
 	if (card.kind !== "change") return undefined;
 	const { state } = card;
-	if (state.readOnly || state.phase.kind !== "ok" || state.phase.id !== SHIP_PHASE || state.git.dirty) return undefined;
+	if (state.readOnly || state.phase.kind !== "ok" || !POLL_PHASES.includes(state.phase.id) || state.git.dirty) return undefined;
 	const { pr } = state;
 	if (pr === undefined || pr.state !== "open" || pr.merged || pr.pushedHead === undefined) return undefined;
 	if (unrouted(state.marked) && !interruptedRound(state.marked)) return undefined;
@@ -47,10 +54,10 @@ function interruptedRound(marked: MarkedComment[]): number | undefined {
 	return run !== undefined && !run.routed && run.source === "pull-request" ? run.round : undefined;
 }
 
-/** Keys every earlier feedback round ingested. */
-function ingestedKeys(marked: MarkedComment[]): Set<string> {
+/** Keys every earlier feedback round ingested: a `review-run`'s `feedbackKeys` and a build round entry's `feedback_keys`. */
+export function ingestedKeys(marked: MarkedComment[]): Set<string> {
 	const keys = marked.flatMap((m) => (m.kind === "review-run" ? ((m.data as { feedbackKeys?: unknown }).feedbackKeys ?? []) : []));
-	return new Set(keys.filter((k): k is string => typeof k === "string"));
+	return new Set([...keys.filter((k): k is string => typeof k === "string"), ...pullRequestFeedbackKeys(marked)]);
 }
 
 const staleId = (round: number): string => `stale.feedback.${round}`;
@@ -83,6 +90,9 @@ async function pollChange(t: Target): Promise<FeedbackPollResult> {
 	// A review round number comes from the merged records: read them only after the first fetch (ledger-store "Ledger fetched before use").
 	if ((await t.session.ledger.ensureFetched(t.state.issue.number)) === "unknown-offline") return { failed: t.session.record(STEP, `the ledger of #${t.state.issue.number} could not be fetched and no copy of it is known`) };
 	const { login } = await t.forge.whoami();
+	// The `PR` line and `origin/<Branch>` are not trusted: a fresh read must show the change's own open pull request (pull-request-surface "Linked pull request").
+	const linked = await linkedPullRequest(t.forge, t.state, { login, base: await baseOf(t.session), need: "open" });
+	if ("refused" in linked) return { failed: t.session.record(STEP, linked.refused) };
 	// Read the issue's own records fresh: another session may have posted a feedback round since the last refresh.
 	const { records: marked } = await readOwnRecords(t.forge, t.session.ledger, t.state.issue.number, { login });
 	const interrupted = interruptedRound(marked);
@@ -92,7 +102,8 @@ async function pollChange(t: Target): Promise<FeedbackPollResult> {
 		return refused === undefined ? { ingested: 0 } : { failed: refused };
 	}
 	if (unrouted(marked)) return SKIPPED;
-	const items = await collectFeedback(t.forge, t.pr, t.pushedHead, login, ingestedKeys(marked), (author) => t.forge.getPermission(author));
+	const { items, checks } = await collectFeedback(t.forge, t.pr, t.pushedHead, login, ingestedKeys(marked), (author) => t.forge.getPermission(author));
+	if (t.state.phase.kind === "ok" && t.state.phase.id === BUILD_PHASE) return buildRound({ ...t, state: { ...t.state, marked } }, items, checks);
 	if (items.length === 0) return { ingested: 0 };
 	const refused = await postRound(t, marked, items);
 	await afterForgeWrite(t.session, t.state.issue.number);

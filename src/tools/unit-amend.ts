@@ -23,6 +23,7 @@ import { amendRequestSubjects, prepareRequest } from "../interaction/requests.ts
 import type { ApproverCtx } from "./approver-for.ts";
 import { blockingStateRefusal } from "../engine/gates.ts";
 import { blockingRequests } from "../engine/request-mode.ts";
+import { answeredFindingKeys, changeLevelFindings, fixReference } from "../subagents/records.ts";
 import { classifyUnits, normalizeUnitInput } from "./classify-units.ts";
 import { createDecisionAsker, type DecisionAsker } from "./decide-ask.ts";
 import { prepareWrite, requireChange, type ToolResult, toolResult } from "./guard.ts";
@@ -81,6 +82,15 @@ export function stateRefusal(state: ChangeState): { refused: string } | undefine
 	const blocking = blockingRequests(state).map((r) => r.subject);
 	if (blocking.length > 0) return refusal(`a blocking request is pending (${blocking.map(untrusted).join(", ")}); wait for its answer.`);
 	return undefined;
+}
+
+/** A `Fixes` reference must name an unresolved change-level finding (unit-planning "Unit amendments"); one the unit already lists stays. */
+function fixesRefusal(state: ChangeState, form: AmendForm): { refused: string } | undefined {
+	if (form.action === "drop" || (form.replacement.fixes ?? []).length === 0) return undefined;
+	const kept = new Set(form.action === "edit" ? (state.change.units.find((u) => u.id === form.unit)?.fixes ?? []) : []);
+	const open = new Set(changeLevelFindings(state.marked, answeredFindingKeys(state.change.questions, state.marked), state.change.units).map(fixReference));
+	const unknown = (form.replacement.fixes ?? []).filter((ref) => !kept.has(ref) && !open.has(ref));
+	return unknown.length === 0 ? undefined : refusal(`Fixes names no unresolved change-level pull request finding: ${unknown.map(untrusted).join(", ")}; no request was sent.`);
 }
 
 const UNIT_ID = /^U(\d+)$/;
@@ -213,7 +223,7 @@ export async function runUnitAmend(p: UnitAmendParams, ctx: ApproverCtx): Promis
 	if ("refused" in checked) return toolResult(checked.refused, undefined, true);
 	const simplify = simplifyRefusal(form);
 	if (simplify) return toolResult(simplify.refused, undefined, true);
-	const blocked = stateRefusal(state);
+	const blocked = stateRefusal(state) ?? fixesRefusal(state, form);
 	if (blocked) return toolResult(blocked.refused, undefined, true);
 	const body = (await w.forge.getIssue(state.issue.number)).body;
 	const plan = await planAmend(state, body, form, w.pack.decisions, createDecisionAsker(w, state, ctx, { proposal: true }));
@@ -234,6 +244,7 @@ const UNIT_INPUT_SCHEMA = {
 		depends: { type: "array", items: { type: "string" } },
 		verify: { type: "string" },
 		kind: { type: "string", enum: ["refactor"] },
+		fixes: { type: "array", items: { type: "string" }, description: "finding:<ref>:<index> references of unresolved change-level pull request findings this unit fixes" },
 		extra_tags: { type: "array", items: { type: "string" }, description: "Kebab-case tags to add; they can only add" },
 	},
 	required: ["title", "covers", "files", "done_means", "scenarios", "depends", "verify"],

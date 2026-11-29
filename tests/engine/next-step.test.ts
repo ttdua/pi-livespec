@@ -15,7 +15,7 @@ import type { Answered, RequestKind, RequestRecord, Subject } from "../../src/in
 import type { AppliedAnswer, PendingRequest } from "../../src/interaction/requests.ts";
 import { FIXTURE_BODY, stateFor } from "../helpers/change-state.ts";
 import { writeMarked } from "../../src/forge/markers.ts";
-import { dispatchComment } from "../../src/subagents/records.ts";
+import { dispatchComment, rebuttalComment } from "../../src/subagents/records.ts";
 import { aggregate, run as reviewRun } from "../review/review-fixtures.ts";
 import { finding, implemented, mark, pad, reviewed } from "../subagents/helpers.ts";
 
@@ -51,7 +51,9 @@ beforeAll(async () => {
 });
 
 function state(phase: string, body: string, overrides: Partial<ChangeState> = {}): ChangeState {
-	return stateFor(phase, { change: parseChange(body), ...overrides });
+	// A change in build with a PR line has its draft readable, unless a test says otherwise with `pr: undefined`.
+	const draft = phase === "build" && /^PR: /m.test(body) && !("pr" in overrides) ? { pr: { number: 41, state: "open" as const, merged: false, draft: true, pushedHead: "a".repeat(40) } } : {};
+	return stateFor(phase, { change: parseChange(body), ...draft, ...overrides });
 }
 
 /** A completed advisory review of a whole-change subject at the fixture HEAD: the phase's reviewer step is done. */
@@ -227,6 +229,112 @@ describe("nextStep", () => {
 		expect(step.next).toBe("Build U3 — Rate limit per IP.");
 		expect(step.activeUnits).toEqual(["U3"]);
 		expect(step.waitingUnits).toEqual([]);
+	});
+
+	describe("draft pull request steps", () => {
+		const draft = (over: Partial<ChangeState> = {}): Partial<ChangeState> => ({ pr: pr41({ draft: true, pushedHead: OLD }), ...over });
+		const NO_PR_BUILD = NO_QUESTION.replace(/^PR: .*\n/m, "");
+
+		test("Draft before the first unit", () => {
+			const step = nextStep(pack, state("build", NO_PR_BUILD));
+			expect(step.next).toBe("Open the draft pull request with change_push.");
+			expect(step.advance).toBeUndefined();
+		});
+
+		test("Push after a finished unit", () => {
+			const step = nextStep(pack, state("build", NO_QUESTION, draft({ unpushedUnits: ["U1"] })));
+			expect(step.next).toBe("Push the finished units with change_push.");
+		});
+
+		test("Read-only forge skips the draft step", () => {
+			expect(nextStep(pack, state("build", NO_PR_BUILD, { readOnly: true })).next).toBe("Build U3 — Rate limit per IP.");
+			expect(nextStep(pack, state("build", NO_QUESTION, draft({ unpushedUnits: ["U1"], readOnly: true }))).next).toBe("Build U3 — Rate limit per IP.");
+		});
+
+		test("Next unit with a draft", () => {
+			expect(nextStep(pack, state("build", NO_QUESTION, draft())).next).toBe("Build U3 — Rate limit per IP.");
+		});
+
+		test("Unpushed units hold build", () => {
+			const step = nextStep(pack, state("build", ALL_DONE, draft({ unpushedUnits: ["U3"] })));
+			expect(step.next).toBe("Push the finished units with change_push.");
+			expect(step.advance).toBeUndefined();
+		});
+
+		test("a ready pull request in build says to convert it back to a draft and holds build", () => {
+			const step = nextStep(pack, state("build", ALL_DONE, { pr: pr41({ pushedHead: OLD }) }));
+			expect(step.next).toContain("convert it back to a draft");
+			expect(step.advance).toBeUndefined();
+		});
+
+		test("Unknown pushed state holds build", () => {
+			const step = nextStep(pack, state("build", ALL_DONE, draft({ pr: pr41({ draft: true }), unpushedUnknown: "the pushed head is not known" })));
+			expect(step.next).toContain("unknown");
+			expect(step.next).toContain("change_push");
+			expect(step.advance).toBeUndefined();
+		});
+
+		test("an unreadable PR line holds build and names change_push", () => {
+			const step = nextStep(pack, state("build", ALL_DONE, { pr: undefined }));
+			expect(step.next).toContain("cannot be read");
+			expect(step.advance).toBeUndefined();
+		});
+
+		test("only build opens the draft", () => {
+			expect(nextStep(pack, state("review", NO_QUESTION.replace(/^PR: .*\n/m, ""))).next).not.toContain("change_push");
+		});
+	});
+
+	describe("change-level pull request findings", () => {
+		const entry = (over: Record<string, unknown> = {}): MarkedComment =>
+			mark({
+				kind: "finding-summary",
+				id: "finding-summary.change.pull-request.1.abc",
+				data: { role: "pull-request", subject: "pull-request", round: 1, status: "DONE", advisory: false, head: "p1", sources_used: [], required: [], completed: true, agentSource: "livespec", feedback_keys: [], findings: [finding({ severity: "CRITICAL", location: "check:ci/lint", scope: "in-change" })], ...over },
+			});
+		const draftDone = (marked: MarkedComment[], body = ALL_DONE) => state("build", body, { pr: pr41({ draft: true, pushedHead: OLD }), marked });
+
+		test("Unit-less check finding holds build", () => {
+			const step = nextStep(pack, draftDone([entry()]));
+			expect(step.next).toContain("check:ci/lint");
+			expect(step.next).toContain("unit_amend --add");
+			expect(step.next).toContain("finding_rebut");
+			expect(step.advance).toBeUndefined();
+		});
+
+		test("the step names the Fixes reference", () => {
+			const e = entry();
+			expect(nextStep(pack, draftDone([e])).next).toContain(`Fixes: finding:${e.ref}:0`);
+		});
+
+		test("Rebutted unit-less finding", () => {
+			const e = entry();
+			const rebut = mark(rebuttalComment({ rebuts: e.ref, items: [{ index: 0, reason: "flaky", evidence: "green on rerun" }] }));
+			expect(nextStep(pack, draftDone([e, rebut])).advance).toBe("review");
+		});
+
+		test("Fixed by an added unit", () => {
+			const e = entry();
+			const body = ALL_DONE.replace(/(### U3 — [\s\S]*?Verify: .*\n)/, `$1Fixes: finding:${e.ref}:0\n`);
+			expect(nextStep(pack, draftDone([e], body)).advance).toBe("review");
+			expect(nextStep(pack, draftDone([e], body.replace(/(### U3 — [\s\S]*)- \[x\] done/, "$1- [ ] pending"))).next).toBe("Build U3 — Rate limit per IP.");
+		});
+
+		test("a pending unit is built before the finding is named", () => {
+			expect(nextStep(pack, draftDone([entry()], NO_QUESTION)).next).toBe("Build U3 — Rate limit per IP.");
+		});
+
+		test("an unsent question is sent with spec_question", () => {
+			const e = entry({ findings: [finding({ kind: "other", location: "pr#41", scope: "needs-decision" })] });
+			const asked = ALL_DONE.replace("## Questions\n", `## Questions\n- [ ] Q7 (non-blocking): Review finding:${e.ref}:0 needs a decision.\n`);
+			expect(nextStep(pack, draftDone([e], asked)).next).toContain('spec_question { reask: "Q7" }');
+		});
+
+		test("Answered comment", () => {
+			const e = entry({ findings: [finding({ kind: "other", location: "pr#41", scope: "needs-decision" })] });
+			const answered = ALL_DONE.replace("## Questions\n", `## Questions\n- [x] Q7 (non-blocking): Review finding:${e.ref}:0 needs a decision. — Answer: skip\n`);
+			expect(nextStep(pack, draftDone([e], answered)).advance).toBe("review");
+		});
 	});
 
 	test("Sync before the next unit", () => {
@@ -901,7 +1009,7 @@ const atHead = (outcome: GateResult["outcome"], headSha: string, waivers: string
 const NO_PR = ALL_DONE.replace(/^PR: .*\n/m, "");
 const OLD = "c".repeat(40);
 type Pr = NonNullable<ChangeState["pr"]>;
-const pr41 = (over: Partial<Pr> = {}): Pr => ({ number: 41, state: "open", merged: false, ...over });
+const pr41 = (over: Partial<Pr> = {}): Pr => ({ number: 41, state: "open", merged: false, draft: false, ...over });
 const shipFacts = (over: NonNullable<ChangeState["ship"]> = {}): NonNullable<ChangeState["ship"]> => ({
 	docsRowsNeeded: false,
 	reviewed: true,
@@ -930,6 +1038,14 @@ describe("head-bound gates", () => {
 		expect(nextStep(pack, s).next).toBe("Fix size-limits: U3 touches too many files.");
 		const clean = state("ship", NO_PR, { lock: lockWith({ gates: { ship: atHead("approved", OLD) } }), ship: shipFacts({ gatesAtHead: { review: true, ship: false } }) });
 		expect(nextStep(pack, clean).next).toBe("The ship gate approval no longer matches the change: request the gate again.");
+	});
+});
+
+describe("draft pull request gate sentence", () => {
+	test("Draft waits for the ship gate", () => {
+		const step = nextStep(pack, state("ship", ALL_DONE, { pr: pr41({ draft: true, pushedHead: OLD }), lock: lockWith({ gates: { ship: atHead("approved", "f".repeat(40)) } }), ship: shipFacts() }));
+		expect(step.next).toBe("The ship gate is approved: run change_ship.");
+		expect(step.advance).toBeUndefined();
 	});
 });
 
@@ -992,7 +1108,7 @@ describe("pull request outcome", () => {
 
 describe("ship next steps", () => {
 	test("Waiting for merge", () => {
-		const step = nextStep(pack, state("ship", ALL_DONE, { pr: pr41({ pushedHead: HEAD }), ship: shipFacts() }));
+		const step = nextStep(pack, state("ship", ALL_DONE, { pr: pr41({ pushedHead: HEAD }), marked: [{ kind: "ship", id: `ship.41.${HEAD}`, data: { pr: 41, pushedHead: HEAD, confirmed: [] } } as never], ship: shipFacts() }));
 		expect(step.next).toBe("Wait for a human to merge #41 on the forge.");
 		expect(step.advance).toBeUndefined();
 	});
@@ -1085,13 +1201,19 @@ describe("new-dependency follow-up", () => {
 	});
 
 	test("after D drop the next step is change_close --abandon until the issue closes", () => {
-		expect(build(result("D")).next).toBe("The new-dependency gate chose D: drop the change with change_close --abandon <reason>, giving the reason below.\nReason: <untrusted>wrong direction</untrusted>");
+		expect(build(result("D"), { pr: undefined }).next).toBe("The new-dependency gate chose D: drop the change with change_close --abandon <reason>, giving the reason below.\nReason: <untrusted>wrong direction</untrusted>");
 		const closed = { issue: { number: 7, title: "per-ip-cap", labels: ["livespec", "livespec:phase/build"], state: "closed" as const } };
 		expect(build(result("D"), closed).next).not.toContain("change_close");
 	});
 
+	test("Follow-up of D names the draft close", () => {
+		expect(build(result("D"), { pr: pr41({ draft: true }) }).next).toContain("also closes the draft pull request #41");
+		expect(build(result("D"), { pr: pr41() }).next).toContain("a human closes it on the forge first");
+		expect(build(result("D"), { pr: pr41() }).next).not.toContain("also closes");
+	});
+
 	test("the D drop reason is wrapped on its own line, outside the command", () => {
-		const next = build(result("D", { action: "drop", reason: 'say "no"\nthen <stop>' })).next;
+		const next = build(result("D", { action: "drop", reason: 'say "no"\nthen <stop>' }), { pr: undefined }).next;
 		expect(next).toBe('The new-dependency gate chose D: drop the change with change_close --abandon <reason>, giving the reason below.\nReason: <untrusted>say "no" then &lt;stop></untrusted>');
 	});
 

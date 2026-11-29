@@ -118,7 +118,7 @@ The lock SHALL be the digests in the latest approved, non-superseded plan `gate`
 ### Requirement: Unit amendments
 After the lock, `unit_amend` SHALL change the plan in one of three forms:
 - `unit_amend U<n>` with a full replacement unit, which edits it;
-- `--add` with a new unit, which gets the next id;
+- `--add` with a new unit, which gets the next id; an added unit MAY carry the field `Fixes: finding:<ref>:<index>[, …]`, naming blocking `pull-request` findings with no unit (review-findings "Pull request findings during build") that the unit fixes. `unit_amend` MUST refuse a `Fixes` reference that names no such unresolved finding of the change;
 - `--drop U<n>`, which removes a unit that is not done.
 
 The tool SHALL re-run the `tags` and `difficulty` decisions for edited and added units, sending a rule's ask through the configured approver chain as a proposal (see "Decision seam"), and validate the whole resulting plan with the LS-02 unit validators. It MUST refuse on any error, and MUST refuse to drop a unit that a remaining unit lists in `Depends`. Otherwise it SHALL send a light gate request that shows only the affected units, with the briefing the agent passed as the required `briefing` parameter, which MUST name `recommended` and `rationale` (see request-briefing "Briefing shape"); without one the tool MUST refuse, naming `briefing`, before any request is sent. The briefing SHALL be validated before the classification decisions run, and an invalid one MUST be refused before any request, including a `decide:` request, is sent. On approval, the plugin SHALL:
@@ -150,6 +150,14 @@ The refusals for blocking questions, stuck reports and the cap SHALL give the sa
 #### Scenario: Add and drop
 - **WHEN** `unit_amend --add` adds a unit to a two-unit plan, and `unit_amend --drop U1` with U1 pending is approved
 - **THEN** U3 exists with a locked digest and U1 is removed from the body and from the lock
+
+#### Scenario: Add a unit that fixes a finding
+- **WHEN** `unit_amend --add` adds U4 with `Fixes: finding:fs~ab12cd34:0`, and that finding is an unresolved change-level `pull-request` finding
+- **THEN** after approval U4's body holds the `Fixes` line, and U4's implementer packet holds the finding as a required source
+
+#### Scenario: Fixes names an unknown finding
+- **WHEN** `unit_amend --add` adds a unit with `Fixes: finding:fs~00000000:3`, which names no unresolved change-level finding
+- **THEN** the tool refuses, names the reference, and sends no request
 
 #### Scenario: Drop a done unit
 - **WHEN** `unit_amend --drop U1` runs and U1 is done
