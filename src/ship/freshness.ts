@@ -65,7 +65,9 @@ export function shipStaleness(state: ChangeState, gateComment: Comment | undefin
 	const since = time(gateComment.createdAt);
 	const newer = humans.find((c) => time(c.createdAt) > since || time(c.updatedAt) > since);
 	if (newer !== undefined) return { kind: "comment", reason: `a human comment (${newer.id}) was added or edited after the ship gate`, comment: newer };
-	const current = gateDigest(state.change.lines.map((l) => l.text).join("\n"));
-	if (current !== digest) return { kind: "digest", reason: "the issue changed since the ship gate request", digest: current };
+	const body = state.change.lines.map((l) => l.text).join("\n");
+	// The request recorded the issue with or without a `PR:` line; the one `change_ship` wrote itself is not an edit (ship-phase "Ship tool"), every other change is.
+	const current = gateDigest(body);
+	if (current !== digest && gateDigest(body, { ignorePr: true }) !== digest) return { kind: "digest", reason: "the issue changed since the ship gate request", digest: current };
 	return undefined;
 }

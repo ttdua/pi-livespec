@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { parseChange } from "../../src/core/change.ts";
 import { gateDigest } from "../../src/engine/locks.ts";
 import { writeSurface } from "../../src/forge/markers.ts";
 import type { Comment } from "../../src/forge/types.ts";
@@ -81,5 +82,20 @@ describe("writerVoices", () => {
 	});
 	test("a failed permission read rejects", async () => {
 		await expect(writerVoices([comment("h1", "t", "t", "alice")], "me", async () => { throw new Error("boom"); })).rejects.toThrow("boom");
+	});
+});
+
+describe("I1 the PR line written by change_ship", () => {
+	const withoutPr = FIXTURE_BODY.replace("PR: #41\n", "");
+	const withPr = FIXTURE_BODY;
+	const state = (body: string, digest: string) => ({ ...shipState(digest), change: parseChange(body) });
+	const gateComment = GATE;
+
+	test("a request digest without the line is not stale once only that line was added", () => {
+		expect(shipStaleness(state(withPr, gateDigest(withoutPr)), gateComment, [])).toBeUndefined();
+	});
+	test("another edit of the issue is still stale", () => {
+		const edited = withPr.replace("## Proposal", "## Proposal\nextra");
+		expect(shipStaleness(state(edited, gateDigest(withoutPr)), gateComment, [])).toMatchObject({ kind: "digest" });
 	});
 });

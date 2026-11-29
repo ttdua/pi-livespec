@@ -158,3 +158,32 @@ describe("C2 change_ship polls feedback first", () => {
 		expect((await h.world.forge.getPullRequest(pr)).draft).toBe(true);
 	});
 });
+
+describe("I1 retry after the PR line was written", () => {
+	test("a second change_ship does not refuse as stale and posts the ship record", async () => {
+		let failing = true;
+		const h = await shipReady({
+			forge: (world) =>
+				new Proxy(world.forge, {
+					get(target, prop, receiver) {
+						if (prop === "createComment") {
+							return async (n: number, body: string) => {
+								if (failing && body.includes("livespec:ship")) {
+									failing = false;
+									throw new Error("comment failed");
+								}
+								return target.createComment(n, body);
+							};
+						}
+						return Reflect.get(target, prop, receiver);
+					},
+				}),
+		});
+		expect((await h.call("change_ship")).isError).toBe(true);
+		await h.session.comments?.invalidate(h.n);
+		await h.session.refresh();
+		const out = await h.call("change_ship");
+		expect(out.isError, textOf(out)).toBeFalsy();
+		expect(textOf(out)).not.toContain("stale");
+	});
+});
