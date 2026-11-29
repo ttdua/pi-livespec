@@ -2,7 +2,7 @@
 // green against a backend that behaves per spec; adapters must match it.
 
 import { ForgeError } from "../../src/forge/errors.ts";
-import { parseMarked } from "../../src/forge/markers.ts";
+import { isOwnMarked } from "../../src/forge/markers.ts";
 import type {
 	Check,
 	CheckState,
@@ -414,7 +414,7 @@ class MemoryForge implements Forge {
 	async updateComment(id: string, body: string, _expect: Version): Promise<WriteResult<Comment>> {
 		this.guard("updateComment");
 		const comment = this.s.comment(id);
-		if (!parseMarked(comment.body) || comment.author !== BOT_LOGIN) {
+		if (!isOwnMarked(comment.body, comment.author, BOT_LOGIN)) {
 			throw new ForgeError({
 				code: "unsupported",
 				operation: "updateComment",
