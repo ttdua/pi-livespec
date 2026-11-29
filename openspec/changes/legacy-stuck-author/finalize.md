@@ -7,7 +7,7 @@
 
 **Change**: `legacy-stuck-author`
 **Finalized at**: `2026-11-29 05:07`
-**Outcome**: `pr-updated` (push pending, see Policy deviation)
+**Outcome**: `pr-created`
 
 ---
 
@@ -15,12 +15,12 @@
 
 - **Branch**: `issue-77`
 - **Base branch**: `main`
-- **Final state**: `pr-updated` pending. `legacy-stuck-author` was fast-forwarded into `issue-77` at `a0260d6`. The branch has not been pushed yet.
-- **PR URL**: N/A (no PR exists for `issue-77` yet)
+- **Final state**: `pr-open`. `legacy-stuck-author` was fast-forwarded into `issue-77`, and `issue-77` was pushed to `origin` with the user's permission in chat.
+- **PR URL**: https://github.com/ttdua/pi-livespec/pull/88
 
-### Policy deviation
+### Policy note
 
-The project `AGENTS.md` forbids pushing, merging or opening a PR without the user's explicit permission in chat. Steps 10–12 (push `issue-77`, offer a PR, post the code-reviewer comment) therefore wait for that permission. This receipt is updated once they run.
+The project `AGENTS.md` requires explicit permission before any push or PR. The user gave it in chat after this receipt was first written, and steps 10–12 then ran. No PR existed before, so the outcome is `pr-created`, not `pr-updated`.
 
 ---
 
@@ -33,7 +33,7 @@ The project `AGENTS.md` forbids pushing, merging or opening a PR without the use
 
 ## PR comment
 
-- **PR comment status**: `skipped (no PR)`, pending the push and PR decision
+- **PR comment status**: `posted` (https://github.com/ttdua/pi-livespec/pull/88#issuecomment-7248031042)
 
 ---
 
@@ -53,7 +53,7 @@ The project `AGENTS.md` forbids pushing, merging or opening a PR without the use
 
 ## Next step
 
-1. With the user's permission, push `issue-77`, open a PR and post the code-reviewer orientation comment, then update this receipt.
-2. Wait for PR code review.
-3. After approval, run `/opsx-archive` on `issue-77` and push the archive commits.
-4. Merge the PR (`gh pr merge --squash --delete-branch`). That one merge brings both the implementation and the archive into `main`.
+Wait for the PR review. After approval:
+1. Run `/opsx-archive` on `issue-77`; the commits land here.
+2. Push the archive commits to update the PR.
+3. Merge the PR (`gh pr merge --squash --delete-branch` or the GitHub UI). That single merge lands both the implementation and the archive in `main`.
