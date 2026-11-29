@@ -147,6 +147,13 @@ export class GitHubWorld implements ContractWorld {
 		return this.store.read().pulls[String(n)].title;
 	}
 
+	/** Makes every pull request creation answer 422 with `message`. */
+	async rejectPullCreation(message: string): Promise<void> {
+		this.store.update((d) => {
+			d.rejectPulls = message;
+		});
+	}
+
 	/** Makes the fake reject drafts with 422, as a plan without draft pull requests. */
 	async rejectDrafts(): Promise<void> {
 		this.store.update((d) => {

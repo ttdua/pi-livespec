@@ -53,7 +53,8 @@ describe("github adapter", () => {
 			expect((await w.forge.getPullRequest(created.number)).draft).toBe(false);
 			const graphql = w.calls().find((c) => c.route === "graphql");
 			expect(graphql?.method).toBe("POST");
-			expect(graphql?.body).toMatchObject({ id: `PR_node_${created.number}` });
+			expect(graphql?.body).toMatchObject({ variables: { id: `PR_node_${created.number}` } });
+			expect(graphql?.body).not.toHaveProperty("id");
 			expect(String((graphql?.body as { query: string }).query)).toContain("markPullRequestReadyForReview");
 			expect(w.calls().filter((c) => c.method === "PATCH")).toEqual([]);
 		});
@@ -89,8 +90,10 @@ describe("github adapter", () => {
 
 		it("a 422 that is not about drafts is not retried", async () => {
 			const w = make();
-			const error = await w.forge.createPullRequest({ head: "h", base: "b", title: "t", body: "b" }).then(() => undefined, (e: unknown) => e);
-			expect(error).toBeUndefined();
+			await w.rejectPullCreation("no commits between main and h");
+			const error = await w.forge.createPullRequest({ head: "h", base: "b", title: "t", body: "b", draft: true }).then(() => undefined, (e: unknown) => e);
+			expect(error).toBeInstanceOf(ForgeError);
+			expect((error as ForgeError).status).toBe(422);
 			expect(w.calls().filter((c) => c.method === "POST" && c.route.endsWith("/pulls"))).toHaveLength(1);
 		});
 

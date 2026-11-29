@@ -217,6 +217,7 @@ function listPulls(data: FakeGhData, req: ApiRequest): unknown {
 }
 
 function createPull(data: FakeGhData, req: ApiRequest, actor: string): unknown {
+	if (data.rejectPulls !== undefined) unprocessable(data.rejectPulls);
 	if (req.body.draft === true && data.draftsUnsupported) unprocessable("Draft pull requests are not supported in this repository");
 	const now = tick(data);
 	const number = data.nextNumber++;
@@ -260,7 +261,9 @@ function requestReviewers(data: FakeGhData, n: string, req: ApiRequest): unknown
 function graphql(data: FakeGhData, req: ApiRequest): unknown {
 	const query = text(req.body.query);
 	if (!query.includes("markPullRequestReadyForReview")) throw new HttpError(400, "fake gh: unsupported GraphQL query");
-	const id = text(req.body.id);
+	const variables = req.body.variables;
+	const id = typeof variables === "object" && variables !== null ? text((variables as Record<string, unknown>).id) : "";
+	if (id === "") throw new HttpError(400, "fake gh: GraphQL variable id is missing");
 	const pull = Object.values(data.pulls).find((p) => nodeIdOf(p.number) === id) ?? notFound(`node ${id}`);
 	pull.draft = false;
 	pull.updatedAt = tick(data);

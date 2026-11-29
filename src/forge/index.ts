@@ -30,5 +30,4 @@ export {
 	type MarkedComment,
 	type MarkedReadResult,
 } from "./markers.ts";
-export { WIP_PREFIX, isWipTitle, stripWip } from "./wip.ts";
 export { LABEL_INITIATIVE, LABEL_LIVESPEC, LABEL_PARKED, phaseLabel } from "./labels.ts";

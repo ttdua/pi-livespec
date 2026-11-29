@@ -41,6 +41,7 @@ import type {
 import { type SnapshotKind, SnapshotStore } from "./snapshots.ts";
 import { bodyVersion, type ComparableIssue, changedFields } from "./version.ts";
 import { WIP_PREFIX, isWipTitle, stripWip } from "./wip.ts";
+
 export interface GiteaOptions {
 	/** Server root, e.g. `https://gitea.example.org` (no `/api/v1`). */
 	baseUrl: string;

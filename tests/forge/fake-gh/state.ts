@@ -106,6 +106,8 @@ export interface FakeGhData {
 	unreachable: boolean;
 	/** Plans without drafts: creating a draft answers 422. */
 	draftsUnsupported: boolean;
+	/** When set, creating any pull request answers 422 with this message. */
+	rejectPulls?: string;
 	clock: number;
 	/** Issues and pull requests share one number space, as on GitHub. */
 	nextNumber: number;
