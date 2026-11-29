@@ -4,7 +4,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { messageOf } from "../core/messages.ts";
 import { withEvidenceLock } from "../evidence/lock.ts";
-import { closeInitiative, closeRefusal, type CloseEvents, initiativeNumber, initiativeRefusal, postChangeSummary, summaryData } from "../ship/close.ts";
+import { closeDraft, closeInitiative, closeRefusal, ownDraftRefusal, type CloseEvents, initiativeNumber, initiativeRefusal, postChangeSummary, summaryData } from "../ship/close.ts";
 import type { Forge } from "../forge/types.ts";
 import type { Session } from "../hooks/session.ts";
 import { afterForgeWrite, prepareWrite, requireChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
@@ -34,8 +34,14 @@ async function close(p: ChangeCloseParams, pi: Emitter): Promise<ToolResult<unde
 		const missing = await initiativeRefusal(w.forge, initiative, n).catch((error: unknown) => `initiative #${initiative} cannot be read (${messageOf(error)}).`);
 		if (missing !== undefined) return refuse(missing);
 	}
+	const openDraft = abandon !== undefined && state.pr?.state === "open" ? state.pr.number : undefined;
+	if (openDraft !== undefined) {
+		const foreign = await ownDraftRefusal(w.forge, openDraft).catch((error: unknown) => `draft pull request #${openDraft} cannot be read (${messageOf(error)}).`);
+		if (foreign !== undefined) return refuse(foreign);
+	}
 	let initiativeClosed: CloseEvents["initiativeClosed"];
 	try {
+		if (openDraft !== undefined && abandon !== undefined) await closeDraft(w.forge, openDraft, abandon);
 		await postChangeSummary(w.forge, state, data);
 		initiativeClosed = abandon === undefined && initiative !== undefined ? await closeInitiative(w.forge, initiative, n, data) : undefined;
 		await closeChangeIssue(w.forge, n);

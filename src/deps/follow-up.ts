@@ -58,7 +58,7 @@ function followUpText(state: ChangeState, latest: LatestDependencyChoice): strin
 		case "C":
 			return stubText(latest.unit);
 		case "D":
-			return `The new-dependency gate chose D: drop the change with change_close --abandon <reason>, giving the reason below.\nReason: ${oneLine(latest.reason ?? "")}`;
+			return `The new-dependency gate chose D: drop the change with change_close --abandon <reason>, giving the reason below${state.pr?.state === "open" && state.pr.draft ? `; it also closes the draft pull request #${state.pr.number}` : ""}.\nReason: ${oneLine(latest.reason ?? "")}`;
 		case "split":
 			return `The new-dependency gate chose split: move the units not done (${oneLine(pending.join(", "))}) to a new change with change_split.`;
 	}

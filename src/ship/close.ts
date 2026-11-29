@@ -6,7 +6,7 @@ import { parseInitiative } from "../core/initiative.ts";
 import { tickChange } from "../core/tick.ts";
 import { latestDependencyChoice } from "../engine/deps-facts.ts";
 import type { ChangeState } from "../engine/state-types.ts";
-import { type MarkedComment, readMarkedComments, registerKind, writeMarked } from "../forge/markers.ts";
+import { type MarkedComment, parseSurface, readMarkedComments, registerKind, writeMarked, writeSurface } from "../forge/markers.ts";
 import type { Forge } from "../forge/types.ts";
 import { reviewRounds } from "../review/status.ts";
 import { CLOSE_PHASE } from "./phase.ts";
@@ -27,8 +27,35 @@ const hasSummary = (marked: MarkedComment[], id: string): boolean => marked.some
 
 /** A change with no `PR` line whose latest valid `new-dependency` result chose D with action `drop`. */
 export function droppedWithoutPr(state: Pick<ChangeState, "change" | "marked">): boolean {
+	return state.change.header.pr === undefined && dropChosen(state);
+}
+
+/** The latest valid `new-dependency` result chose D with action `drop`. */
+function dropChosen(state: Pick<ChangeState, "marked">): boolean {
 	const latest = latestDependencyChoice(state.marked);
-	return state.change.header.pr === undefined && latest?.choice === "D" && latest.action === "drop";
+	return latest?.choice === "D" && latest.action === "drop";
+}
+
+const ABANDON_SURFACE = "abandon";
+
+/** The refusal when the open draft named by the `PR` line is not the current account's own (read-only), else undefined. */
+export async function ownDraftRefusal(forge: Pick<Forge, "getPullRequest" | "whoami">, number: number): Promise<string | undefined> {
+	const [pr, me] = await Promise.all([forge.getPullRequest(number), forge.whoami()]);
+	return pr.author === me.login ? undefined : `draft pull request #${number} was not opened by ${me.login}; a human closes it on the forge first.`;
+}
+
+/**
+ * Comments the abandon reason on the open draft (once: an own `abandon` surface comment counts as done) and closes it.
+ * A pull request already closed gets neither, so a retry after the close adds no comment.
+ */
+export async function closeDraft(forge: Pick<Forge, "getPullRequest" | "listComments" | "createComment" | "closePullRequest" | "whoami">, number: number, reason: string): Promise<void> {
+	if ((await forge.getPullRequest(number)).state === "closed") return;
+	const { login } = await forge.whoami();
+	const comments = await forge.listComments(number);
+	if (!comments.some((c) => c.author === login && parseSurface(c.body) === ABANDON_SURFACE)) {
+		await forge.createComment(number, writeSurface(ABANDON_SURFACE, `Change abandoned, so this draft is closed without merge: ${reason.trim()}`));
+	}
+	await forge.closePullRequest(number);
 }
 
 /** The refusal of `change_close` (nothing is written), or undefined when the change may close. `abandon` is the raw reason. */
@@ -38,6 +65,7 @@ export function closeRefusal(state: ChangeState, abandon: string | undefined): s
 		if (abandon.trim() === "") return "the abandon reason is empty.";
 		if (pr === undefined && droppedWithoutPr(state)) return undefined;
 		if (pr === undefined) return "the change has no readable pull request to abandon, and no new-dependency result chose D with drop.";
+		if (pr.state === "open" && !pr.merged && dropChosen(state)) return pr.draft ? undefined : `pull request #${pr.number} is open and not a draft; a human closes #${pr.number} on the forge first.`;
 		if (pr.state !== "closed" || pr.merged) return `pull request #${pr.number} is not closed without merge; abandon applies only to a closed, unmerged pull request.`;
 		return undefined;
 	}

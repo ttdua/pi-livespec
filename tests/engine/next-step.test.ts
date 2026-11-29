@@ -1189,6 +1189,11 @@ describe("new-dependency follow-up", () => {
 		expect(build(result("D"), closed).next).not.toContain("change_close");
 	});
 
+	test("Follow-up of D names the draft close", () => {
+		expect(build(result("D"), { pr: pr41({ draft: true }) }).next).toContain("also closes the draft pull request #41");
+		expect(build(result("D"), { pr: pr41() }).next).not.toContain("draft");
+	});
+
 	test("the D drop reason is wrapped on its own line, outside the command", () => {
 		const next = build(result("D", { action: "drop", reason: 'say "no"\nthen <stop>' })).next;
 		expect(next).toBe('The new-dependency gate chose D: drop the change with change_close --abandon <reason>, giving the reason below.\nReason: <untrusted>say "no" then &lt;stop></untrusted>');

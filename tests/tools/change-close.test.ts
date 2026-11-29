@@ -283,6 +283,61 @@ describe("change_close", () => {
 		expect(emits(h)).toEqual([["livespec:change-closed", { change: h.n, abandoned: true }]]);
 	});
 
+	/** A change with `PR: #n` naming an open pull request (draft unless `ready`), after an approved D/drop. */
+	async function dropWithPr(o: { ready?: boolean; author?: string } = {}): Promise<{ h: ToolHarness; pr: number }> {
+		const h = await noPr({ id: "D", action: "drop" });
+		const pr = o.author === undefined
+			? (await h.world.forge.createPullRequest({ head: "livespec/per-ip-cap", base: "main", title: "t", body: `Refs #${h.n}`, draft: o.ready !== true })).number
+			: await h.world.seedPullRequest({ head: "livespec/per-ip-cap", author: o.author });
+		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace(/^Branch:/m, `PR: #${pr}\nBranch:`));
+		await h.session.comments?.invalidate(h.n);
+		await h.session.refresh();
+		return { h, pr };
+	}
+
+	const abandonComments = async (h: ToolHarness, pr: number) => (await h.world.forge.listComments(pr)).filter((c) => c.body.startsWith("<!-- livespec:surface:abandon -->"));
+
+	test("Drop with a draft pull request", async () => {
+		const { h, pr } = await dropWithPr();
+		const out = await h.call("change_close", { abandon: "wrong direction" });
+		expect(out.isError, textOf(out)).toBeFalsy();
+		const comments = await abandonComments(h, pr);
+		expect(comments).toHaveLength(1);
+		expect(comments[0]?.body).toContain("wrong direction");
+		const closed = await h.world.forge.getPullRequest(pr);
+		expect(closed).toMatchObject({ state: "closed", merged: false });
+		expect(await ofKind(h, "close-summary")).toHaveLength(1);
+		expect(await issueState(h, h.n)).toBe("closed");
+	});
+
+	test("retry after the close posts no second comment", async () => {
+		const { h, pr } = await dropWithPr();
+		await h.world.forge.createComment(pr, "<!-- livespec:surface:abandon -->\nearlier");
+		await h.world.forge.closePullRequest(pr);
+		const out = await h.call("change_close", { abandon: "wrong direction" });
+		expect(out.isError, textOf(out)).toBeFalsy();
+		expect(await abandonComments(h, pr)).toHaveLength(1);
+		expect(await issueState(h, h.n)).toBe("closed");
+	});
+
+	test("Ready pull request not closed by abandon", async () => {
+		const { h, pr } = await dropWithPr({ ready: true });
+		const out = await h.call("change_close", { abandon: "x" });
+		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain("human closes");
+		expect((await h.world.forge.getPullRequest(pr)).state).toBe("open");
+		expect(await abandonComments(h, pr)).toEqual([]);
+		expect(await ofKind(h, "close-summary")).toEqual([]);
+		expect(await issueState(h, h.n)).toBe("open");
+	});
+
+	test("draft of another account is not closed", async () => {
+		const { h, pr } = await dropWithPr({ author: OTHER_LOGIN });
+		const out = await h.call("change_close", { abandon: "x" });
+		expect(out.isError).toBe(true);
+		expect((await h.world.forge.getPullRequest(pr)).state).toBe("open");
+	});
+
 	test("Abandon refused without a pull request or drop", async () => {
 		for (const choice of [undefined, { id: "D", action: "shape" }, { id: "A", action: "drop" }]) {
 			const h = await noPr(choice);
