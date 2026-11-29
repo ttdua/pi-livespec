@@ -5,6 +5,7 @@
 import { type ChildProcess, execFile } from "node:child_process";
 import { ForgeError, type ForgeErrorCode, isAuthStatus } from "./errors.ts";
 import { assertOwnMarkedComment } from "./markers.ts";
+import { WIP_PREFIX, isWipTitle, stripWip } from "./wip.ts";
 import { overallState, toCheckState, toPermission, toReviewState } from "./mapping.ts";
 import { ensureLabels, type LabelRepo } from "./labels.ts";
 import type {
@@ -170,6 +171,9 @@ interface JsonPull {
 	body: string | null;
 	user: JsonUser | null;
 	updated_at: string;
+	/** Absent on servers that predate drafts. */
+	draft?: boolean;
+	node_id?: string;
 }
 /** The state of a review its author has not submitted yet. */
 const PENDING = "PENDING";
@@ -207,6 +211,10 @@ interface JsonStatus {
 const HTTP_STATUS = /\(HTTP (\d{3})\)/;
 /** GitHub answers an exhausted rate limit with 403; that is not a credentials problem. */
 const RATE_LIMIT = /rate limit/i;
+/** The 422 GitHub answers when the repository or plan cannot hold draft pull requests. */
+const DRAFT_REJECTED = /draft/i;
+
+const MARK_READY = "mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{isDraft}}}";
 
 export class GitHubForge implements Forge, LabelRepo {
 	readonly kind = "github" as const;
@@ -368,8 +376,41 @@ export class GitHubForge implements Forge, LabelRepo {
 		}));
 	}
 
-	async createPullRequest(p: { head: string; base: string; title: string; body: string }): Promise<PullRequest> {
-		return this.toPull(await this.api<JsonPull>("createPullRequest", `${this.base}/pulls`, { method: "POST", body: p }));
+	async createPullRequest(p: { head: string; base: string; title: string; body: string; draft?: boolean }): Promise<PullRequest> {
+		const post = (body: Record<string, unknown>) => this.api<JsonPull>("createPullRequest", `${this.base}/pulls`, { method: "POST", body });
+		if (p.draft !== true) return this.toPull(await post({ head: p.head, base: p.base, title: p.title, body: p.body }));
+		try {
+			return this.toPull(await post({ ...p, draft: true }));
+		} catch (error) {
+			if (!isDraftRejection(error)) throw error;
+			// No native drafts here: a `WIP: ` title marks the draft instead.
+			return this.toPull(await post({ head: p.head, base: p.base, title: WIP_PREFIX + p.title, body: p.body }));
+		}
+	}
+
+	async markReady(n: number): Promise<PullRequest> {
+		const route = `${this.base}/pulls/${n}`;
+		const raw = await this.api<JsonPull>("markReady", route);
+		if (raw.draft === true) {
+			if (!raw.node_id) throw fail("http", "markReady", "markReady: the pull request has no node id");
+			await this.api("markReady", "graphql", { method: "POST", body: { query: MARK_READY, id: raw.node_id } });
+		}
+		if (isWipTitle(raw.title)) {
+			return this.toPull(await this.api<JsonPull>("markReady", route, { method: "PATCH", body: { title: stripWip(raw.title) } }));
+		}
+		return raw.draft === true ? this.getPullRequest(n) : this.toPull(raw);
+	}
+
+	async requestReviewers(n: number, logins: string[]): Promise<void> {
+		if (logins.length === 0) return;
+		await this.api("requestReviewers", `${this.base}/pulls/${n}/requested_reviewers`, { method: "POST", body: { reviewers: logins } });
+	}
+
+	async closePullRequest(n: number): Promise<void> {
+		const route = `${this.base}/pulls/${n}`;
+		const current = await this.api<JsonPull>("closePullRequest", route);
+		if (current.state === "closed") return;
+		await this.api("closePullRequest", route, { method: "PATCH", body: { state: "closed" } });
 	}
 
 	async updatePullRequest(n: number, p: { title?: string; body?: string }, expect: Version): Promise<WriteResult<PullRequest>> {
@@ -378,7 +419,8 @@ export class GitHubForge implements Forge, LabelRepo {
 		if (current.version !== expect) {
 			return this.conflict("pull", n, expect, current.version, { title: current.title, body: current.body, labels: [], state: current.state });
 		}
-		const raw = await this.api<JsonPull>("updatePullRequest", route, { method: "PATCH", body: p });
+		const patch = p.title !== undefined && current.draft && isWipTitle(current.title) && !isWipTitle(p.title) ? { ...p, title: WIP_PREFIX + p.title } : p;
+		const raw = await this.api<JsonPull>("updatePullRequest", route, { method: "PATCH", body: patch });
 		return { status: "written", item: this.toPull(raw), check: "best-effort" };
 	}
 
@@ -449,6 +491,7 @@ export class GitHubForge implements Forge, LabelRepo {
 			title: raw.title,
 			body,
 			author: raw.user?.login ?? "",
+			draft: raw.draft === true || isWipTitle(raw.title),
 			version: bodyVersion(raw.updated_at, body, "gh"),
 		};
 		if (raw.merged_at) pull.mergedAt = raw.merged_at;
@@ -519,6 +562,10 @@ export class GitHubForge implements Forge, LabelRepo {
 
 function fail(code: ForgeErrorCode, operation: string, message: string, status?: number): ForgeError {
 	return new ForgeError({ code, operation, message, status });
+}
+
+function isDraftRejection(error: unknown): boolean {
+	return error instanceof ForgeError && error.code === "http" && error.status === 422 && DRAFT_REJECTED.test(error.message);
 }
 
 function looksLikeNetworkError(detail: string): boolean {

@@ -3,7 +3,7 @@ import type { PullRequest } from "../../src/forge/types.ts";
 import { pullRequestChoice, shipLocalRefusal, staleShipId } from "../../src/ship/ship-refusals.ts";
 import { stateFor } from "../helpers/change-state.ts";
 
-const pull = (number: number, author: string, body: string): PullRequest => ({ number, state: "open", merged: false, head: "livespec/x", base: "main", title: "t", body, author, version: "v" as PullRequest["version"] });
+const pull = (number: number, author: string, body: string): PullRequest => ({ number, state: "open", merged: false, head: "livespec/x", base: "main", title: "t", body, author, draft: false, version: "v" as PullRequest["version"] });
 
 describe("pullRequestChoice", () => {
 	test("no open pull request opens one", () => {

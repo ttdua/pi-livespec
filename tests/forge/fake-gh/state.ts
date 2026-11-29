@@ -55,6 +55,10 @@ export interface PullRec {
 	title: string;
 	body: string;
 	author: string;
+	/** Native draft state, as GitHub's `draft` field. */
+	draft: boolean;
+	/** Logins a review was requested from. */
+	reviewers: string[];
 	files: string[];
 	reviews: ReviewRec[];
 	reviewComments: ReviewCommentRec[];
@@ -100,6 +104,8 @@ export interface FakeGhData {
 	accounts: AccountRec[];
 	authenticated: boolean;
 	unreachable: boolean;
+	/** Plans without drafts: creating a draft answers 422. */
+	draftsUnsupported: boolean;
 	clock: number;
 	/** Issues and pull requests share one number space, as on GitHub. */
 	nextNumber: number;
@@ -126,6 +132,7 @@ export function emptyData(repo: string, login: string): FakeGhData {
 		accounts: [],
 		authenticated: true,
 		unreachable: false,
+		draftsUnsupported: false,
 		clock: 0,
 		nextNumber: 1,
 		nextCommentId: 1,

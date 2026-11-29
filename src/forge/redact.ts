@@ -88,8 +88,20 @@ export class RedactingForge implements Forge {
 		return this.run(() => this.inner.listReviews(pr));
 	}
 
-	createPullRequest(p: { head: string; base: string; title: string; body: string }): Promise<PullRequest> {
+	createPullRequest(p: { head: string; base: string; title: string; body: string; draft?: boolean }): Promise<PullRequest> {
 		return this.run(() => this.inner.createPullRequest(p));
+	}
+
+	markReady(n: number): Promise<PullRequest> {
+		return this.run(() => this.inner.markReady(n));
+	}
+
+	requestReviewers(n: number, logins: string[]): Promise<void> {
+		return this.run(() => this.inner.requestReviewers(n, logins));
+	}
+
+	closePullRequest(n: number): Promise<void> {
+		return this.run(() => this.inner.closePullRequest(n));
 	}
 
 	updatePullRequest(n: number, p: { title?: string; body?: string }, expect: Version): Promise<WriteResult<PullRequest>> {

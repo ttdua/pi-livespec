@@ -125,6 +125,8 @@ export class GitHubWorld implements ContractWorld {
 				title: pr.title ?? `pull ${number}`,
 				body: pr.body ?? "",
 				author: pr.author ?? OTHER_LOGIN,
+				draft: false,
+				reviewers: [],
 				files: pr.files ?? [],
 				reviews: [],
 				reviewComments: [],
@@ -134,6 +136,21 @@ export class GitHubWorld implements ContractWorld {
 			if (rec.merged) rec.mergedAt = now;
 			d.pulls[String(number)] = rec;
 			return number;
+		});
+	}
+
+	async reviewersOf(n: number): Promise<string[]> {
+		return this.store.read().pulls[String(n)].reviewers;
+	}
+
+	async titleOf(n: number): Promise<string> {
+		return this.store.read().pulls[String(n)].title;
+	}
+
+	/** Makes the fake reject drafts with 422, as a plan without draft pull requests. */
+	async rejectDrafts(): Promise<void> {
+		this.store.update((d) => {
+			d.draftsUnsupported = true;
 		});
 	}
 

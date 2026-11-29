@@ -64,7 +64,7 @@ export function seededFiles(): Record<string, string> {
 }
 
 export function pullRequest(n: number, head: string, body: string): PullRequest {
-	return { number: n, state: "closed", merged: true, head, base: "main", title: `pr ${n}`, body, author: "alice", version: "v1" as Version };
+	return { number: n, state: "closed", merged: true, head, base: "main", title: `pr ${n}`, body, author: "alice", draft: false, version: "v1" as Version };
 }
 
 export function laneBody(capabilities: string[]): string {

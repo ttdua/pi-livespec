@@ -336,6 +336,67 @@ export function runContract(name: string, makeWorld: WorldFactory): void {
 				expect(after.version).not.toBe(got.version);
 			});
 
+			it("Draft round trip", async () => {
+				const w = await world();
+				const created = await w.forge.createPullRequest({ head: "feat/d", base: "main", title: "Add D", body: "b", draft: true });
+				expect(created.draft).toBe(true);
+				expect((await w.forge.getPullRequest(created.number)).draft).toBe(true);
+
+				const ready = await w.forge.markReady(created.number);
+
+				expect(ready.draft).toBe(false);
+				expect((await w.forge.getPullRequest(created.number)).draft).toBe(false);
+				expect(await w.titleOf(created.number)).toBe("Add D");
+			});
+
+			it("a pull request created without the draft flag is ready", async () => {
+				const w = await world();
+				const created = await w.forge.createPullRequest({ head: "feat/r", base: "main", title: "T", body: "b" });
+				expect(created.draft).toBe(false);
+			});
+
+			it("Ready is idempotent", async () => {
+				const w = await world();
+				const n = await w.seedPullRequest({ head: "feat/i", title: "Plain" });
+				const before = await w.forge.getPullRequest(n);
+
+				const ready = await w.forge.markReady(n);
+
+				expect(ready.draft).toBe(false);
+				expect(ready.title).toBe("Plain");
+				expect((await w.forge.getPullRequest(n)).version).toBe(before.version);
+			});
+
+			it("Close round trip", async () => {
+				const w = await world();
+				const n = await w.seedPullRequest({ head: "feat/x", author: BOT_LOGIN });
+
+				await w.forge.closePullRequest(n);
+				const closed = await w.forge.getPullRequest(n);
+				expect(closed).toMatchObject({ state: "closed", merged: false });
+
+				await w.forge.closePullRequest(n);
+				const again = await w.forge.getPullRequest(n);
+				expect(again).toMatchObject({ state: "closed", merged: false });
+				expect(again.version).toBe(closed.version);
+			});
+
+			it("requestReviewers records logins", async () => {
+				const w = await world();
+				const n = await w.seedPullRequest({ head: "feat/q" });
+
+				await w.forge.requestReviewers(n, ["alice", "bob"]);
+
+				expect((await w.reviewersOf(n)).sort()).toEqual(["alice", "bob"]);
+			});
+
+			it("requestReviewers with no logins does nothing", async () => {
+				const w = await world();
+				const n = await w.seedPullRequest({ head: "feat/q0" });
+				await w.forge.requestReviewers(n, []);
+				expect(await w.reviewersOf(n)).toEqual([]);
+			});
+
 			it("head filter returns only the matching pull request", async () => {
 				const w = await world();
 				const a = await w.seedPullRequest({ head: "feat/one" });

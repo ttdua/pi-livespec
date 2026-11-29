@@ -181,6 +181,47 @@ describe("gitea adapter", () => {
 		});
 	});
 
+	describe("draft pull requests", () => {
+		it("Draft as WIP prefix", async () => {
+			const w = await world();
+			const created = await w.forge.createPullRequest({ head: "feat/a", base: "main", title: "Rate limit", body: "b", draft: true });
+			expect(created).toMatchObject({ title: "WIP: Rate limit", draft: true });
+			expect(await w.titleOf(created.number)).toBe("WIP: Rate limit");
+		});
+
+		it("Ready removes the prefix", async () => {
+			const w = await world();
+			const n = await w.seedPullRequest({ head: "feat/b", title: "WIP: Rate limit" });
+			expect((await w.forge.getPullRequest(n)).draft).toBe(true);
+
+			const ready = await w.forge.markReady(n);
+
+			expect(ready).toMatchObject({ title: "Rate limit", draft: false });
+			expect(await w.titleOf(n)).toBe("Rate limit");
+		});
+
+		it("Title kept as draft", async () => {
+			const w = await world();
+			const n = await w.seedPullRequest({ head: "feat/c", title: "WIP: Rate limit" });
+			const read = await w.forge.getPullRequest(n);
+
+			const result = await w.forge.updatePullRequest(n, { title: "Rate limit v2" }, read.version);
+
+			expect(result.status).toBe("written");
+			expect(await w.titleOf(n)).toBe("WIP: Rate limit v2");
+		});
+
+		it("[WIP] counts as a draft and a title update on a ready pull request stays plain", async () => {
+			const w = await world();
+			const a = await w.seedPullRequest({ head: "feat/d", title: "[wip] x" });
+			const b = await w.seedPullRequest({ head: "feat/e", title: "x" });
+			expect((await w.forge.getPullRequest(a)).draft).toBe(true);
+			const read = await w.forge.getPullRequest(b);
+			await w.forge.updatePullRequest(b, { title: "y" }, read.version);
+			expect(await w.titleOf(b)).toBe("y");
+		});
+	});
+
 	describe("with content_version", () => {
 		it("versions are cv:<n>", async () => {
 			const w = await world();
