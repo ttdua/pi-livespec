@@ -150,9 +150,9 @@ Dùng cho mọi change thêm hoặc đổi hành vi. Một change = một issue 
 | `shape` | agent phỏng vấn bạn | self gate (chỉ check) |
 | `define` | agent viết proposal và phần thay đổi spec | **human gate** |
 | `plan` | agent chia việc thành unit | self gate, **human** khi escalate |
-| `build` | agent (hoặc child implementer) build từng unit | mọi unit được tick kèm receipt |
+| `build` | agent (hoặc child implementer) build từng unit; draft pull request mở ở lần push đầu tiên | mọi unit được tick kèm receipt |
 | `review` | reviewer, verifier, agent sửa | self gate (`review-clean`) |
-| `ship` | agent điền bảng durable docs và mở PR | **human gate**, rồi `change_ship` |
+| `ship` | agent điền bảng durable docs và đưa draft pull request sang ready | **human gate**, rồi `change_ship` |
 | `close` | bạn merge PR; agent đóng issue | `change_close` |
 
 ### 1. Shape: nói điều bạn muốn
@@ -206,6 +206,12 @@ Với mỗi unit sẵn sàng, card ghi `Build U<n>`. Vòng lặp là:
 2. Agent (hoặc child implementer) viết test và code trong phạm vi `Files` của unit rồi commit.
 3. `unit_finish U<n>` chạy lại `Verify`. Khi **xanh** (pass), livespec ghi receipt có cả hai SHA và exit code, rồi tick unit.
 
+**Draft pull request.** Approve plan gate chính là sự cho phép push. `change_push` đầu tiên trong `build` push branch, mở một draft pull request (trên Gitea, title có tiền tố `WIP: `), ghi `PR: #<n>` lên issue và đăng status comment. Các lần push sau diễn ra theo milestone, không theo từng commit: sau khi một unit xong (card nêu việc push khi còn unit đã xong chưa được push), hoặc bất cứ lúc nào bạn muốn CI chạy trên phần đang làm dở.
+
+Mỗi lần push render lại body của pull request (checklist unit, mỗi unit một `<details>` gập lại, và `Refs #<issue>`) và sửa tại chỗ một status comment: bảng unit với trạng thái, commit, bằng chứng verify và CI run, cùng 15 milestone gần nhất. Mọi commit của unit mang `Livespec-Unit: U<n>`; `unit_finish` từ chối nếu thiếu, và receipt liệt kê các commit của unit.
+
+Feedback trên draft trong lúc build thành finding của unit. Check fail sẽ chặn unit của nó cho đến khi pass ở lần push sau; comment thành câu hỏi. Finding không thuộc unit nào được xử lý bằng một unit thêm qua `unit_amend --add` (`Fixes: finding:<ref>:<index>`), hoặc phản bác. Change vẫn ở `build`.
+
 Bạn không cần làm gì ở đây, trừ khi có thứ chờ bạn:
 
 - **Một lần thử thất bại** được đếm. Sau `loops.unit_attempts` (3) lần thất bại, hoặc hai lần thất bại giống hệt nhau liên tiếp, unit bị `BLOCKED` và agent gửi **stuck report** ([Stuck report](#stuck-report-chọn-lối-ra)).
@@ -229,15 +235,15 @@ Review gate là `self`: pass khi vòng review gần nhất chạy tại `HEAD` h
 
 Agent điền bảng `## Durable docs` bằng `docs_table` (file nào trong `spec.md`, `product.md`, `glossary.md`, `constraints.md`, `decisions/` đã được cập nhật, và lý do các file còn lại không cần), rồi request **ship gate**: xem [Ship gate](#ship-gate-đã-sẵn-sàng-publish-chưa).
 
-Sau khi bạn duyệt, agent chạy `change_ship`. Tool này push commit đã review và mở một pull request ghi `Refs #<issue>`. Nó không bao giờ viết closing keyword, nên forge không tự đóng issue khi merge.
+Sau khi bạn duyệt, agent chạy `change_ship`. Tool này push commit đã review, đưa draft sang ready và request reviewer liệt kê trong `ship.reviewers` (login của agent được bỏ qua). Nó không bao giờ mở pull request thứ hai. Body ghi `Refs #<issue>` và không bao giờ có closing keyword, nên forge không tự đóng issue khi merge. Change đã tới `ship` mà chưa có draft (được bắt đầu trước phiên bản này) sẽ nhận một pull request ready từ `change_ship`, như trước đây.
 
-**Feedback trên pull request.** Review comment của người có quyền write và CI check fail được tự động kéo về khi bắt đầu session và khi chạy `/livespec next`. Chúng đưa change về `review`; agent sửa trên cùng branch, review gate pass lại, và `change_push` cập nhật pull request. Nếu bản sửa chạm vào `specs/`, ship gate được hỏi lại.
+**Feedback trên pull request.** Review comment của người có quyền write và CI check fail được tự động kéo về khi bắt đầu session và khi chạy `/livespec next`, từ `build` trở đi. Trong `build` chúng thành finding của unit (xem bước 5). Trong `ship` chúng đưa change về `review`; agent sửa trên cùng branch, review gate pass lại, và `change_push` cập nhật pull request. Nếu bản sửa chạm vào `specs/`, ship gate được hỏi lại.
 
 ### 8. Close
 
 **Bạn merge pull request trên forge.** livespec không bao giờ merge. Ở lần refresh tiếp theo, card ghi chuyển sang `close`, và agent chạy `change_close`: đăng bản tóm tắt, tick change trong initiative (nếu có) và đóng issue.
 
-Để bỏ change, hãy đóng pull request mà không merge, rồi bảo agent chạy `change_close --abandon <reason>`. (Change bị bỏ qua lựa chọn D của [Luồng 4](#luồng-4-phát-hiện-dependency-giữa-lúc-build) có thể abandon mà không cần pull request.)
+Để bỏ change, hãy đóng pull request mà không merge, rồi bảo agent chạy `change_close --abandon <reason>`. `change_close --abandon` tự đóng draft pull request của change, nhưng không bao giờ đóng pull request ready: bạn hãy đóng cái đó trước. (Change bị bỏ qua lựa chọn D của [Luồng 4](#luồng-4-phát-hiện-dependency-giữa-lúc-build) có thể abandon mà không cần pull request.)
 
 ## Human gate: đọc gì và trả lời thế nào
 
@@ -399,7 +405,7 @@ Các quy tắc quyết định comment của bạn có được tính không:
 1. **Durable docs**: mỗi dòng `updated` ghi một file có trong diff; mỗi dòng `not needed` có lý do mà bạn đồng ý.
 2. **Finding bị tranh chấp và bị phản bác**: bạn là người phân xử. Nếu bạn đứng về phía reviewer, hãy request changes.
 3. **Follow-up**: tạo issue cho các finding ngoài phạm vi mà bạn muốn giữ.
-4. **Bản thân diff** trên branch, vì pull request chưa tồn tại.
+4. **Bản thân diff** trên branch và draft pull request của nó (checklist unit và CI cũng nằm ở đó).
 
 **Trả lời:** approve, rồi bảo agent ship. Approval gắn với `HEAD` đã review; một commit sau đó (trừ clean merge của integration branch) cần review lại.
 
@@ -434,7 +440,7 @@ Dùng cho lỗi chính tả, bug nhỏ khôi phục hành vi đã có trong spec
 1. **Bắt đầu:** bảo agent bắt đầu một fix, ví dụ "sửa lỗi chính tả trong README theo dạng small fix". Agent chạy `fix_start <slug>` từ tree sạch trên integration branch, tạo `fix/<slug>`. (Branch bạn tự tạo với tên đó cũng được tính.)
 2. **Sửa:** agent sửa code, test và, nếu cần, living spec, rồi commit.
 3. **Kiểm tra lane:** card hiển thị kết quả lane sau mỗi commit. Fix phải giữ ở mức **small**: tối đa 3 file và 100 dòng thay đổi, không thêm hay bỏ requirement hoặc scenario, không tạo capability mới, không sửa `specs/constraints.md` hay `specs/decisions/`.
-4. **Ship:** agent chạy `fix_ship`. Tool này chạy `testCommand`, từ chối nếu lệnh không exit 0, push `fix/<slug>` và mở (hoặc cập nhật) một pull request kèm kết quả test và quyết định lane.
+4. **Ship:** agent chạy `fix_ship`. Tool này chạy `testCommand`, từ chối nếu lệnh không exit 0, push `fix/<slug>` và mở (hoặc cập nhật) một pull request kèm kết quả test và quyết định lane. Dòng đầu tiên của body là dòng trạng thái (`Status: tests passed at <sha> · lane <outcome>`); small fix không có status comment.
 5. **Bạn review và merge** pull request trên forge.
 
 **Khi fix vượt quá lane**, card báo nó buộc phải thành một change đầy đủ. Bảo agent chạy `change_new <name> --from-fix`: issue được tạo ở `define`, các commit được giữ, và branch được đổi tên thành `livespec/<name>`. Tiếp tục với [Luồng 1](#luồng-1-một-change-đầy-đủ) từ bước 3.
@@ -558,6 +564,7 @@ Config project: `.pi/livespec/config.yaml`. Config user: `~/.pi/agent/livespec/c
 | `host`, `githubHosts`, `giteaUrl` | project | — | host của forge tự host |
 | `integrationBranch` | project | default branch của forge | branch mà change tạo ra từ đó và merge vào |
 | `testCommand` | project | — | lệnh `fix_ship` chạy; bắt buộc cho small-fix lane |
+| `ship.reviewers` | project | `[]` | login được request làm reviewer khi `change_ship` đưa pull request sang ready |
 | `verify.setup` | project | symlink `node_modules`, `.venv`, `vendor` | lệnh chuẩn bị worktree tạm cho Verify |
 | `verify.timeout` | project | `600` | số giây cho mỗi lần chạy Verify |
 | `interaction.adapter` | project, rồi user | `[in-session]` | approver chain theo thứ tự: `in-session`, `forge` |
