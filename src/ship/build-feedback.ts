@@ -12,6 +12,7 @@ import { CHECK_PREFIX, normalizeLocation, unitOwning } from "../review/route.ts"
 import { answeredFindingKeys, changeLevelFindings, checkPassedKey, current, findingKey, findingSummaryComment, type FindingSummaryData, PULL_REQUEST, unresolvedBlocking, type UnresolvedFinding } from "../subagents/records.ts";
 import type { Finding } from "../subagents/roles.ts";
 import { sha256 } from "../subagents/source-kit.ts";
+import { latestLaneClose } from "../subagents/state.ts";
 import type { ApproverCtx } from "../tools/approver-for.ts";
 import { afterForgeWrite } from "../tools/guard.ts";
 import { runSpecQuestion, type SpecQuestionParams } from "../tools/spec-question.ts";
@@ -30,12 +31,31 @@ type Units = { all: { id: string; files: string[] }[]; pending: Set<string> };
 /** Every unit with its `Files` (the owner of a path), and the pending ones (the only route targets). */
 const unitsOf = (state: ChangeState): Units => ({ all: state.change.units.map((u) => ({ id: u.id, files: u.files })), pending: new Set(state.change.units.filter((u) => !u.done).map((u) => u.id)) });
 
-/** The unit of the newest trailered commit at or before the pushed head; undefined without `Base` or when git cannot say. */
+/** The merged lane heads the ledger records, each with its lane base, that the pushed head contains. */
+async function mergedLanes(t: Target): Promise<{ base: string; head: string }[]> {
+	const lanes: { base: string; head: string }[] = [];
+	for (const unit of new Set(t.state.marked.filter((m) => m.kind === "lane").map((m) => (m.data as { unit?: string } | null)?.unit))) {
+		const close = unit === undefined ? undefined : latestLaneClose(t.state.marked, unit);
+		if (close?.data.outcome !== "merged" || close.data.head === undefined) continue;
+		if (await t.session.git.isAncestor(close.data.head, t.pushedHead)) lanes.push({ base: close.data.base, head: close.data.head });
+	}
+	return lanes;
+}
+
+/**
+ * The unit of the newest trailered commit reachable from the pushed head through first parents and through the
+ * second parent of each recorded lane merge; undefined without `Base` or when git cannot say.
+ */
 async function trailerUnit(t: Target): Promise<string | undefined> {
 	const base = t.state.change.header.base;
 	if (base === undefined) return undefined;
 	try {
-		return (await unitCommits(t.session.git, base, t.pushedHead)).filter((c) => c.unit !== undefined).at(-1)?.unit;
+		const own = await unitCommits(t.session.git, base, t.pushedHead);
+		const lane = await Promise.all((await mergedLanes(t)).map((l) => unitCommits(t.session.git, l.base, l.head)));
+		const trailered = new Map([...own, ...lane.flat()].flatMap((c) => (c.unit === undefined ? [] : [[c.sha, c.unit] as const])));
+		// `messages` lists every commit of the range, oldest first, so the last allowed one with a trailer is the newest.
+		const all = await t.session.git.messages(`${base}..${t.pushedHead}`);
+		return all.map((c) => trailered.get(c.sha)).filter((u): u is string => u !== undefined).at(-1);
 	} catch (error) {
 		t.session.record(STEP, `the unit of the failing check stays open: ${error instanceof Error ? error.message : String(error)}`);
 		return undefined;
@@ -103,7 +123,9 @@ function openPullRequestFindings(state: ChangeState, marked: MarkedComment[]): {
 
 /** Check recovery: a scope whose ingested failing `check:<name>` now passes on the pushed head gets an entry without it. */
 function recoveries(state: ChangeState, marked: MarkedComment[], checks: CheckSummary, pushedHead: string): Group[] {
-	const passed = new Set(checks.checks.filter((c) => c.state === "success").map((c) => c.name));
+	// A name that also reports `failure` on this head is still failing, whatever its other runs report.
+	const failing = new Set(checks.checks.filter((c) => c.state === "failure").map((c) => c.name));
+	const passed = new Set(checks.checks.filter((c) => c.state === "success" && !failing.has(c.name)).map((c) => c.name));
 	const groups = new Map<string | undefined, Group>();
 	for (const { unit, open } of openPullRequestFindings(state, marked)) {
 		const name = open.finding.location.startsWith(CHECK_PREFIX) ? open.finding.location.slice(CHECK_PREFIX.length) : undefined;

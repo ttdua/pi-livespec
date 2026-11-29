@@ -252,11 +252,21 @@ const isPullRequest = (d: FindingSummaryData): boolean => d.subject === PULL_REQ
 
 /** The feedback keys that build feedback rounds ingested: the `feedback_keys` of every valid `pull-request` entry. */
 export function pullRequestFeedbackKeys(marked: MarkedComment[]): Set<string> {
-	return new Set(summariesOf(marked).flatMap((s) => (isPullRequest(s.data) ? (s.data.feedback_keys ?? []) : [])));
+	const keys = new Set<string>();
+	for (const s of summariesOf(marked)) {
+		if (!isPullRequest(s.data)) continue;
+		for (const key of s.data.feedback_keys ?? []) {
+			// A recovery entry re-opens its check on that head: a failure after it is new feedback.
+			if (key.startsWith(CHECK_PASSED)) keys.delete(`check:${key.slice(CHECK_PASSED.length)}`);
+			else keys.add(key);
+		}
+	}
+	return keys;
 }
 
 /** The feedback key of a check recovery entry (pull-request-feedback "Build feedback round"): `check-passed:<pushed head>:<name>`. */
-export const checkPassedKey = (head: string, name: string): string => `check-passed:${head}:${name}`;
+const CHECK_PASSED = "check-passed:";
+export const checkPassedKey = (head: string, name: string): string => `${CHECK_PASSED}${head}:${name}`;
 
 /**
  * A later `pull-request` entry resolves a `pull-request` finding of the same scope only as a check recovery: build rounds

@@ -7,6 +7,8 @@ import { pollFeedback } from "../../src/ship/feedback-poll.ts";
 import { finishGateRefusal } from "../../src/subagents/finish-gate.ts";
 import { findingKey, type FindingSummaryData } from "../../src/subagents/records.ts";
 import { runChangePush } from "../../src/tools/change-push.ts";
+import { writeMarked } from "../../src/forge/markers.ts";
+import { BOT_LOGIN } from "../forge/world.ts";
 import { commitAll, withTrailer, writeIn } from "../helpers/repo.ts";
 import { cleanupDirs, textOf, type ToolHarness } from "../tools/helpers.ts";
 import { FORGE_CHAIN, marked, shipReady } from "../tools/ship-fixture.ts";
@@ -149,5 +151,52 @@ describe("build feedback round", () => {
 		expect(await prEntries(h)).toHaveLength(1);
 		expect(await pollFeedback(h.session)).toEqual({ ingested: 0 });
 		expect(parseChange(await h.world.bodyOf(h.n)).questions).toHaveLength(1);
+	});
+
+	test("I4: a failing check is routed to the unit of a lane commit through the recorded lane merge", async () => {
+		const h = await drafted();
+		const branch = h.git("branch", "--show-current");
+		const base = h.git("rev-parse", "HEAD");
+		h.git("switch", "-q", "-c", "lane-U2");
+		await writeIn(h.root, "src/header.ts", "export const h = 1;\n");
+		commitAll(h.root, withTrailer("lane work", "U2"));
+		const laneHead = h.git("rev-parse", "HEAD");
+		h.git("switch", "-q", branch);
+		h.git("merge", "-q", "--no-ff", "-m", "Merge lane U2", "lane-U2");
+		await h.world.postComment(h.n, BOT_LOGIN, writeMarked("lane", "lane.U2", { unit: "U2", path: "/x", branch: "lane-U2", base, closed: true, outcome: "merged", head: laneHead }));
+		await h.session.comments?.invalidate(h.n);
+		await h.session.refresh();
+		const pushed = await push(h);
+		await h.world.seedStatus(pushed, { name: "ci/test", state: "failure" });
+		expect(await pollFeedback(h.session)).toEqual({ ingested: 1 });
+		expect((await prEntries(h))[0]?.data).toMatchObject({ unit: "U2" });
+	});
+
+	test("I4: a same-name success next to a same-name failure is no recovery", async () => {
+		const h = await drafted();
+		const first = await u2Commit(h);
+		await h.world.seedStatus(first, { name: "ci/test", state: "failure" });
+		expect(await pollFeedback(h.session)).toEqual({ ingested: 1 });
+		const second = await u2Commit(h, "export const h = 2;\n");
+		await h.world.seedStatus(second, { name: "ci/test", state: "success" });
+		await h.world.seedStatus(second, { name: "ci/test", state: "failure" });
+		await pollFeedback(h.session);
+		expect((await prEntries(h)).filter((e) => e.data.feedback_keys?.some((k) => k.startsWith("check-passed:")))).toEqual([]);
+		expect(await finishRefusal(h, "U2")).toContain("check:ci/test");
+	});
+
+	test("I4: fail, pass, fail on the same head is ingested again after the recovery", async () => {
+		const h = await drafted();
+		const pushed = await u2Commit(h);
+		await h.world.seedStatus(pushed, { name: "ci/test", state: "failure" });
+		expect(await pollFeedback(h.session)).toEqual({ ingested: 1 });
+		// The same name reports success on the same head: the recovery entry is written.
+		const statuses = (h.world as unknown as { state: { statuses: Map<string, { name: string; state: string }[]> } }).state.statuses;
+		statuses.set(pushed, [{ name: "ci/test", state: "success" }]);
+		expect(await pollFeedback(h.session)).toEqual({ ingested: 0 });
+		expect(await finishRefusal(h, "U2")).toBeUndefined();
+		statuses.set(pushed, [{ name: "ci/test", state: "failure" }]);
+		expect(await pollFeedback(h.session)).toEqual({ ingested: 1 });
+		expect(await finishRefusal(h, "U2")).toContain("check:ci/test");
 	});
 });
