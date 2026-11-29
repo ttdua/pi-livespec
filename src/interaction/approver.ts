@@ -39,7 +39,7 @@ export interface Briefing {
 	watch?: string[];
 	recommended?: string;
 	rationale?: string;
-	author: "agent" | "rule";
+	author: "agent" | "rule" | "stored";
 }
 
 export interface GateSnapshot {

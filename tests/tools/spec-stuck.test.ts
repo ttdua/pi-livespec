@@ -147,7 +147,33 @@ describe("spec_stuck", () => {
 		const data = (await ofKind(h, "request"))[0]?.data as { summary: string; options: { id: string; description?: string }[]; briefing?: unknown };
 		expect(data.summary).toContain("Recommended: A");
 		expect(data.options.map((o) => o.description)).toEqual(["Option A of stuck report S1.", "Option B of stuck report S1."]);
-		expect(data.briefing).toMatchObject({ summary: REPORT.hypothesis, recommended: "A", rationale: "Recommended in stuck report S1.", author: "agent" });
+		expect(data.briefing).toMatchObject({ summary: REPORT.hypothesis, recommended: "A", rationale: "Recommended in stuck report S1.", author: "stored" });
+	});
+
+	test("Old stuck report missing only the rationale", async () => {
+		const h = await change({ config: FORGE_CHAIN });
+		const old = { where: REPORT.where, tried: REPORT.tried, hypothesis: REPORT.hypothesis, options: OPTIONS.slice(0, 2), recommended: "A" };
+		await h.world.postComment(h.n, BOT_LOGIN, writeMarked("stuck", "S1", old));
+		await h.session.comments?.invalidate(h.n);
+		await h.session.refresh();
+		const out = await h.stuck(REPORT);
+		expect(out.isError).toBe(false);
+		const data = (await ofKind(h, "request"))[0]?.data as { options: { description?: string }[]; briefing?: unknown };
+		expect(data.options.map((o) => o.description)).toEqual(OPTIONS.slice(0, 2).map((o) => o.description));
+		expect(data.briefing).toMatchObject({ rationale: "Recommended in stuck report S1.", author: "stored" });
+	});
+
+	test("Old stuck report with all text stored", async () => {
+		const h = await change({ config: FORGE_CHAIN });
+		const old = { where: REPORT.where, tried: REPORT.tried, hypothesis: REPORT.hypothesis, options: OPTIONS.slice(0, 2), recommended: "A", rationale: REPORT.rationale };
+		await h.world.postComment(h.n, BOT_LOGIN, writeMarked("stuck", "S1", old));
+		await h.session.comments?.invalidate(h.n);
+		await h.session.refresh();
+		const out = await h.stuck(REPORT);
+		expect(out.isError).toBe(false);
+		const data = (await ofKind(h, "request"))[0]?.data as { options: { description?: string }[]; briefing?: unknown };
+		expect(data.options.map((o) => o.description)).toEqual(OPTIONS.slice(0, 2).map((o) => o.description));
+		expect(data.briefing).toMatchObject({ rationale: REPORT.rationale, author: "agent" });
 	});
 
 	test("Recommendation is not an answer", async () => {

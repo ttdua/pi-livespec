@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { ApprovalRequest } from "../../src/interaction/approver.ts";
+import type { ApprovalRequest, Briefing } from "../../src/interaction/approver.ts";
 import { BRIEFING_HEADING, briefingLines, ENTRY_LABELS, menuEntries, orderRecommended, titleWithBriefing } from "../../src/interaction/menu.ts";
 
 const request = (over: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
@@ -41,6 +41,17 @@ describe("menuEntries", () => {
 });
 
 describe("titleWithBriefing", () => {
+	test("stored briefing heading", () => {
+		const title = titleWithBriefing(request({ briefing: { summary: "H", author: "stored" } }));
+		expect(title).toContain("Stored agent report (livespec-filled text, advisory)");
+		expect(title).not.toContain("agent-authored");
+	});
+
+	test("unknown author falls back to the agent heading", () => {
+		const title = titleWithBriefing(request({ briefing: { summary: "H", author: "future" as unknown as Briefing["author"] } }));
+		expect(title).toContain("Agent recommendation (agent-authored, advisory)");
+	});
+
 	test("without a briefing the title is the summary", () => {
 		expect(titleWithBriefing(request())).toBe("Approve plan?");
 	});

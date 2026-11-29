@@ -7,7 +7,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { ChangeState } from "../engine/state-types.ts";
 import { type MarkedComment, writeMarked } from "../forge/markers.ts";
-import { type ApprovalRequest, isSubject, type RequestOption, type StuckSnapshot, type Subject } from "../interaction/approver.ts";
+import { type ApprovalRequest, type Briefing, isSubject, type RequestOption, type StuckSnapshot, type Subject } from "../interaction/approver.ts";
 import { neutralise, validateBriefing, validateOptionTexts } from "../interaction/briefing.ts";
 import { openRequestFor, prepareRequest } from "../interaction/requests.ts";
 import type { ApproverCtx } from "./approver-for.ts";
@@ -136,7 +136,14 @@ export function stuckRequest(state: ChangeState, id: string, report: StuckReport
 	const snapshot: StuckSnapshot = { id };
 	const summary = reportSummary(state.issue.number, id, report);
 	const options = report.options.map((o) => (o.description === undefined ? { ...o, description: `Option ${o.id} of stuck report ${id}.` } : o));
-	const briefing = { summary: report.hypothesis, recommended: report.recommended, rationale: report.rationale ?? `Recommended in stuck report ${id}.`, author: "agent" as const };
+	// livespec wrote a fallback text, so the briefing is not purely agent-authored (request-briefing "Briefing placement and author").
+	const hasFilledText = report.rationale === undefined || report.options.some((o) => o.description === undefined);
+	const briefing: Briefing = {
+		summary: report.hypothesis,
+		recommended: report.recommended,
+		rationale: report.rationale ?? `Recommended in stuck report ${id}.`,
+		author: hasFilledText ? "stored" : "agent",
+	};
 	const record = prepareRequest({ kind: "stuck", subject, mode: "blocking", options, head: state.git.head, body: "", snapshot, summary, now, briefing });
 	const phase = state.phase.kind === "ok" ? state.phase.id : "";
 	return { id: record.id, kind: "stuck", subject, record, change: state.issue.number, phase, summary: record.summary, links: [], files: [], mode: "blocking", options, briefing };
