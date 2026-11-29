@@ -4,7 +4,6 @@
 import type { ChangeState } from "../engine/state-types.ts";
 import type { CheckSummary, Forge } from "../forge/types.ts";
 import { reviewPayload } from "../review/payload.ts";
-import { SHIP_PHASE } from "./phase.ts";
 import { renderPullRequest, renderStatus, surfaceInput } from "./pr-surface.ts";
 import type { PublishOutcome } from "./publish-surface.ts";
 
@@ -19,12 +18,12 @@ export function repoUrlOf(state: ChangeState): string | undefined {
 	return url !== undefined && ISSUE_PATH.test(url) ? url.replace(ISSUE_PATH, "") : undefined;
 }
 
-/** Renders from the state, the checks of HEAD (none when they cannot be read) and, in `ship`, the review result. */
+/** Renders from the state, the checks of HEAD (none when they cannot be read) and the latest routed review round. */
 export async function renderSurfaces(forge: Pick<Forge, "whoami" | "getChecks">, state: ChangeState): Promise<Rendered> {
 	const { login } = await forge.whoami();
 	const checks: CheckSummary | undefined = await forge.getChecks(state.git.head).catch(() => undefined);
-	const phase = state.phase.kind === "ok" ? state.phase.id : undefined;
-	const review = phase === SHIP_PHASE ? (reviewPayload(state, NO_FACTS) ?? "") : "";
+	// The review result of the latest routed round, in any phase: change_push in `review` shows it too (pull-request-surface "Pull request body").
+	const review = reviewPayload(state, NO_FACTS) ?? "";
 	const input = { ...surfaceInput(state, checks, repoUrlOf(state)), ...(review.trim() === "" ? {} : { review }) };
 	return { ...renderPullRequest(input), status: renderStatus(input), login };
 }

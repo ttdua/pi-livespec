@@ -244,3 +244,99 @@ describe("I2 the pushed commit is the checked commit", () => {
 		expect(originRefs(h.origin, { ignoreLedger: true })).toBe(refs);
 	});
 });
+
+describe("I7 change_ship publish is resumable", () => {
+	/** A forge whose `method` throws while `fail.on` is true. */
+	function failing(method: string, state: { on: boolean }, when: (args: unknown[]) => boolean = () => true) {
+		return (w: MemoryWorld): Forge =>
+			new Proxy(w.forge, {
+				get: (t, k) => {
+					const v = Reflect.get(t, k) as unknown;
+					if (k === method) {
+						return async (...a: unknown[]) => {
+							if (state.on && when(a)) throw new Error(`${method} failed`);
+							return (v as (...x: unknown[]) => Promise<unknown>).apply(t, a);
+						};
+					}
+					return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+				},
+			});
+	}
+	const statusComments = async (h: ToolHarness, pr: number) => (await h.world.forge.listComments(pr)).filter((c) => c.body.includes("livespec:surface:status"));
+	const retry = async (h: ToolHarness) => {
+		await h.session.comments?.invalidate(h.n);
+		await h.session.refresh();
+		return h.call("change_ship");
+	};
+
+	test("a failed body write posts no ship record and keeps the pull request a draft; the retry finishes", async () => {
+		const state = { on: true };
+		const { h, pr } = await withPrLine({ draft: true, noShipGate: true, forge: failing("updatePullRequest", state) });
+		h.git("push", "-q", "origin", `HEAD:refs/heads/${branchOf(h)}`);
+		await approveShip(h, "a2");
+		const out = await h.call("change_ship");
+		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain("body");
+		expect((await h.world.forge.getPullRequest(pr)).draft).toBe(true);
+		expect(await h.world.forge.listComments(h.n).then((c) => c.filter((x) => x.body.includes("livespec:ship")))).toEqual([]);
+		state.on = false;
+		const again = await retry(h);
+		expect(again.isError, textOf(again)).toBeFalsy();
+		expect(await h.world.forge.listPullRequests({ state: "open" })).toHaveLength(1);
+		expect((await h.world.forge.getPullRequest(pr)).body).toContain("**U1**");
+		expect((await h.world.forge.getPullRequest(pr)).draft).toBe(false);
+		expect(await h.world.forge.listComments(h.n).then((c) => c.filter((x) => x.body.includes("livespec:ship")))).toHaveLength(1);
+	});
+
+	test("a failed ready write on a draft posts no ship record; the retry promotes", async () => {
+		const state = { on: true };
+		const { h, pr } = await withPrLine({ draft: true, noShipGate: true, forge: failing("markReady", state) });
+		h.git("push", "-q", "origin", `HEAD:refs/heads/${branchOf(h)}`);
+		await approveShip(h, "a2");
+		const out = await h.call("change_ship");
+		expect(out.isError).toBe(true);
+		expect((await h.world.forge.getPullRequest(pr)).draft).toBe(true);
+		expect(await h.world.forge.listComments(h.n).then((c) => c.filter((x) => x.body.includes("livespec:ship")))).toEqual([]);
+		state.on = false;
+		const again = await retry(h);
+		expect(again.isError, textOf(again)).toBeFalsy();
+		expect((await h.world.forge.getPullRequest(pr)).draft).toBe(false);
+		expect(await h.world.forge.listComments(h.n).then((c) => c.filter((x) => x.body.includes("livespec:ship")))).toHaveLength(1);
+	});
+
+	test("the status comment is rendered after the ship record: it lists ready for review; a failed status write is reported and a retry of change_push writes it", async () => {
+		const state = { on: true };
+		const h = await shipReady({ forge: failing("createComment", state, ([, body]) => String(body).includes("surface:status")) });
+		const out = await h.call("change_ship");
+		expect(out.isError, textOf(out)).toBeFalsy();
+		expect(textOf(out)).toContain("status comment was not written");
+		const [pr] = await h.world.forge.listPullRequests({ state: "open" });
+		expect(await statusComments(h, pr?.number ?? 0)).toEqual([]);
+		expect(await h.world.forge.listComments(h.n).then((c) => c.filter((x) => x.body.includes("livespec:ship")))).toHaveLength(1);
+		state.on = false;
+		const pushOut = await runChangePush({}, { poll: SKIP });
+		expect(pushOut.isError, pushOut.content[0]?.text).toBeFalsy();
+		const [status] = await statusComments(h, pr?.number ?? 0);
+		expect(status?.body).toContain("ready for review at");
+	});
+
+	test("a successful change_ship leaves one status comment that lists ready for review", async () => {
+		const h = await shipReady();
+		expect((await h.call("change_ship")).isError).toBeFalsy();
+		const [pr] = await h.world.forge.listPullRequests({ state: "open" });
+		const found = await statusComments(h, pr?.number ?? 0);
+		expect(found).toHaveLength(1);
+		expect(found[0]?.body).toContain("ready for review at");
+	});
+
+	test("two status comments: only the oldest is edited", async () => {
+		const h = await shipReady();
+		expect((await h.call("change_ship")).isError).toBeFalsy();
+		const [pr] = await h.world.forge.listPullRequests({ state: "open" });
+		const n = pr?.number ?? 0;
+		const twin = await h.world.forge.createComment(n, "<!-- livespec:surface:status -->\ntwin");
+		const out = await runChangePush({}, { poll: SKIP });
+		expect(out.isError, out.content[0]?.text).toBeFalsy();
+		expect((await h.world.forge.listComments(n)).find((c) => c.id === twin.id)?.body).toContain("twin");
+	});
+});

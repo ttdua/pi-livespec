@@ -23,7 +23,7 @@ async function writeBody(forge: PublishForge, pr: number, rendered: { title: str
 }
 
 const statusComments = (comments: Comment[], login: string): Comment[] =>
-	comments.filter((c) => c.author === login && parseSurface(c.body) === "status").sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
+	comments.filter((c) => c.author === login && parseSurface(c.body) === "status").sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
 async function writeStatus(forge: PublishForge, pr: number, body: string, login: string): Promise<boolean> {
 	for (let attempt = 0; attempt <= RETRIES; attempt++) {
@@ -38,19 +38,26 @@ async function writeStatus(forge: PublishForge, pr: number, body: string, login:
 	return false;
 }
 
-async function attempt(write: () => Promise<boolean>, what: string, problems: string[]): Promise<"written" | "failed"> {
+/** The result of one surface write: written, or why not. A failed write is reported, never thrown. */
+export type SurfaceWrite = { written: true } | { written: false; message: string };
+
+async function attempt(write: () => Promise<boolean>, what: string): Promise<SurfaceWrite> {
 	try {
-		if (await write()) return "written";
-		problems.push(`${what} changed on the forge during both writes`);
+		if (await write()) return { written: true };
+		return { written: false, message: `${what} changed on the forge during both writes` };
 	} catch (error) {
-		problems.push(`${what} write failed: ${describe(error)}`);
+		return { written: false, message: `${what} write failed: ${describe(error)}` };
 	}
-	return "failed";
 }
 
+/** Writes the pull request title and body (versioned, one retry). */
+export const publishBody = (forge: PublishForge, pr: number, rendered: { title: string; body: string }): Promise<SurfaceWrite> => attempt(() => writeBody(forge, pr, rendered), "the pull request body");
+
+/** Edits the oldest own status comment in place, or creates it when none exists. */
+export const publishStatus = (forge: PublishForge, pr: number, status: string, login: string): Promise<SurfaceWrite> => attempt(() => writeStatus(forge, pr, status, login), "the status comment");
+
 export async function publishSurface(forge: PublishForge, pr: number, rendered: { title: string; body: string; status: string }, login: string): Promise<PublishOutcome> {
-	const problems: string[] = [];
-	const body = await attempt(() => writeBody(forge, pr, rendered), "the pull request body", problems);
-	const status = await attempt(() => writeStatus(forge, pr, rendered.status, login), "the status comment", problems);
-	return { body, status, ...(problems.length > 0 ? { message: problems.join("; ") } : {}) };
+	const [body, status] = [await publishBody(forge, pr, rendered), await publishStatus(forge, pr, rendered.status, login)];
+	const problems = [body, status].flatMap((w) => (w.written ? [] : [w.message]));
+	return { body: body.written ? "written" : "failed", status: status.written ? "written" : "failed", ...(problems.length > 0 ? { message: problems.join("; ") } : {}) };
 }
