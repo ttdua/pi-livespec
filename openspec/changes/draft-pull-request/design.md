@@ -79,6 +79,9 @@ Build entries hold only new items, so "a later entry no longer reports it" would
 ### D13 Abandon with a draft
 After a `new-dependency` D/drop, `change_close --abandon` accepts a change whose `PR` line names an own open draft: it comments the reason on the draft and closes it (`closePullRequest`), each step skipped when done, then closes as today. A ready pull request is never closed by the tool; a human closes it first. Freshness (subagent-packets) ignores the status comment and pull request comments already ingested by a build feedback round, since they reach the unit as findings.
 
+### D15 Final-review hardening (apply-time)
+The whole-branch review found boundary bugs; the fixes: one `linkedPullRequest` check (head = `Branch`, base = integration branch, own, `Refs #n`, needed state) before every write to the `PR` line's pull request, re-read before abandon closes it; `change_ship` polls feedback first and refuses on ingest, poll failure or an unreadable commenter permission; every branch push pins the checked SHA (`<sha>:refs/heads/<branch>`, guard accepts only full hex) and re-checks HEAD, branch and ledger tip at the push; the `PR:` line written by `change_ship` itself is excluded from the gate digest comparison; context-aware Markdown neutralizing with GFM-parse assertions; questions reconciled per poll and carrying the comment text; CI provenance through recorded lane merges, recovery only with no same-name failure, re-ingest after recovery; unpushed units `unknown` holds `build`; issue titles stripped of `WIP:`/`[WIP]`; `change_ship` split into check, push and resumable publish steps, `ship` record only after a written body and a ready read, status rendered after the record; abandon reason escaped; D/drop follow-up with a ready PR says to close it first.
+
 ## Risks / Trade-offs
 
 - [The pull request lags the ledger between milestones] → the next step names `change_push` after every tick; the full state is always in the ledger.

@@ -5,7 +5,7 @@ The engine SHALL build `changeState` only from the change issue, the pull reques
 - from the issue: the phase label, the parsed body, own marked comments, unit status lines and Questions;
 - from the ledger: its entries, read from the local ref without fetching except for the first fetch of ledger-store "Ledger fetched before use", and whether a sync is pending;
 - from the pull request: its number, its state, whether it is merged and when, and whether it is a draft;
-- from git: the current branch, HEAD, a clean or dirty tree, the diff of `specs/` from `Base` to HEAD, the pushed head `refs/remotes/origin/<branch>` when it exists, and the done units whose latest receipt's `post.sha` is not an ancestor of the pushed head (**unpushed units**).
+- from git: the current branch, HEAD, a clean or dirty tree, the diff of `specs/` from `Base` to HEAD, the pushed head `refs/remotes/origin/<branch>` when it exists, and the done units whose latest receipt's `post.sha` is not an ancestor of the pushed head (**unpushed units**); when the pushed head is unknown or an ancestry check fails, the unpushed units SHALL be **unknown**, never an empty list.
 
 From the own records, the own marked comments and ledger entries merged as ledger-store "Ledger records in the change state" defines, it SHALL derive pending approver requests, gate results, the unit lock with frozen and stale units, stale phases, an unanswered stuck report, the `change_iterations` state, started units, receipts, unit attempts, blocked units, receipted units that are not yet ticked, and the items of the latest `incomplete` comment. It MUST NOT use session memory as a source of state. When the forge is in read-only mode, the state MUST be built from cached data and marked stale. A `PR` line whose pull request cannot be read SHALL leave the pull request state absent and add a warning naming it. A pending ledger sync SHALL add a warning.
 
@@ -63,7 +63,7 @@ From the own records, the own marked comments and ledger entries merged as ledge
 14. in a `per: unit` phase, a started unit: finish it with `unit_finish`;
 15. in a `per: unit` phase, a receipted unit that is not ticked: run `unit_finish` again;
 16. in `build`, `review` and `ship`, the `change_sync` step of change-initiatives "Sync with the integration branch";
-17. in `build`, while the forge is writable: no `PR` line, open the draft pull request with `change_push`; a draft pull request with unpushed units, push them with `change_push`;
+17. in `build`, while the forge is writable: no `PR` line, open the draft pull request with `change_push`; a draft pull request with unpushed units, push them with `change_push`; unknown unpushed units, or a `PR` line whose pull request cannot be read: say what is unknown and to run `change_push` (or fetch), and report no advance; a ready pull request in `build`: say to convert it back to a draft on the forge, and report no advance;
 18. in `build`, the next pending unit whose `Depends` are done, or the units waiting on `Depends` when none is ready; when no unit is pending and a change-level pull request finding (review-findings "Pull request findings during build") is unresolved, name the finding, `unit_amend --add` and `finding_rebut`, and report no advance;
 19. in `review`, the review steps of review-phase "Review next steps";
 20. in `ship`, the steps of ship-phase "Ship next steps", and in `close`, the steps of change-close "Close next steps";
@@ -108,6 +108,10 @@ In the last phase of the flow, once no earlier rule applies, the sentence MUST s
 #### Scenario: Push after a finished unit
 - **WHEN** the change is in `build`, `PR: #41` is a draft, U1 was just ticked and is unpushed, and U2 is ready
 - **THEN** the next sentence says to push the finished units with `change_push`
+
+#### Scenario: Unknown pushed state holds build
+- **WHEN** every unit is done, `PR: #41` is a draft, and the clone has no `origin/<branch>` ref
+- **THEN** the next step says the pushed state is unknown and names `change_push`, and no advance is reported
 
 #### Scenario: Read-only forge skips the draft step
 - **WHEN** the change is in `build` with no `PR` line, the forge is read-only, and U1 is ready

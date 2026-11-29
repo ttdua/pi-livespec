@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Feedback poll
-The system SHALL poll pull request feedback at `session_start` after the approval poll, when `/livespec next` runs, and first in `change_push`. A poll SHALL run only when the change is in `build` or `ship`, its `PR` line names an open pull request that is not merged, the pushed head is known, the tree is clean, the forge is writable, and no review round is unrouted, except an unrouted feedback round whose `stale` comment or move to `review` is missing, which the poll SHALL finish. In `review` the poll SHALL NOT run, because a review round reads the change then. Concurrent callers in one session SHALL share one run. A failed poll SHALL be recorded and MUST NOT fail the hook or command; `change_push` SHALL refuse after a failed poll.
+The system SHALL poll pull request feedback at `session_start` after the approval poll, when `/livespec next` runs, and first in `change_push`. A poll SHALL also run first in `change_ship`. A poll SHALL run only when the change is in `build` or `ship`, its `PR` line names an open pull request that is not merged, the pushed head is known, the tree is clean, the forge is writable, and no review round is unrouted, except an unrouted feedback round whose `stale` comment or move to `review` is missing, which the poll SHALL finish. In `review` the poll SHALL NOT run, because a review round reads the change then. Concurrent callers in one session SHALL share one run. A failed poll SHALL be recorded and MUST NOT fail the hook or command; `change_push` SHALL refuse after a failed poll.
 
 #### Scenario: Not in ship
 - **WHEN** the change is in `plan` and a human commented on a pull request from its branch
@@ -20,7 +20,7 @@ The system SHALL poll pull request feedback at `session_start` after the approva
 - **THEN** the failure is recorded, the session starts, and the phase card is shown
 
 ### Requirement: Human voices
-A pull request comment, review or review comment SHALL be the plugin's own when its author is the current login and its body holds a livespec marker or a surface marker (see forge-markers "Surface markers"); every other one SHALL be a human voice. A human voice SHALL count only when its author has `write` or `admin` permission, read once per author per poll and failing closed. Own items MUST NOT become feedback.
+A pull request comment, review or review comment SHALL be the plugin's own when its author is the current login and its body holds a livespec marker or a surface marker (see forge-markers "Surface markers"); every other one SHALL be a human voice. A human voice SHALL count only when its author has `write` or `admin` permission, read once per author per poll. A failed permission read SHALL make the poll fail, so `change_push` and `change_ship` refuse; it MUST NOT count as no permission. Own items MUST NOT become feedback.
 
 #### Scenario: Shared account
 - **WHEN** the human uses the same account as the plugin and writes a review comment without a marker
@@ -71,7 +71,7 @@ When a poll in `build` finds items not yet ingested, it SHALL route each item's 
 - a conversation comment or a review body (`needs-decision`): no unit; a non-blocking question SHALL be raised for it as finding-routing "Route effects" raises one for a `question` route, naming `finding:<ref>:<index>`;
 - any other item: no unit.
 
-When a check that an earlier build feedback round ingested as failing reports `success` on the current pushed head, the poll SHALL append a `finding-summary` entry with `subject: pull-request`, `completed: true` and no finding at `check:<name>`, for the same unit or no unit as the earlier entry, so the finding is resolved (see review-findings "Resolution by review"). Entries with `subject: pull-request` SHALL NOT count as unit reviews for `unit_finish`.
+A failing check SHALL be routed by the `Livespec-Unit` trailer of the newest commit reachable from the pushed head through first parents and through the second parent of each lane merge recorded for the change, so lane commits count. When a check that an earlier build feedback round ingested as failing reports `success` on the current pushed head and no check of the same name on that head reports `failure`, the poll SHALL append a `finding-summary` entry with `subject: pull-request`, `completed: true` and no finding at `check:<name>`, for the same unit or no unit as the earlier entry, so the finding is resolved (see review-findings "Resolution by review"). Entries with `subject: pull-request` SHALL NOT count as unit reviews for `unit_finish`. A check that fails again on a pushed head after a recovery entry SHALL be ingested again. Each poll SHALL reconcile questions: a `needs-decision` finding of a `pull-request` entry with no question naming it SHALL get one, so a crash after the append loses no question. The question text SHALL hold the finding's evidence (the human text, wrapped as untrusted), not only its location.
 
 #### Scenario: Failing check blocks its unit
 - **WHEN** the change is in `build`, U2 is started, the newest trailered commit at the pushed head carries `Livespec-Unit: U2`, and `ci/test` fails
@@ -88,6 +88,18 @@ When a check that an earlier build feedback round ingested as failing reports `s
 #### Scenario: Review comment on a done unit
 - **WHEN** a writer leaves a review comment at `src/limit.ts:12` and U1, whose `Files` list `src/limit.ts`, is done
 - **THEN** the finding is in a `pull-request` entry with no unit
+
+#### Scenario: Question recovered after a crash
+- **WHEN** a build round appended a `needs-decision` finding and the session ended before the question was written
+- **THEN** the next poll raises one question naming the finding, holding the comment text
+
+#### Scenario: Same-name check still failing
+- **WHEN** U2's `check:ci/test` finding is open and the pushed head reports `ci/test` twice, once `success` and once `failure`
+- **THEN** no recovery entry is appended
+
+#### Scenario: Lane commit routes the check
+- **WHEN** U2 ran in a lane whose commits carry `Livespec-Unit: U2`, the lane merge is HEAD and `ci/test` fails
+- **THEN** the finding is routed to U2
 
 #### Scenario: Not a unit review
 - **WHEN** U1 needs a unit review and the only entry for U1 at HEAD has subject `pull-request`

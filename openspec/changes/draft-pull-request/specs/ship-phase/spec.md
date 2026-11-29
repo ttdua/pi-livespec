@@ -12,7 +12,7 @@
 
 When the freshness condition is the only reason to refuse, `change_ship` SHALL write a `stale` comment listing `ship`, so the next step asks for the ship gate again, and SHALL do nothing else.
 
-When nothing refuses, `change_ship` SHALL first sync the change's ledger (see ledger-store "Ledger sync"); when the result is not `synced`, it MUST refuse, naming the cause, and push and open nothing. Otherwise it SHALL push the branch through `guardedPush`, then:
+When nothing refuses, `change_ship` SHALL poll pull request feedback for the pull request its `PR` line names (see pull-request-feedback "Feedback poll") and MUST refuse, pushing and promoting nothing, when the poll fails, ingests new feedback, or cannot read the permission of a commenter. It SHALL then sync the change's ledger (see ledger-store "Ledger sync"); when the result is not `synced`, it MUST refuse, naming the cause, and push and open nothing. The commit it checked SHALL be the commit it pushes (command-guards "Guarded push", pinned refspec), and it MUST refuse when HEAD, the branch or the ledger tip changed since the checks. A `PR:` line `change_ship` wrote itself, on the no-`PR` path, MUST NOT count as a change of the gate digest. Otherwise it SHALL push the branch through `guardedPush`, then:
 - **with a `PR` line**: write the rendered body and status comment (pull-request-surface "Pull request rendering on push"), make the pull request ready with `markReady` when it is a draft, and request a review from each login of the project config `ship.reviewers` other than the current login. It MUST NOT open another pull request. A failed reviewer request SHALL be named in the tool result and MUST NOT fail the ship;
 - **without a `PR` line** (a change that reached `ship` before draft pull requests existed): open exactly one pull request, not a draft, from the change branch to the integration branch, with the rendered body, and write `PR: #<n>` in the ownership lines. An open pull request the current account opened with `Refs #<change>` SHALL be adopted instead of opening a second one, and made ready when it is a draft. Reviewers SHALL be requested as above, and the status comment posted.
 
@@ -74,12 +74,24 @@ The pull request body SHALL be the one pull-request-surface "Pull request body" 
 - **WHEN** every other refusal condition is false and `origin` rejects or cannot be reached for the ledger push
 - **THEN** `change_ship` refuses, naming the ledger sync, and pushes no branch and opens no pull request
 
+#### Scenario: Feedback after the last build push
+- **WHEN** the ship gate is approved, `PR: #41` names a draft, and after the last poll a writer commented on pull request 41
+- **THEN** `change_ship` ingests the comment as a feedback round, refuses, and pull request 41 stays a draft
+
+#### Scenario: Retry after PR line written
+- **WHEN** a previous `change_ship` on the no-`PR` path wrote `PR: #41` and failed before the `ship` record
+- **THEN** a second `change_ship` does not refuse as stale for that line and posts the `ship` record
+
+#### Scenario: HEAD moved during the checks
+- **WHEN** a commit lands on the change branch after `change_ship` checked HEAD and before the push
+- **THEN** `change_ship` refuses, naming both commits, and pushes nothing
+
 #### Scenario: Ship gate not approved
 - **WHEN** the ship gate has no valid approved result
 - **THEN** `change_ship` refuses, naming the ship gate
 
 ### Requirement: Push tool
-`change_push` SHALL first poll pull request feedback (see pull-request-feedback) and refuse when the poll fails or ingests new feedback in `ship`. It SHALL refuse, pushing nothing, unless the change is in `build`, `review` or `ship`, the tree is clean, the current branch is the issue's `Branch` line, the ledger sync result is `synced` (see ledger-store "Ledger sync"), and no commit message from the pushed head (or from `Base` when nothing is pushed) to HEAD holds a closing reference. The approved plan gate that moved the change into `build` SHALL be the permission to push the change branch; nothing SHALL be pushed in an earlier phase. It SHALL then act by the state of the pull request:
+`change_push` SHALL first poll pull request feedback (see pull-request-feedback) and refuse when the poll fails or ingests new feedback in `ship`. It SHALL push the commit it checked (pinned refspec) and refuse when HEAD, the branch or the ledger tip changed since the checks. It SHALL refuse, pushing nothing, unless the change is in `build`, `review` or `ship`, the tree is clean, the current branch is the issue's `Branch` line, the ledger sync result is `synced` (see ledger-store "Ledger sync"), and no commit message from the pushed head (or from `Base` when nothing is pushed) to HEAD holds a closing reference. The approved plan gate that moved the change into `build` SHALL be the permission to push the change branch; nothing SHALL be pushed in an earlier phase. It SHALL then act by the state of the pull request:
 
 - **No `PR` line**: only in `build`, otherwise it refuses and names `change_ship`. It SHALL refuse when an open pull request from the change branch exists that the current account did not open or whose body lacks `Refs #<change>`, naming it. It SHALL push through `guardedPush`, open a draft pull request from the change branch to the integration branch with the rendered body (or adopt the open own one with `Refs #<change>`), write `PR: #<n>`, and post the status comment. Each step SHALL be skipped when already done, so a retry resumes.
 - **A draft pull request**, open and not merged: HEAD MUST descend from the pushed head. It SHALL push through `guardedPush` and render the body and status comment. The reviewed HEAD, `Files` and `durable-docs` conditions MUST NOT apply, in any phase, because `change_ship` checks them before the draft becomes ready; no `ship` record SHALL be posted.
