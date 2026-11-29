@@ -38,23 +38,20 @@ function dropChosen(state: Pick<ChangeState, "marked">): boolean {
 
 const ABANDON_SURFACE = "abandon";
 
-/** The refusal when the open draft named by the `PR` line is not the current account's own (read-only), else undefined. */
-export async function ownDraftRefusal(forge: Pick<Forge, "getPullRequest" | "whoami">, number: number): Promise<string | undefined> {
-	const [pr, me] = await Promise.all([forge.getPullRequest(number), forge.whoami()]);
-	return pr.author === me.login ? undefined : `draft pull request #${number} was not opened by ${me.login}; a human closes it on the forge first.`;
-}
-
 /**
  * Comments the abandon reason on the open draft (once: an own `abandon` surface comment counts as done) and closes it.
  * A pull request already closed gets neither, so a retry after the close adds no comment.
  */
-export async function closeDraft(forge: Pick<Forge, "getPullRequest" | "listComments" | "createComment" | "closePullRequest" | "whoami">, number: number, reason: string): Promise<void> {
+export async function closeDraft(forge: Pick<Forge, "getPullRequest" | "listComments" | "createComment" | "closePullRequest" | "whoami">, number: number, reason: string, recheck: () => Promise<string | undefined>): Promise<void> {
 	if ((await forge.getPullRequest(number)).state === "closed") return;
 	const { login } = await forge.whoami();
 	const comments = await forge.listComments(number);
 	if (!comments.some((c) => c.author === login && parseSurface(c.body) === ABANDON_SURFACE)) {
 		await forge.createComment(number, writeSurface(ABANDON_SURFACE, `Change abandoned, so this draft is closed without merge: ${reason.trim()}`));
 	}
+	// Read again right before the close: a human may have made the draft ready meanwhile (pull-request-surface "Linked pull request").
+	const refused = await recheck();
+	if (refused !== undefined) throw new Error(refused);
 	await forge.closePullRequest(number);
 }
 

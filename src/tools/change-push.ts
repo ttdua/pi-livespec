@@ -10,6 +10,7 @@ import type { ChangeState } from "../engine/state-types.ts";
 import { withEvidenceLock } from "../evidence/lock.ts";
 import { untrusted } from "../hooks/phase-card.ts";
 import type { Session } from "../hooks/session.ts";
+import { baseOf, linkedPullRequest } from "../ship/linked-pull-request.ts";
 import { settleLedger } from "../ship/ledger-settle.ts";
 import { pollFeedback } from "../ship/feedback-poll.ts";
 import { SHIP_PHASE } from "../ship/phase.ts";
@@ -106,6 +107,10 @@ async function push(deps: { poll: ShipPoll }): Promise<ToolResult<undefined>> {
 	const synced = phaseRefusal(fresh.state);
 	if (synced !== undefined) return refusePush(synced);
 	const mode = modeOf(fresh.state, fresh.state.phase.kind === "ok" ? fresh.state.phase.id : "");
+	if (mode === "draft" || mode === "ready") {
+		const linked = await linkedPullRequest(w.forge, fresh.state, { login: (await w.forge.whoami()).login, base: await baseOf(w.session), need: mode });
+		if ("refused" in linked) return refusePush(linked.refused);
+	}
 	if (mode === "open") return openDraftMode(w, fresh.state, branchPusher(w));
 	if (mode === "draft") return pushDraftMode(w, fresh.state, branchPusher(w));
 	if (mode === "ready") return pushReadyMode(w, fresh.state, branchPusher(w));

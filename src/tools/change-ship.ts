@@ -5,7 +5,6 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { messageOf } from "../core/messages.ts";
-import { integrationBranch } from "../engine/git.ts";
 import { validApproval } from "../engine/locks.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import { withEvidenceLock } from "../evidence/lock.ts";
@@ -18,7 +17,8 @@ import { durableDocsRule } from "../ship/durable-docs.ts";
 import { shipStaleness, writerVoices } from "../ship/freshness.ts";
 import { SHIP_PHASE } from "../ship/phase.ts";
 import { settleLedger } from "../ship/ledger-settle.ts";
-import { linkedPullRequest, openOrAdoptPullRequest } from "../ship/open-pull-request.ts";
+import { baseOf, linkedPullRequest } from "../ship/linked-pull-request.ts";
+import { openOrAdoptPullRequest } from "../ship/open-pull-request.ts";
 import { promote } from "../ship/promote.ts";
 import { publishSurface } from "../ship/publish-surface.ts";
 import { renderSurfaces, surfaceNote } from "../ship/render-surface.ts";
@@ -79,16 +79,10 @@ async function freshnessRefusal(s: Ship, login: string): Promise<ToolResult<unde
 	return toolResult(withStep(s.w.session, `${TOOL} refused as stale: ${untrusted(staleness.reason)}. A stale comment lists ${SHIP_PHASE}; request the ship gate again. Nothing was pushed or opened.`), undefined, true);
 }
 
-/** The integration branch the pull request is opened against; undefined when unknown. */
-async function baseBranch(s: Ship): Promise<string | undefined> {
-	const project = s.w.session.config.project;
-	return project === null ? undefined : integrationBranch(project, s.w.session.git);
-}
-
 /** The pull request to promote: the named, adopted or newly opened one (ready), or the failure. */
 async function pullRequestToShip(s: Ship, login: string, rendered: { title: string; body: string }, linked: PullRequest | undefined): Promise<{ pr: PullRequest; verb: string } | ToolResult<undefined>> {
 	if (linked !== undefined) return { pr: linked, verb: "Promoted" };
-	const base = await baseBranch(s);
+	const base = await baseOf(s.w.session);
 	if (base === undefined) return failed("no integration branch to open the pull request against.");
 	const opened = await openOrAdoptPullRequest({ forge: s.w.forge, login, change: s.state.issue.number, head: s.branch, base, title: rendered.title, body: rendered.body, draft: false });
 	if ("refused" in opened) return refuse(opened.refused);
@@ -142,7 +136,7 @@ async function ledgerMovedSince(s: Ship): Promise<string | undefined> {
 
 /** The named pull request must be open and the account's own; without a `PR` line no foreign pull request may be open from the branch. */
 async function shippablePullRequest(s: Ship, login: string): Promise<{ pr: PullRequest | undefined } | { refused: string }> {
-	if (s.state.change.header.pr !== undefined) return linkedPullRequest(s.w.forge, s.state, login);
+	if (s.state.change.header.pr !== undefined) return linkedPullRequest(s.w.forge, s.state, { login, base: await baseOf(s.w.session), need: "open" });
 	const choice = pullRequestChoice(await s.w.forge.listPullRequests({ state: "open", head: s.branch }), { login, change: s.state.issue.number });
 	return choice.kind === "refused" ? { refused: choice.reason } : { pr: undefined };
 }

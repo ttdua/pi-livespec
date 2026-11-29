@@ -363,7 +363,7 @@ describe("change_close", () => {
 		const { h, pr } = await dropWithPr({ author: OTHER_LOGIN });
 		const out = await h.call("change_close", { abandon: "x" });
 		expect(out.isError).toBe(true);
-		expect(textOf(out)).toContain(`draft pull request #${pr} was not opened by ${BOT_LOGIN}`);
+		expect(textOf(out)).toContain(`pull request #${pr} was opened by`);
 		expect((await h.world.forge.getPullRequest(pr)).state).toBe("open");
 		expect(await abandonComments(h, pr)).toEqual([]);
 	});

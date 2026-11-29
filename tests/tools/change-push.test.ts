@@ -363,7 +363,7 @@ describe("change_push from build", () => {
 		const h = await building();
 		expect((await push(h)).out.isError).toBeFalsy();
 		const [pr] = await openPulls(h);
-		await h.world.forge.updatePullRequest(pr?.number ?? 0, { body: "stale" }, (await h.world.forge.getPullRequest(pr?.number ?? 0)).version);
+		await h.world.forge.updatePullRequest(pr?.number ?? 0, { body: `stale\n\nRefs #${h.n}` }, (await h.world.forge.getPullRequest(pr?.number ?? 0)).version);
 		const { out, text } = await push(h);
 		expect(out.isError, text).toBeFalsy();
 		expect(text).toContain("nothing to push");
