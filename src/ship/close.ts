@@ -10,6 +10,7 @@ import { type MarkedComment, parseSurface, readMarkedComments, registerKind, wri
 import type { Forge } from "../forge/types.ts";
 import { reviewRounds } from "../review/status.ts";
 import { CLOSE_PHASE } from "./phase.ts";
+import { escapeBlock } from "./surface-escape.ts";
 import { writeBodyWithRetry } from "./versioned-write.ts";
 
 export const CLOSE_SUMMARY_KIND = "close-summary";
@@ -47,7 +48,7 @@ export async function closeDraft(forge: Pick<Forge, "getPullRequest" | "listComm
 	const { login } = await forge.whoami();
 	const comments = await forge.listComments(number);
 	if (!comments.some((c) => c.author === login && parseSurface(c.body) === ABANDON_SURFACE)) {
-		await forge.createComment(number, writeSurface(ABANDON_SURFACE, `Change abandoned, so this draft is closed without merge: ${reason.trim()}`));
+		await forge.createComment(number, writeSurface(ABANDON_SURFACE, `Change abandoned, so this draft is closed without merge: ${escapeBlock(reason.trim())}`));
 	}
 	// Read again right before the close: a human may have made the draft ready meanwhile (pull-request-surface "Linked pull request").
 	const refused = await recheck();
@@ -60,7 +61,6 @@ export function closeRefusal(state: ChangeState, abandon: string | undefined): s
 	const pr = state.pr;
 	if (abandon !== undefined) {
 		if (abandon.trim() === "") return "the abandon reason is empty.";
-		if (/^<!-- livespec:/m.test(abandon)) return "the abandon reason holds a marker line (<!-- livespec:); remove it.";
 		if (pr === undefined && droppedWithoutPr(state)) return undefined;
 		if (pr === undefined) return "the change has no readable pull request to abandon, and no new-dependency result chose D with drop.";
 		if (pr.state === "open" && !pr.merged && dropChosen(state)) return pr.draft ? undefined : `pull request #${pr.number} is open and not a draft; a human closes #${pr.number} on the forge first.`;

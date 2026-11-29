@@ -1208,7 +1208,8 @@ describe("new-dependency follow-up", () => {
 
 	test("Follow-up of D names the draft close", () => {
 		expect(build(result("D"), { pr: pr41({ draft: true }) }).next).toContain("also closes the draft pull request #41");
-		expect(build(result("D"), { pr: pr41() }).next).not.toContain("draft");
+		expect(build(result("D"), { pr: pr41() }).next).toContain("a human closes it on the forge first");
+		expect(build(result("D"), { pr: pr41() }).next).not.toContain("also closes");
 	});
 
 	test("the D drop reason is wrapped on its own line, outside the command", () => {

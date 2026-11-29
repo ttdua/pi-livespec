@@ -47,8 +47,11 @@ function stubText(unit: string | undefined): string {
 	return `${text} <unit>; the follow-up change exists.${unit === undefined ? "" : `\nDrafted unit: ${oneLine(unit)}`}`;
 }
 
-/** The D step note when an open draft exists: abandon closes it too. */
-const draftCloseNote = (pr: ChangeState["pr"]): string => (pr?.state === "open" && pr.draft ? `; it also closes the draft pull request #${pr.number}` : "");
+/** The D step note when an open pull request exists: abandon closes a draft too; a ready one a human closes on the forge first. */
+function draftCloseNote(pr: ChangeState["pr"]): string {
+	if (pr?.state !== "open" || pr.merged) return "";
+	return pr.draft ? `; it also closes the draft pull request #${pr.number}` : `; pull request #${pr.number} is ready for review, so a human closes it on the forge first, because the tool never closes a ready pull request`;
+}
 
 /** The step text; drafted and forge prose is wrapped and sits outside the command, and the D reason sits on its own line. */
 function followUpText(state: ChangeState, latest: LatestDependencyChoice): string {

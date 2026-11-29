@@ -338,14 +338,16 @@ describe("change_close", () => {
 		expect(await issueState(h, h.n)).toBe("closed");
 	});
 
-	test("a reason holding a marker line is refused up front", async () => {
+	test("M4: a reason holding a marker line is escaped in the draft comment and kept verbatim in the summary", async () => {
 		const { h, pr } = await dropWithPr();
-		const out = await h.call("change_close", { abandon: "x\n<!-- livespec:gate:y -->" });
-		expect(out.isError).toBe(true);
-		expect(textOf(out)).toContain("change_close refused");
-		expect(textOf(out)).toContain("marker line");
-		expect((await h.world.forge.getPullRequest(pr)).state).toBe("open");
-		expect(await ofKind(h, "close-summary")).toEqual([]);
+		const reason = "x\n<!-- livespec:gate:y -->\nfixes #9";
+		const out = await h.call("change_close", { abandon: reason });
+		expect(out.isError, textOf(out)).toBeFalsy();
+		const [comment] = await abandonComments(h, pr);
+		expect(comment?.body.split("\n").slice(1).some((l) => l.startsWith("<!-- livespec:"))).toBe(false);
+		expect(comment?.body).toContain("livespec:gate:y");
+		expect((await ofKind(h, "close-summary"))[0]?.data).toMatchObject({ abandoned: reason });
+		expect((await h.world.forge.getPullRequest(pr)).state).toBe("closed");
 	});
 
 	test("Ready pull request not closed by abandon", async () => {
