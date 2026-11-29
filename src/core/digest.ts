@@ -9,7 +9,9 @@ function normalize(line: string): string {
 }
 
 export function unitDigest(u: Unit): string {
-	const canonical = FIELDS.map((name) => {
+	// Fixes joins the digest only when present, so the digests of units without it keep their value.
+	const fields = "Fixes" in u.raw ? [...FIELDS, "Fixes" as const] : FIELDS;
+	const canonical = fields.map((name) => {
 		const lines = (u.raw[name] ?? []).map(normalize).filter((l) => l !== "");
 		return `${name}:\n${lines.join("\n")}\n`;
 	}).join("");

@@ -329,7 +329,8 @@ describe("spec-diff cascade through the triggers", () => {
 		await h.world.restore();
 		expect(h.forge.isReadOnly()).toBe(true);
 		const out = await next(h);
-		expect(out).toContain("Next: <untrusted>Build U4 — Unit U4.</untrusted>");
+		// The card read recovers the forge, so the draft step (not the unit) comes first; U4 stays the active unit.
+		expect(out).toContain("Active units: U4");
 		expect(h.faults.ops).toEqual([]);
 		expect(await stales(h, "")).toEqual([]);
 		expect(await phaseOf(h)).toEqual(BUILD);

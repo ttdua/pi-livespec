@@ -24,6 +24,8 @@ export type Unit = {
 	doneMeans: { label: string; text: string }[];
 	scenarios: { label: string; ref: string }[];
 	depends: string[];
+	/** `finding:<ref>:<index>` references of the `Fixes` field. */
+	fixes: string[];
 	verify?: string;
 	kind?: "refactor";
 	done: boolean;
@@ -60,7 +62,7 @@ export type Change = {
 
 const UNIT_HEADING = /^### (U\d+) — (.*)$/;
 const STATUS = /^- \[[ xX]\] \S.*$/;
-const FIELD = /^(Covers|Difficulty|Tags|Files|Done means|Scenarios|Depends|Verify|Kind):[ \t]*(.*?)\s*$/;
+const FIELD = /^(Covers|Difficulty|Tags|Files|Done means|Scenarios|Depends|Fixes|Verify|Kind):[ \t]*(.*?)\s*$/;
 const LABELLED = /^- \[([^\]\s][^\]]*)\]\s+(.*?)\s*$/;
 const QUESTION = /^- \[( |x)\] (Q\d+) \((blocking|non-blocking)\): (.*)$/;
 const ANSWER_SEP = " — Answer: ";
@@ -145,6 +147,7 @@ function parseUnit(lines: Line[], start: number, end: number): Unit {
 		doneMeans: [],
 		scenarios: [],
 		depends: [],
+		fixes: [],
 		done: statusText.startsWith("- [x]"),
 		statusLine,
 		statusText,
@@ -190,6 +193,9 @@ function applyField(unit: Unit, name: string, value: string): void {
 			break;
 		case "Depends":
 			unit.depends = splitList(value);
+			break;
+		case "Fixes":
+			unit.fixes = splitList(value);
 			break;
 		case "Verify": {
 			const m = /^`(.*)`$/.exec(value);

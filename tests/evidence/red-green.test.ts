@@ -13,6 +13,7 @@ const unit = (kind?: "refactor"): Unit => ({
 	doneMeans: [],
 	scenarios: [],
 	depends: [],
+	fixes: [],
 	...(kind ? { kind } : {}),
 	done: false,
 	statusLine: -1,

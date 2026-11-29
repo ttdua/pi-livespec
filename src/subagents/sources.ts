@@ -8,7 +8,7 @@ import { answeredQuestions, changeIssue, coveredRequirements, initiativeIssue } 
 import { closedWork, closingSummaries, pullRequestAndChecks, referencedIssues, reviewComments } from "./sources-forge.ts";
 import { codeDiff, constraints, declaredSpecs, findingAndCode, owningUnit, productExcerpt, specsDiff } from "./sources-git.ts";
 import { personaFile } from "./sources-persona.ts";
-import { allReceipts, decisionRecords, dependencyRecords, dispatchAnswers, grouped, planGateNotes, receiptsOf, unitFindings } from "./sources-records.ts";
+import { allReceipts, decisionRecords, dependencyRecords, dispatchAnswers, fixedFindings, grouped, planGateNotes, receiptsOf, unitFindings } from "./sources-records.ts";
 
 const extra = new Map<Role, SourceProvider[]>();
 
@@ -26,7 +26,7 @@ export function resetPacketSourcesForTests(): void {
 }
 
 const IMPLEMENTER: Provider[] = [
-	coveredRequirements, constraints, answeredQuestions(false), dispatchAnswers(false), planGateNotes, unitFindings,
+	coveredRequirements, constraints, answeredQuestions(false), dispatchAnswers(false), planGateNotes, unitFindings, fixedFindings,
 	dependencyRecords, referencedIssues, reviewComments(true),
 ];
 const REVIEWER_ALL: Provider[] = [codeDiff, declaredSpecs, constraints, allReceipts, changeIssue("body"), answeredQuestions(true), grouped("dispatch-answers", "Answers the parent gave to children", dispatchAnswers(true)), grouped("decisions", "Decision records", decisionRecords), reviewComments(false), pullRequestAndChecks];

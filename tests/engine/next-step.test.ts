@@ -15,7 +15,7 @@ import type { Answered, RequestKind, RequestRecord, Subject } from "../../src/in
 import type { AppliedAnswer, PendingRequest } from "../../src/interaction/requests.ts";
 import { FIXTURE_BODY, stateFor } from "../helpers/change-state.ts";
 import { writeMarked } from "../../src/forge/markers.ts";
-import { dispatchComment } from "../../src/subagents/records.ts";
+import { dispatchComment, rebuttalComment } from "../../src/subagents/records.ts";
 import { aggregate, run as reviewRun } from "../review/review-fixtures.ts";
 import { finding, implemented, mark, pad, reviewed } from "../subagents/helpers.ts";
 
@@ -227,6 +227,97 @@ describe("nextStep", () => {
 		expect(step.next).toBe("Build U3 — Rate limit per IP.");
 		expect(step.activeUnits).toEqual(["U3"]);
 		expect(step.waitingUnits).toEqual([]);
+	});
+
+	describe("draft pull request steps", () => {
+		const draft = (over: Partial<ChangeState> = {}): Partial<ChangeState> => ({ pr: pr41({ draft: true, pushedHead: OLD }), ...over });
+		const NO_PR_BUILD = NO_QUESTION.replace(/^PR: .*\n/m, "");
+
+		test("Draft before the first unit", () => {
+			const step = nextStep(pack, state("build", NO_PR_BUILD));
+			expect(step.next).toBe("Open the draft pull request with change_push.");
+			expect(step.advance).toBeUndefined();
+		});
+
+		test("Push after a finished unit", () => {
+			const step = nextStep(pack, state("build", NO_QUESTION, draft({ unpushedUnits: ["U1"] })));
+			expect(step.next).toBe("Push the finished units with change_push.");
+		});
+
+		test("Read-only forge skips the draft step", () => {
+			expect(nextStep(pack, state("build", NO_PR_BUILD, { readOnly: true })).next).toBe("Build U3 — Rate limit per IP.");
+			expect(nextStep(pack, state("build", NO_QUESTION, draft({ unpushedUnits: ["U1"], readOnly: true }))).next).toBe("Build U3 — Rate limit per IP.");
+		});
+
+		test("Next unit with a draft", () => {
+			expect(nextStep(pack, state("build", NO_QUESTION, draft())).next).toBe("Build U3 — Rate limit per IP.");
+		});
+
+		test("Unpushed units hold build", () => {
+			const step = nextStep(pack, state("build", ALL_DONE, draft({ unpushedUnits: ["U3"] })));
+			expect(step.next).toBe("Push the finished units with change_push.");
+			expect(step.advance).toBeUndefined();
+		});
+
+		test("a ready pull request with unpushed units does not ask for a push", () => {
+			expect(nextStep(pack, state("build", ALL_DONE, { pr: pr41({ pushedHead: OLD }), unpushedUnits: ["U3"] })).advance).toBe("review");
+		});
+
+		test("only build opens the draft", () => {
+			expect(nextStep(pack, state("review", NO_QUESTION.replace(/^PR: .*\n/m, ""))).next).not.toContain("change_push");
+		});
+	});
+
+	describe("change-level pull request findings", () => {
+		const entry = (over: Record<string, unknown> = {}): MarkedComment =>
+			mark({
+				kind: "finding-summary",
+				id: "finding-summary.change.pull-request.1.abc",
+				data: { role: "pull-request", subject: "pull-request", round: 1, status: "DONE", advisory: false, head: "p1", sources_used: [], required: [], completed: true, agentSource: "livespec", feedback_keys: [], findings: [finding({ severity: "CRITICAL", location: "check:ci/lint", scope: "in-change" })], ...over },
+			});
+		const draftDone = (marked: MarkedComment[], body = ALL_DONE) => state("build", body, { pr: pr41({ draft: true, pushedHead: OLD }), marked });
+
+		test("Unit-less check finding holds build", () => {
+			const step = nextStep(pack, draftDone([entry()]));
+			expect(step.next).toContain("check:ci/lint");
+			expect(step.next).toContain("unit_amend --add");
+			expect(step.next).toContain("finding_rebut");
+			expect(step.advance).toBeUndefined();
+		});
+
+		test("the step names the Fixes reference", () => {
+			const e = entry();
+			expect(nextStep(pack, draftDone([e])).next).toContain(`Fixes: finding:${e.ref}:0`);
+		});
+
+		test("Rebutted unit-less finding", () => {
+			const e = entry();
+			const rebut = mark(rebuttalComment({ rebuts: e.ref, items: [{ index: 0, reason: "flaky", evidence: "green on rerun" }] }));
+			expect(nextStep(pack, draftDone([e, rebut])).advance).toBe("review");
+		});
+
+		test("Fixed by an added unit", () => {
+			const e = entry();
+			const body = ALL_DONE.replace(/(### U3 — [\s\S]*?Verify: .*\n)/, `$1Fixes: finding:${e.ref}:0\n`);
+			expect(nextStep(pack, draftDone([e], body)).advance).toBe("review");
+			expect(nextStep(pack, draftDone([e], body.replace(/(### U3 — [\s\S]*)- \[x\] done/, "$1- [ ] pending"))).next).toBe("Build U3 — Rate limit per IP.");
+		});
+
+		test("a pending unit is built before the finding is named", () => {
+			expect(nextStep(pack, draftDone([entry()], NO_QUESTION)).next).toBe("Build U3 — Rate limit per IP.");
+		});
+
+		test("an unsent question is sent with spec_question", () => {
+			const e = entry({ findings: [finding({ kind: "other", location: "pr#41", scope: "needs-decision" })] });
+			const asked = ALL_DONE.replace("## Questions\n", `## Questions\n- [ ] Q7 (non-blocking): Review finding:${e.ref}:0 needs a decision.\n`);
+			expect(nextStep(pack, draftDone([e], asked)).next).toContain('spec_question { reask: "Q7" }');
+		});
+
+		test("Answered comment", () => {
+			const e = entry({ findings: [finding({ kind: "other", location: "pr#41", scope: "needs-decision" })] });
+			const answered = ALL_DONE.replace("## Questions\n", `## Questions\n- [x] Q7 (non-blocking): Review finding:${e.ref}:0 needs a decision. — Answer: skip\n`);
+			expect(nextStep(pack, draftDone([e], answered)).advance).toBe("review");
+		});
 	});
 
 	test("Sync before the next unit", () => {

@@ -319,6 +319,52 @@ describe("pull request state", () => {
 		expect(state.pr?.pushedHead).toBeUndefined();
 	});
 
+	describe("Draft and unpushed units", () => {
+		const head = () => execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+		const receiptFor = (unit: string, post: string) => ({ unit, digest: "d", verify: "npm test", pre: { sha: base, exit: 1 }, post: { sha: post, exit: 0 }, output: "", start: "x" });
+		const seed = async (pushed: string | undefined) => {
+			if (pushed !== undefined) execFileSync("git", ["update-ref", BRANCH_REF, pushed], { cwd: root });
+			const pr = await world.forge.createPullRequest({ head: "livespec/per-ip-cap", base: "main", title: "t", body: "", draft: true });
+			return world.seedIssue({ title: "x", body: withPr(`#${pr.number}`), labels: BUILD_LABELS });
+		};
+
+		test("a done unit whose receipt is not an ancestor of the pushed head is unpushed", async () => {
+			await writeIn(root, "a.txt", "a\n");
+			commitAll(root, "c3");
+			const c3 = head();
+			const n = await seed(base);
+			await append(n, "receipt", "U1.a", receiptFor("U1", c3));
+			expect((await readChangeSnapshot(deps(), n)).unpushedUnits).toEqual(["U1"]);
+		});
+
+		test("a receipt reachable from the pushed head is pushed", async () => {
+			await writeIn(root, "a.txt", "a\n");
+			commitAll(root, "c3");
+			const c3 = head();
+			const n = await seed(c3);
+			await append(n, "receipt", "U1.a", receiptFor("U1", c3));
+			expect((await readChangeSnapshot(deps(), n)).unpushedUnits).toEqual([]);
+		});
+
+		test("no pushed head leaves no unpushed unit", async () => {
+			const n = await seed(undefined);
+			await append(n, "receipt", "U1.a", receiptFor("U1", base));
+			expect((await readChangeSnapshot(deps(), n)).unpushedUnits).toEqual([]);
+		});
+
+		test("an unknown receipt commit leaves the unit out with a warning", async () => {
+			const n = await seed(base);
+			await append(n, "receipt", "U1.a", receiptFor("U1", "e".repeat(40)));
+			const state = await readChangeSnapshot(deps(), n);
+			expect(state.unpushedUnits).toEqual([]);
+			expect(state.warnings.some((w) => w.includes("U1"))).toBe(true);
+		});
+
+		test("pull request draft flag is carried", async () => {
+			expect((await readChangeSnapshot(deps(), await seed(base))).pr?.draft).toBe(true);
+		});
+	});
+
 	test("no PR line leaves pr absent without a warning", async () => {
 		const n = await world.seedIssue({ title: "x", body: withBase(FIXTURE_BODY, base).replace(/^PR: .*\n/m, ""), labels: BUILD_LABELS });
 		const state = await readChangeSnapshot(deps(), n);

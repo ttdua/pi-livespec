@@ -58,6 +58,7 @@ function unit(over: Partial<Unit> = {}): Unit {
 		doneMeans: [],
 		scenarios: [],
 		depends: [],
+		fixes: [],
 		done: false,
 		statusLine: -1,
 		statusText: "",

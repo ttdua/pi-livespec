@@ -307,6 +307,28 @@ describe("verifier of an in-change finding", () => {
 	});
 });
 
+describe("Fixed finding in the packet", () => {
+	const data = { role: "pull-request", subject: "pull-request", round: 1, status: "DONE", advisory: false, head: "p1", sources_used: [], required: [], completed: true, agentSource: "livespec", feedback_keys: ["check:p1:ci/lint"], findings: [{ severity: "CRITICAL", kind: "defect", location: "check:ci/lint", evidence: "lint fails on src/a.ts", fix: "fix the lint errors", scope: "in-change" }] };
+
+	test("U3 with a Fixes line holds the finding as a required source", async () => {
+		const world = await makeWorld();
+		const posted = world.record({ kind: "finding-summary", id: "finding-summary.change.pull-request.1.abc", data });
+		world.setBody(world.issueBody.replace(/(### U3 — [\s\S]*?Verify: .*\n)/, `$1Fixes: finding:${posted.ref}:0\n`));
+		world.ctx = world.refreshed();
+		const found = (await sourcesOf(world, "implementer", "U3")).find((p) => p.source.id === `finding:${posted.ref}:0`)?.source;
+		expect(found?.required).toBe(true);
+		expect(found?.untrusted).toBe(true);
+		expect(found?.text).toContain("check:ci/lint");
+		expect(found?.text).toContain("lint fails on src/a.ts");
+	});
+
+	test("a unit without Fixes holds no such source", async () => {
+		const world = await makeWorld();
+		world.record({ kind: "finding-summary", id: "finding-summary.change.pull-request.1.abc", data });
+		expect(ids(await sourcesOf(world, "implementer", "U3")).some((id) => id.startsWith("finding:"))).toBe(false);
+	});
+});
+
 describe("I6: ledger records cited by their public reference", () => {
 	test("the verifier cites the aggregate entry as ledger:<issue>/<ref>, not a comment", async () => {
 		const world = await makeWorld();

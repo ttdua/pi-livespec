@@ -11,6 +11,8 @@ export type UnitInput = {
 	depends: string[];
 	verify: string;
 	kind?: "refactor";
+	/** `finding:<ref>:<index>` references of the unit's `Fixes` field. */
+	fixes?: string[];
 	extra_tags?: string[];
 };
 
@@ -31,6 +33,7 @@ export function renderUnit(u: RenderableUnit): string[] {
 		`Depends: ${u.depends.length > 0 ? u.depends.join(", ") : "—"}`,
 		`Verify: \`${u.verify}\``,
 	];
+	if (u.fixes && u.fixes.length > 0) lines.push(`Fixes: ${u.fixes.join(", ")}`);
 	if (u.kind) lines.push(`Kind: ${u.kind}`);
 	lines.push("- [ ] pending");
 	return lines;

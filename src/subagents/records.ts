@@ -1,6 +1,6 @@
 // Records of subagent runs: `dispatch` and `finding-summary` ledger entries, and the queries the flow reads from them.
 
-import type { Question } from "../core/change.ts";
+import type { Question, Unit } from "../core/change.ts";
 import { type MarkedComment } from "../forge/markers.ts";
 import type { AppendInput } from "../ledger/entry.ts";
 import { canonicalKey, canonicalRef } from "../ledger/alias.ts";
@@ -307,11 +307,16 @@ export function unresolvedBlocking(marked: MarkedComment[], unit: string, answer
 
 /**
  * Change-level findings (review-findings "Pull request findings during build"): unresolved blocking findings of
- * `pull-request` entries with no unit. While one is open, the change does not leave `build`.
+ * `pull-request` entries with no unit. While one is open, the change does not leave `build`. A done unit whose `Fixes`
+ * line names a finding resolves it.
  */
-export function changeLevelFindings(marked: MarkedComment[], answered: Set<string>): UnresolvedFinding[] {
-	return openFindingsOf(marked, (s) => s.data.unit === undefined && isPullRequest(s.data), answered, new Set());
+export function changeLevelFindings(marked: MarkedComment[], answered: Set<string>, units: Pick<Unit, "done" | "fixes">[] = []): UnresolvedFinding[] {
+	const fixed = new Set(units.filter((u) => u.done).flatMap((u) => u.fixes));
+	return openFindingsOf(marked, (s) => s.data.unit === undefined && isPullRequest(s.data), answered, new Set()).filter((o) => !fixed.has(fixReference(o)));
 }
+
+/** The `Fixes` reference of a finding: `finding:<ref>:<index>`. */
+export const fixReference = (o: Pick<UnresolvedFinding, "comment" | "index">): string => `finding:${findingKey(o.comment, o.index)}`;
 
 function openFindingsOf(marked: MarkedComment[], scope: (s: Summary) => boolean, answered: Set<string>, gatesShown: Set<string>): UnresolvedFinding[] {
 	const all = summariesOf(marked);

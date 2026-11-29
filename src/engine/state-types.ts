@@ -37,6 +37,8 @@ export type ChangeState = {
 	incomplete: string[];
 	/** `specsChanged` is undefined without `Base`, else whether `git diff <Base>..HEAD -- specs/` is non-empty. */
 	git: { branch: string; head: string; dirty: boolean; specsChanged: boolean | undefined };
+	/** Done units whose latest receipt `post.sha` is not an ancestor of the pushed head; empty without a pushed head. */
+	unpushedUnits: string[];
 	checks: CheckResult[];
 	/** Gate-only checks reported with no valid last result; undefined when unknown. */
 	gateChecksUnrun?: string[];

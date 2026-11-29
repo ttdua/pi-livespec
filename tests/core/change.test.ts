@@ -110,6 +110,15 @@ describe("change", () => {
 		expect(parseChange(text).units[1]?.kind).toBe("refactor");
 	});
 
+	it("Fixes parses into fixes and the block round trips", () => {
+		const line = "Fixes: finding:fs~ab12cd34:0, finding:fs~ab12cd34:1";
+		const text = fixture.replace("Verify: `npm test -- ratelimit`\n", `Verify: \`npm test -- ratelimit\`\n${line}\n`);
+		const c = parseChange(text);
+		expect(c.units[1]?.fixes).toEqual(["finding:fs~ab12cd34:0", "finding:fs~ab12cd34:1"]);
+		expect(c.units[0]?.fixes).toEqual([]);
+		expect(serializeChange(c)).toBe(text);
+	});
+
 	it("tolerates missing fields", () => {
 		const c = parseChange("## Units\n### U10 — Bare\nCovers: a/Requirement: b\n");
 		const u = c.units[0];

@@ -559,6 +559,21 @@ describe("pull request findings during build", () => {
 		expect(changeLevelFindings([unitLess], new Set([findingKey(unitLess.ref, 0)]))).toEqual([]);
 	});
 
+	it("Fixed by an added unit: a done unit whose Fixes line names the finding resolves it; a pending one does not", () => {
+		const unitLess = prEntry({ findings: [check("ci/lint")] });
+		const fixes = [`finding:${unitLess.ref}:0`];
+		const unit = (done: boolean, over: string[] = fixes) => [{ done, fixes: over }];
+		expect(changeLevelFindings([unitLess], new Set(), unit(false))).toHaveLength(1);
+		expect(changeLevelFindings([unitLess], new Set(), unit(true))).toEqual([]);
+		expect(changeLevelFindings([unitLess], new Set(), unit(true, [`finding:${unitLess.ref}:1`]))).toHaveLength(1);
+	});
+
+	it("New entry does not resolve a failing check: a later entry of the same scope with a new comment leaves it open", () => {
+		const failed = prEntry({ findings: [check("ci/test")] });
+		const comment = prEntry({ findings: [located], feedback_keys: ["review-comment:9@t"] });
+		expect(changeLevelFindings([failed, comment], new Set(), []).map((o) => o.finding.location)).toEqual(["check:ci/test", "src/limit.ts:12"]);
+	});
+
 	it("pullRequestFeedbackKeys unions the keys of valid pull-request entries only", () => {
 		const a = prEntry({ feedback_keys: ["comment:1@t"] });
 		const b = prEntry({ unit: "U1", feedback_keys: ["check:p1:ci/test"] });

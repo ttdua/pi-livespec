@@ -219,6 +219,43 @@ describe("unit_amend", () => {
 		expect(lockState(h).frozen).toEqual([]);
 	});
 
+	describe("Fixes", () => {
+		const prFinding = {
+			role: "pull-request", subject: "pull-request", round: 1, status: "DONE", advisory: false, head: "p1", sources_used: [], required: [], completed: true, agentSource: "livespec", feedback_keys: ["check:p1:ci/lint"],
+			findings: [{ severity: "CRITICAL", kind: "defect", location: "check:ci/lint", evidence: "lint fails", fix: "fix it", scope: "in-change" }],
+		};
+		const seeded = async (h: Amend): Promise<string> => {
+			await seed(h, "finding-summary", "finding-summary.change.pull-request.1.abc", prFinding);
+			return (await ofKind(h, "finding-summary"))[0]!.ref;
+		};
+
+		test("Add a unit that fixes a finding", async () => {
+			const h = await planned();
+			const ref = await seeded(h);
+			const out = await h.amend({ add: true, replacement: unit("Lint fix", "src/limits/lint.ts", "l", { fixes: [`finding:${ref}:0`] }) });
+			expect(out.isError, textOf(out)).toBe(false);
+			expect((await units(h))[2]?.fixes).toEqual([`finding:${ref}:0`]);
+			expect(await h.world.bodyOf(h.n)).toContain(`Fixes: finding:${ref}:0`);
+		});
+
+		test("Fixes names an unknown finding", async () => {
+			const h = await planned();
+			await seeded(h);
+			await expectRefusal(h, { add: true, replacement: unit("Lint fix", "src/limits/lint.ts", "l", { fixes: ["finding:fs~00000000:3"] }) }, "finding:fs~00000000:3");
+		});
+
+		test("Fixes names a finding a done unit already fixes", async () => {
+			const h = await planned();
+			const ref = await seeded(h);
+			await h.amend({ add: true, replacement: unit("Lint fix", "src/limits/lint.ts", "l", { fixes: [`finding:${ref}:0`] }) });
+			await webEdit(h, (b) => b.replace(/(### U3 — [\s\S]*?)- \[ \] pending/, "$1- [x] done"));
+			const out = await h.amend({ add: true, replacement: unit("Again", "src/limits/again.ts", "a", { fixes: [`finding:${ref}:0`] }) });
+			expect(out.isError).toBe(true);
+			expect(textOf(out)).toContain(`finding:${ref}:0`);
+			expect((await units(h)).map((u) => u.id)).toEqual(["U1", "U2", "U3"]);
+		});
+	});
+
 	test("Simplify as a feature", async () => {
 		const h = await planned();
 		await expectRefusal(h, { add: true, replacement: unit(" Simplify ", "src/limits/simplify.ts", "s") }, "a simplify unit must be Kind: refactor");

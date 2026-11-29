@@ -12,7 +12,9 @@ import type { Pack } from "../../src/engine/pack-types.ts";
 import { readChangeSnapshot } from "../../src/engine/snapshot.ts";
 import { ForgeError } from "../../src/forge/errors.ts";
 import type { Forge } from "../../src/forge/types.ts";
-import { FIXTURE_BODY } from "../helpers/change-state.ts";
+import { parseChange } from "../../src/core/change.ts";
+import { nextStep } from "../../src/engine/next-step.ts";
+import { FIXTURE_BODY, stateFor } from "../helpers/change-state.ts";
 import { commitAll, makeRepo, writeIn } from "../helpers/repo.ts";
 import { MemoryWorld } from "../forge/memory-forge.ts";
 
@@ -147,6 +149,25 @@ describe("advancePhase", () => {
 });
 
 describe("advancePhase merged", () => {
+	describe("Build complete", () => {
+		const allDone = parseChange(FIXTURE_BODY.replace("- [ ] pending", "- [x] done").replace("- [ ] Q1 (blocking)", "- [x] Q1 (blocking)"));
+		const draft = { number: 41, state: "open" as const, merged: false, draft: true, pushedHead: "c".repeat(40) };
+
+		test("a draft with nothing unpushed and no finding moves to review", async () => {
+			const step = nextStep(pack, stateFor("build", { change: allDone, pr: draft }));
+			expect(step.advance).toBe("review");
+			const n = await issueWith("build");
+			expect(await advancePhase(world.forge, n, step.advance as string, pack)).toEqual({ status: "moved", from: "build" });
+			expect(await labels(n)).toEqual(["livespec", "livespec:phase/review"]);
+		});
+
+		test("Unpushed units hold build", () => {
+			const step = nextStep(pack, stateFor("build", { change: allDone, pr: draft, unpushedUnits: ["U3"] }));
+			expect(step.next).toBe("Push the finished units with change_push.");
+			expect(step.advance).toBeUndefined();
+		});
+	});
+
 	test("Merged pull request moves to close", async () => {
 		const n = await issueWith("review");
 		expect(await advancePhase(world.forge, n, "close", pack, { merged: true })).toEqual({ status: "moved", from: "review" });

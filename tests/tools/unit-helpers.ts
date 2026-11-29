@@ -139,7 +139,7 @@ export async function unitHarness(o: UnitHarnessOptions): Promise<UnitHarness> {
 	const writes: BodyWrites = { calls: 0, written: 0 };
 	const options: ToolHarnessOptions = {
 		files,
-		change: { body: changeBody(o.units) },
+		change: { body: changeBody(o.units), draft: true },
 		locked: true,
 		forge: (world) => scriptedForge(world.forge, writes, o.update),
 		...(o.config !== undefined ? { config: o.config } : {}),

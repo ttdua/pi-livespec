@@ -58,7 +58,7 @@ export type ToolHarnessOptions = {
 	/** Scripted dialogs of the tool `ctx`; without it the ctx has no UI. */
 	ui?: FakeUI;
 	/** Seeds an open change issue on `livespec/per-ip-cap` (or `branch`): `Base:` and `Branch:` lines, then `body`. */
-	change?: { body: string; phase?: string };
+	change?: { body: string; phase?: string; /** Opens a draft pull request on the branch and names it on a `PR:` line, as a change that already ran `change_push` has. */ draft?: boolean };
 	/** With `change`: posts an approved plan `gate` comment locking every unit at its current digest. */
 	locked?: boolean;
 };
@@ -69,7 +69,8 @@ const LOCKED_AT = "2026-11-15T10:00:00.000Z";
 /** Seeds the change issue of `o.change` and, with `o.locked`, the approved plan gate that locks its units. */
 async function seedChange(world: MemoryWorld, o: ToolHarnessOptions, head: string, branch: string): Promise<number> {
 	if (!o.change) return 0;
-	const body = `Base: ${head}\nBranch: ${branch}\n${o.change.body}`;
+	const pr = o.change.draft === true ? await world.forge.createPullRequest({ head: branch, base: "main", title: "per-ip-cap", body: "", draft: true }) : undefined;
+	const body = `Base: ${head}\nBranch: ${branch}\n${pr === undefined ? "" : `PR: #${pr.number}\n`}${o.change.body}`;
 	const n = await world.seedIssue({ title: "per-ip-cap", body, labels: ["livespec", `livespec:phase/${o.change.phase ?? "build"}`] });
 	if (o.locked) {
 		const locked = Object.fromEntries(parseChange(body).units.map((u) => [u.id, unitDigest(u)]));

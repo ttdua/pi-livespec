@@ -10,6 +10,7 @@ const unit = (files: string[]): Unit => ({
 	doneMeans: [],
 	scenarios: [],
 	depends: [],
+	fixes: [],
 	done: false,
 	statusLine: -1,
 	statusText: "",

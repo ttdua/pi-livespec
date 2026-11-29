@@ -36,6 +36,7 @@ export function normalizeUnitInput(raw: unknown): UnitInput {
 		verify: text(o.verify),
 	};
 	if (o.kind === "refactor") unit.kind = "refactor";
+	if (o.fixes !== undefined) unit.fixes = strings(o.fixes);
 	if (o.extra_tags !== undefined) unit.extra_tags = strings(o.extra_tags);
 	return unit;
 }
