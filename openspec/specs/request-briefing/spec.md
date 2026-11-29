@@ -58,7 +58,7 @@ Agent-supplied text in a request (the briefing, option labels and descriptions, 
 - **THEN** the stored and posted description does not open an HTML comment
 
 ### Requirement: Briefing placement and author
-Both adapters SHALL show the briefing after the facts livespec computed. Its heading SHALL name its author: "agent-authored, advisory" for a briefing from a tool parameter, and "livespec rule" for a briefing built from a rule ask. A check that fails SHALL be shown by livespec in the facts whatever the briefing says.
+Both adapters SHALL show the briefing after the facts livespec computed. Its heading SHALL name its author: "agent-authored, advisory" for a briefing from a tool parameter, "livespec rule" for a briefing built from a rule ask, and "Stored agent report (livespec-filled text, advisory)" for a briefing that livespec rebuilt from a stored stuck report and completed with text it wrote (questions-and-stuck "Stuck reports"). Every adapter SHALL show the agent heading for a briefing whose author it does not know. A check that fails SHALL be shown by livespec in the facts whatever the briefing says.
 
 #### Scenario: Facts before the briefing
 - **WHEN** a plan gate request with failing waivable check `size-limits` and a briefing is rendered for the forge
@@ -67,6 +67,14 @@ Both adapters SHALL show the briefing after the facts livespec computed. Its hea
 #### Scenario: Rule briefing not labelled as agent
 - **WHEN** a test rule asks with options `x` and `y`, recommends `x` with a rationale, and its request is rendered
 - **THEN** its briefing heading names a livespec rule and does not say agent-authored
+
+#### Scenario: Stored report briefing not labelled as agent-authored
+- **WHEN** a stuck request whose briefing has author `stored` is rendered for the forge, the in-session menu and the dialog
+- **THEN** each briefing heading reads `Stored agent report (livespec-filled text, advisory)` and none says agent-authored
+
+#### Scenario: Unknown author falls back to the agent heading
+- **WHEN** a request record read back from the forge has a briefing with author `future` and is rendered for the forge, the in-session menu and the dialog
+- **THEN** each briefing heading reads `Agent recommendation (agent-authored, advisory)`
 
 ### Requirement: Built-in action descriptions
 For gate and amendment requests, livespec SHALL describe the built-in actions itself, with text that names what follows for the target: approve at `plan` locks the unit digests and moves the change to `build`; approve at `ship` allows `change_ship`; waive lists the checks it waives. These descriptions MUST NOT come from the agent.
