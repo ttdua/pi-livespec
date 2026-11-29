@@ -2,7 +2,7 @@
 // checks of the pushed head, mapped to findings with a key per item version.
 
 import { isOwnMarked, parseMarked } from "../forge/markers.ts";
-import type { Check, Comment, Forge, Review, ReviewComment } from "../forge/types.ts";
+import type { Check, CheckSummary, Comment, Forge, Review, ReviewComment } from "../forge/types.ts";
 import { untrusted } from "../hooks/phase-card.ts";
 import { prMarker } from "../review/effects.ts";
 import { CHECK_PREFIX } from "../review/route.ts";
@@ -10,6 +10,9 @@ import type { Finding } from "../subagents/roles.ts";
 import { writerLookup } from "./writers.ts";
 
 export type FeedbackItem = { key: string; finding: Finding };
+
+/** The new items, and the check summary of the pushed head they were read from (the build round's check recovery reads it). */
+export type Feedback = { items: FeedbackItem[]; checks: CheckSummary };
 
 type FeedbackForge = Pick<Forge, "listComments" | "listReviews" | "listReviewComments" | "getChecks">;
 
@@ -80,7 +83,7 @@ const reviewCommentFeedback = (pr: number, max: number, c: ReviewComment): Feedb
 
 /**
  * The feedback items not yet ingested, in order: review comments (with a location, else needing a decision), conversation comments, non-approved
- * review bodies, then failing checks of `pushedHead`. Only writers' (`write`/`admin`) human voices count.
+ * review bodies, then failing checks of `pushedHead`, with that check summary. Only writers' (`write`/`admin`) human voices count.
  * Forge read failures propagate; the caller records them.
  */
 export async function collectFeedback(
@@ -90,7 +93,7 @@ export async function collectFeedback(
 	login: string,
 	ingested: Set<string>,
 	permission: (login: string) => Promise<string>,
-): Promise<FeedbackItem[]> {
+): Promise<Feedback> {
 	const [reviewComments, comments, reviews, checks] = await Promise.all([forge.listReviewComments(pr), forge.listComments(pr), forge.listReviews(pr), forge.getChecks(pushedHead)]);
 	const isWriter = writerCheck(permission);
 	const withBody = reviews.filter((r) => r.state !== "approved" && r.body.trim() !== "");
@@ -102,5 +105,5 @@ export async function collectFeedback(
 		...byReview.map((r) => reviewItem(pr, max, r)),
 		...failingChecks(checks.checks).map((c) => checkItem(pushedHead, c)),
 	];
-	return items.filter((i) => !ingested.has(i.key));
+	return { items: items.filter((i) => !ingested.has(i.key)), checks };
 }

@@ -22,7 +22,11 @@ const comment = (id: string, author: string, body: string, updatedAt = T1): Comm
 const reviewComment = (id: string, author: string, body: string, over: Partial<ReviewComment> = {}): ReviewComment => ({ id, author, body, path: "src/limit.ts", line: 12, updatedAt: T1, ...over });
 const review = (id: string, author: string, state: Review["state"], body: string): Review => ({ id, author, state, body, updatedAt: T1 });
 
-function collect(w: World, ingested: string[] = []) {
+async function collect(w: World, ingested: string[] = []) {
+	return (await collectWithChecks(w, ingested)).items;
+}
+
+function collectWithChecks(w: World, ingested: string[] = []) {
 	const forge = {
 		listComments: async (n: number) => {
 			expect(n).toBe(PR);
@@ -137,6 +141,13 @@ describe("collectFeedback keys (Review Focus 3)", () => {
 		const checks = { [PUSHED]: [{ name: "ci/test", state: "failure" as const }, { name: "ci/test", state: "failure" as const }] };
 		expect((await collect(world({ checks }))).map((i) => i.key)).toEqual([`check:${PUSHED}:ci/test`]);
 		expect(await collect(world({ checks }), [`check:${PUSHED}:ci/test`])).toEqual([]);
+	});
+
+	test("the check summary of the pushed head is returned with the items, ingested or not", async () => {
+		const checks = { [PUSHED]: [{ name: "ci/test", state: "success" as const }], other: [{ name: "ci/test", state: "failure" as const }] };
+		const read = await collectWithChecks(world({ checks }), [`check:${PUSHED}:ci/test`]);
+		expect(read.items).toEqual([]);
+		expect(read.checks.checks).toEqual([{ name: "ci/test", state: "success" }]);
 	});
 
 	test("a check name with markup is wrapped in the evidence; the location stays raw", async () => {

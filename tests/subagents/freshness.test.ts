@@ -21,6 +21,8 @@ async function dispatched(world: World): Promise<Packet> {
 	if (!result.ok) throw new Error(result.message);
 	return result.packet;
 }
+/** A build feedback round's entry listing `keys`. */
+const prEntry = (keys: string[]) => ({ kind: "finding-summary" as const, id: `finding-summary.change.pull-request.1.${keys.length}`, data: { role: "pull-request", subject: "pull-request", round: 1, status: "DONE", advisory: false, head: "p", sources_used: [], required: [], completed: true, agentSource: "livespec", findings: [], feedback_keys: keys } });
 const stale = async (world: World, packet: Packet) => checkFreshness(packet, await readCurrent(world.refreshed(), "implementer", "U3")).stale;
 
 describe("freshness", () => {
@@ -69,6 +71,40 @@ describe("freshness", () => {
 		const packet = await dispatched(world);
 		world.post(BOT, writeSurface("status", "# Status"), 41);
 		world.post(HUMAN, writeSurface("status", "# Status"), 41);
+		expect(await stale(world, packet)).toEqual([]);
+	});
+
+	test("Pull request comment already ingested: a build round lists its key, so it does not stop", async () => {
+		const world = await makeWorld();
+		const packet = await dispatched(world);
+		const comment = world.post(HUMAN, "should the cap be per user?", 41);
+		world.record(prEntry([`comment:${comment.id}@${comment.updatedAt}`]));
+		expect(await stale(world, packet)).toEqual([]);
+	});
+
+	test("Pull request comment not yet polled: it stops, as an issue comment does", async () => {
+		const world = await makeWorld();
+		const packet = await dispatched(world);
+		const ingested = world.post(HUMAN, "first", 41);
+		world.record(prEntry([`comment:${ingested.id}@${ingested.updatedAt}`]));
+		const fresh = world.post(HUMAN, "please rename", 41);
+		expect(await stale(world, packet)).toEqual([`comment:${fresh.id}`]);
+	});
+
+	test("an ingested comment edited after the round stops again: the new version is not ingested", async () => {
+		const world = await makeWorld();
+		const packet = await dispatched(world);
+		const comment = world.post(HUMAN, "v1", 41);
+		world.record(prEntry([`comment:${comment.id}@old-version`]));
+		expect(await stale(world, packet)).toEqual([`comment:${comment.id}`]);
+	});
+
+	test("Status comment edited: only the surface comment changed, so freshness passes", async () => {
+		const world = await makeWorld();
+		const status = world.post(BOT, writeSurface("status", "# Status v1"), 41);
+		const packet = await dispatched(world);
+		const list = world.comments.get(41) ?? [];
+		world.comments.set(41, list.map((c) => (c.id === status.id ? { ...c, body: writeSurface("status", "# Status v2"), updatedAt: "later" } : c)));
 		expect(await stale(world, packet)).toEqual([]);
 	});
 

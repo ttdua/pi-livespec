@@ -32,6 +32,9 @@ import {
 	rebuttedKeys,
 	unresolvedBlocking,
 	unshownSystemFindings,
+	changeLevelFindings,
+	pullRequestFeedbackKeys,
+	tickBlocking,
 } from "../../src/subagents/records.ts";
 import { isSummaryData } from "../../src/subagents/validate.ts";
 import { needsContextCount, nextAttempt, nextRound } from "../../src/subagents/run-record.ts";
@@ -478,5 +481,87 @@ describe("aborted records and the question budget", () => {
 	it("questionsAsked skips invalid dispatch records", () => {
 		const bad: MarkedComment = { source: "forge", ref: "x", kind: "dispatch", id: "dispatch.U1.implementer.1.question.a1", author: "me", data: { status: "QUESTION", role: "implementer", agentId: "a1" } };
 		expect(questionsAsked([bad, q("a1")], "a1")).toBe(1);
+	});
+});
+
+describe("pull request findings during build", () => {
+	const prEntry = (over: Partial<FindingSummaryData> = {}): MarkedComment => mark({
+		kind: "finding-summary",
+		id: `finding-summary.${over.unit ?? "change"}.pull-request.${++counter}`,
+		data: { role: "pull-request", subject: "pull-request", round: 1, status: "DONE", advisory: false, head: "p1", sources_used: [], required: [], completed: true, agentSource: "livespec", findings: [], feedback_keys: [], ...over },
+	} as AppendInput);
+	const check = (name: string): Finding => finding({ severity: "CRITICAL", location: `check:${name}`, scope: "in-change" });
+	const located = finding({ location: "src/limit.ts:12", scope: "in-change" });
+	const decision = finding({ kind: "other", location: "pr#41", scope: "needs-decision" });
+	const recovery = (name: string, over: Partial<FindingSummaryData> = {}) => prEntry({ head: "p2", feedback_keys: [`check-passed:p2:${name}`], ...over });
+
+	it("a pull-request entry is valid without packet, thinking or model, and invalid with them", () => {
+		expect(isSummaryData(prEntry().data)).toBe(true);
+		expect(isSummaryData({ ...(prEntry().data as object), packet: "h" })).toBe(false);
+		expect(isSummaryData({ ...(prEntry().data as object), feedback_keys: undefined })).toBe(false);
+	});
+
+	it("Not a unit review: completedReviewAt ignores a pull-request entry of the unit at HEAD", () => {
+		expect(completedReviewAt([prEntry({ unit: "U1", head: "h1" })], "U1", ["h1"])).toBe(false);
+	});
+
+	it("Failing check blocks its unit until a check recovery of the same unit", () => {
+		const failed = prEntry({ unit: "U2", findings: [check("ci/test")] });
+		expect(tickBlocking([failed], "U2", new Set()).map((o) => o.finding.location)).toEqual(["check:ci/test"]);
+		expect(tickBlocking([failed, recovery("ci/test", { unit: "U2" })], "U2", new Set())).toEqual([]);
+		// A recovery of another scope or another check resolves nothing.
+		expect(tickBlocking([failed, recovery("ci/test")], "U2", new Set())).toHaveLength(1);
+		expect(tickBlocking([failed, recovery("ci/lint", { unit: "U2" })], "U2", new Set())).toHaveLength(1);
+	});
+
+	it("a later pull-request entry with other feedback does not resolve an earlier pull-request finding", () => {
+		const failed = prEntry({ unit: "U2", findings: [check("ci/test")] });
+		const comment = prEntry({ unit: "U2", findings: [located], feedback_keys: ["review-comment:9@t"] });
+		expect(tickBlocking([failed, comment], "U2", new Set()).map((o) => o.finding.location)).toEqual(["check:ci/test", "src/limit.ts:12"]);
+	});
+
+	it("Located comment fixed and re-reviewed: a later completed unit review at a new HEAD resolves it", () => {
+		const fb = prEntry({ unit: "U2", head: "p1", findings: [located] });
+		const review = summary({ unit: "U2", head: "h2" });
+		expect(tickBlocking([fb, review], "U2", new Set())).toEqual([]);
+		expect(tickBlocking([fb, summary({ unit: "U2", head: "h2", findings: [located] })], "U2", new Set()).map((o) => o.comment)).toContain(fb.ref);
+		expect(tickBlocking([fb, summary({ unit: "U2", head: "p1" })], "U2", new Set())).toHaveLength(1);
+		expect(tickBlocking([fb, summary({ unit: "U2", head: "h2", advisory: true })], "U2", new Set())).toHaveLength(1);
+	});
+
+	it("a unit review never resolves a check finding", () => {
+		const failed = prEntry({ unit: "U2", findings: [check("ci/test")] });
+		expect(tickBlocking([failed, summary({ unit: "U2", head: "h2" })], "U2", new Set())).toHaveLength(1);
+	});
+
+	it("a unit-less entry resolves only unit-less findings", () => {
+		const unitLess = prEntry({ findings: [check("ci/lint")] });
+		const ofUnit = prEntry({ unit: "U1", findings: [check("ci/lint")] });
+		expect(changeLevelFindings([unitLess, ofUnit, recovery("ci/lint", { unit: "U1" })], new Set())).toHaveLength(1);
+		expect(tickBlocking([unitLess, ofUnit, recovery("ci/lint")], "U1", new Set())).toHaveLength(1);
+		expect(changeLevelFindings([unitLess, ofUnit, recovery("ci/lint")], new Set())).toEqual([]);
+	});
+
+	it("Unit-less check finding holds build: changeLevelFindings lists it; unit reviews are not change-level", () => {
+		const unitLess = prEntry({ findings: [check("ci/lint")] });
+		expect(changeLevelFindings([unitLess, summary({ findings: [finding()] })], new Set())).toEqual([{ comment: unitLess.ref, index: 0, finding: check("ci/lint") }]);
+	});
+
+	it("Rebutted unit-less finding: resolved", () => {
+		const unitLess = prEntry({ findings: [check("ci/lint")] });
+		const rebut = mark(rebuttalComment({ rebuts: unitLess.ref, items: [{ index: 0, reason: "flaky", evidence: "re-run green" }] }));
+		expect(changeLevelFindings([unitLess, rebut], new Set())).toEqual([]);
+	});
+
+	it("Answered comment: a needs-decision change-level finding is resolved by its answered question", () => {
+		const unitLess = prEntry({ findings: [decision] });
+		expect(changeLevelFindings([unitLess], new Set())).toHaveLength(1);
+		expect(changeLevelFindings([unitLess], new Set([findingKey(unitLess.ref, 0)]))).toEqual([]);
+	});
+
+	it("pullRequestFeedbackKeys unions the keys of valid pull-request entries only", () => {
+		const a = prEntry({ feedback_keys: ["comment:1@t"] });
+		const b = prEntry({ unit: "U1", feedback_keys: ["check:p1:ci/test"] });
+		expect([...pullRequestFeedbackKeys([a, b, summary()])].sort()).toEqual(["check:p1:ci/test", "comment:1@t"]);
 	});
 });

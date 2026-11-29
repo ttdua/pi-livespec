@@ -58,9 +58,19 @@ function isRebuttal(d: Obj): boolean {
 	return isStr(d.rebuts) && Array.isArray(d.items) && d.items.every((i) => isObj(i) && isNum(i.index) && isStr(i.reason) && isStr(i.evidence));
 }
 
+/** A build feedback round's entry: livespec-made, with no agent id, packet hash, thinking or model. */
+function isPullRequestSummary(d: Obj): boolean {
+	return (
+		d.subject === "pull-request" && isStatus(d.status) && isNum(d.round) && isStr(d.head) && d.completed === true && d.advisory === false &&
+		isStrList(d.sources_used) && isStrList(d.required) && optional(d.unit, isStr) && isStr(d.agentSource) && isStrList(d.feedback_keys) &&
+		Array.isArray(d.findings) && d.findings.every(isFindingData) && ["agentId", "packet", "requested", "effective"].every((k) => d[k] === undefined)
+	);
+}
+
 export function isSummaryData(d: unknown): boolean {
 	if (!isObj(d)) return false;
 	if (d.rebuts !== undefined) return isRebuttal(d);
+	if (d.role === "pull-request") return isPullRequestSummary(d);
 	return (
 		isRole(d.role) && isSubject(d.subject) && isStatus(d.status) && isNum(d.round) && isStr(d.head) &&
 		typeof d.advisory === "boolean" && typeof d.completed === "boolean" &&

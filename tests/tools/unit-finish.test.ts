@@ -702,3 +702,36 @@ describe("unit commit trailer", () => {
 		expect(attempts(h)).toBeUndefined();
 	});
 });
+
+describe("pull request findings at unit_finish", () => {
+	/** A build feedback round's entry for `unit` at the current HEAD. */
+	const prEntry = (h: UnitHarness, id: string, over: Record<string, unknown>) =>
+		h.seed("finding-summary", id, { role: "pull-request", subject: "pull-request", unit: "U1", round: 1, status: "DONE", advisory: false, head: h.git("rev-parse", "HEAD"), sources_used: [], required: [], completed: true, agentSource: "livespec", findings: [], feedback_keys: [], ...over });
+	const failing = { severity: "CRITICAL", kind: "defect", location: "check:ci/test", evidence: "ci/test failed", fix: "f", scope: "in-change" };
+	const MEDIUM_U1: UnitSpec = { id: "U1", verify: "sh check.sh", difficulty: "medium" };
+
+	test("Failing check blocks its unit: unit_finish refuses naming the finding", async () => {
+		const h = await started();
+		await h.commit({ "src/u1.ts": "x\n" });
+		await prEntry(h, "finding-summary.U1.pull-request.1.a", { findings: [failing] });
+		await expectFinishRefusal(h, "U1", ["check:ci/test", "finding_rebut"]);
+	});
+
+	test("Check passes later: the recovery entry resolves it and unit_finish ticks", async () => {
+		const h = await started();
+		await h.commit({ "src/u1.ts": "x\n" });
+		await prEntry(h, "finding-summary.U1.pull-request.1.a", { findings: [failing] });
+		const head = h.git("rev-parse", "HEAD");
+		await prEntry(h, "finding-summary.U1.pull-request.2.b", { round: 2, feedback_keys: [`check-passed:${head}:ci/test`] });
+		const out = await h.finish("U1");
+		expect(out.isError, textOf(out)).toBeFalsy();
+	});
+
+	test("Not a unit review: a pull-request entry at HEAD does not satisfy a required unit review", async () => {
+		const h = await unitHarness({ units: [MEDIUM_U1], scripts: SCRIPTS });
+		expect((await h.start("U1")).isError).toBeFalsy();
+		await h.commit({ "src/u1.ts": "x\n" });
+		await prEntry(h, "finding-summary.U1.pull-request.1.a", {});
+		await expectFinishRefusal(h, "U1", ["needs a completed unit review", "reviewer U1 unit"]);
+	});
+});
