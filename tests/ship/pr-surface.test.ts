@@ -59,10 +59,10 @@ describe("renderPullRequest", () => {
 		expect(body.match(/^\s*- \[[ xX]\]/gm)).toHaveLength(2);
 	});
 
-	test.each(["* [ ] x", "+ [x] y", "1. [ ] z", "2) [X] w"])("task item %s in the Proposal is indented", (item) => {
+	test.each(["* [ ] x", "+ [x] y", "1. [ ] z", "2) [X] w", "> - [ ] q", "> > * [x] r"])("task item %s in the Proposal is indented", (item) => {
 		const body = render(FIXTURE_BODY.replace("Limit each client IP.", `Intro\n${item}`));
 		expect(body).toContain(`\n  ${item}`);
-		const tasks = body.split("\n").filter((l) => /^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]/.test(l));
+		const tasks = body.split("\n").filter((l) => /^[\s>]*(?:[-*+]|\d+[.)])\s+\[[ xX]\]/.test(l));
 		expect(tasks.filter((l) => !l.startsWith("  ") && !l.startsWith("- ["))).toEqual([]);
 	});
 
@@ -74,10 +74,10 @@ describe("renderPullRequest", () => {
 	test("check names and URLs cannot break the table or the link", () => {
 		const state = withBody(FIXTURE_BODY);
 		state.evidence.receipts = { U1: [{ unit: "U1", commits: ["a1b2c3d"], commentId: "r" } as never] };
-		const out = renderStatus(surfaceInput(state, { state: "success", checks: [{ name: "a|b", state: "success", url: "https://ci/x)y" }] }));
+		const out = renderStatus(surfaceInput(state, { state: "success", checks: [{ name: "a|b", state: "success", url: "https://ci/x)y|z" }] }));
 		const row = out.split("\n").find((l) => l.startsWith("| U1"))!;
 		expect(row).toContain("a\\|b");
-		expect(row).toContain("https://ci/x%29y");
+		expect(row).toContain("https://ci/x%29y%7Cz");
 		expect(row.replace(/\\\|/g, "").split("|")).toHaveLength(7);
 	});
 

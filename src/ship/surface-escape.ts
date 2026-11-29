@@ -2,7 +2,7 @@
 // marker line, close a `<details>` block, form a task list item, or carry a closing keyword (design D1).
 
 const CLOSING = /\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b(\s*:?\s*)((?:[\w.-]+\/[\w.-]+)?#\d+|https?:\/\/[^\s/]+\/[\w.-]+\/[\w.-]+\/issues\/\d+)/gi;
-const UNSAFE_LINE = /^(<!-- livespec:|\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\])/;
+const UNSAFE_LINE = /^(<!-- livespec:|[\s>]*(?:[-*+]|\d+[.)])\s+\[[ xX]\])/;
 
 /** Rewrites closing keywords before an issue reference to `Refs <ref>`. */
 export function neutralizeClosing(text: string): string {
@@ -35,5 +35,5 @@ export function escapeCell(text: string): string {
 
 /** A URL for a markdown link target: `)` and whitespace are percent-encoded. */
 export function escapeUrl(url: string): string {
-	return url.replace(/\)/g, "%29").replace(/\s/g, "%20");
+	return url.replace(/\)/g, "%29").replace(/\s/g, "%20").replace(/\|/g, "%7C");
 }
