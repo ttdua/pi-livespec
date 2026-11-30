@@ -16,7 +16,7 @@
 - **Branch**: `issue-61`
 - **Base branch**: `main`
 - **Final state**: `pr-updated`
-- **PR URL**: `N/A` (no PR yet; see PR comment below)
+- **PR URL**: `https://github.com/ttdua/pi-livespec/pull/90`
 
 ---
 
@@ -29,7 +29,7 @@
 
 ## PR comment
 
-- **PR comment status**: `skipped (no PR)` (updated below if a PR is opened)
+- **PR comment status**: `posted` (https://github.com/ttdua/pi-livespec/pull/90#issuecomment-7279999694)
 
 ---
 
