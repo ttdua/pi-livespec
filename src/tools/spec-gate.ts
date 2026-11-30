@@ -251,10 +251,21 @@ function proposerRefusal(target: string): string | undefined {
 const BRIEFING_REQUIRED = "A human gate needs an agent briefing: pass `briefing` with a `summary` (required: what the human is deciding and what changed), `recommended` (an offered choice) and `rationale`, and optionally `watch`.";
 const BUILT_IN_IDS = ["approve", "changes", "dismiss", WAIVE];
 
+const GATE_UNRECOMMENDABLE = ["changes", "dismiss"];
+
+/** A gate briefing may not recommend `changes` or `dismiss`: 👍 accepts the recommendation (phase-gates "Gate recommendation"). */
+function gateRecommendationRefusal(raw: unknown): string | undefined {
+	const recommended = (raw as { recommended?: unknown } | null | undefined)?.recommended;
+	if (typeof recommended !== "string" || !GATE_UNRECOMMENDABLE.includes(recommended)) return undefined;
+	return `briefing.recommended cannot be ${recommended}: 👍 on the gate accepts the recommendation, so recommend approve, waive or a named option.`;
+}
+
 type BriefingStep = { ok: true; briefing?: Briefing } | { ok: false; message: string };
 
 /** The briefing a proposer tool must pass, with `recommended` and `rationale`, against the ids its gate could offer; refuses a missing or bad one. */
 export function proposerBriefing(raw: unknown, options: RequestOption[]): BriefingStep {
+	const unrecommendable = gateRecommendationRefusal(raw);
+	if (unrecommendable !== undefined) return { ok: false, message: unrecommendable };
 	const ids = offeredChoiceIds({ kind: "gate", options: [{ id: WAIVE, label: "Waive" }, ...options] });
 	const checked = validateRequiredBriefing(raw, ids, { author: "agent" });
 	return "refused" in checked ? { ok: false, message: checked.refused } : { ok: true, briefing: checked };
@@ -274,6 +285,8 @@ export function briefingStep(target: string, pack: Pack, raw: unknown): Briefing
 
 function requiredBriefing(raw: unknown, ids: string[]): BriefingStep {
 	if (raw === undefined) return { ok: false, message: BRIEFING_REQUIRED };
+	const unrecommendable = gateRecommendationRefusal(raw);
+	if (unrecommendable !== undefined) return { ok: false, message: unrecommendable };
 	const checked = validateRequiredBriefing(raw, ids, { author: "agent" });
 	return "refused" in checked ? { ok: false, message: `${checked.refused}. ${BRIEFING_REQUIRED}` } : { ok: true, briefing: checked };
 }

@@ -743,6 +743,18 @@ describe("named gates with a proposer", () => {
 			expect(await ofKind(h, "request")).toEqual([]);
 		});
 
+		test("Changes or dismiss recommended is refused", async () => {
+			for (const recommended of ["changes", "dismiss"]) {
+				const h = await change("define", { config: FORGE_CHAIN });
+				const out = await h.call("spec_gate", { target: "define", briefing: { summary: "s", recommended, rationale: "r" } });
+				expect(out.isError).toBe(true);
+				expect(textOf(out)).toContain("recommended");
+				expect(textOf(out)).toContain("👍");
+				expect(await ofKind(h, "request")).toEqual([]);
+				await cleanupDirs();
+			}
+		});
+
 		test("Rationale missing", async () => {
 			const h = await change("define", { config: FORGE_CHAIN });
 			const out = await h.call("spec_gate", { target: "define", briefing: { summary: "s", recommended: "approve" } });
