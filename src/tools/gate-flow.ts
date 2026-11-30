@@ -7,10 +7,11 @@ import type { ChangeState } from "../engine/state-types.ts";
 import type { Answered, ApprovalRequest } from "../interaction/approver.ts";
 import { type Completion, completeAnswer } from "../interaction/complete.ts";
 import { DuplicateRequestError, postGate } from "../interaction/forge.ts";
-import type { GateSurface } from "../interaction/gate-surface.ts";
+import { type GateSurface, gateSurface } from "../interaction/gate-surface.ts";
 import type { GateLinks } from "../interaction/gate-text.ts";
 import { readProseGateNow, stillPending } from "../interaction/poll-gates.ts";
 import { completionCtx, type PollTarget } from "../interaction/poll-read.ts";
+import { baseOf, linkedPullRequest } from "../ship/linked-pull-request.ts";
 import { type ApproverCtx, approverFor, forgeWritable } from "./approver-for.ts";
 import { afterForgeWrite, type WriteContext } from "./guard.ts";
 import type { Dispatched } from "./request-flow.ts";
@@ -62,6 +63,14 @@ async function completeInSession(w: WriteContext, state: ChangeState, request: A
 	return { status: "completed", answer, completion: await completeAnswer(completionCtx(t, fresh), request.record, answer) };
 }
 
+/** The refusal of a gate bound for a pull request that is not the change's own open one (same conditions as the other pull request writers); undefined for the issue or a valid pull request. */
+async function pullRefusal(w: WriteContext, state: ChangeState, request: ApprovalRequest): Promise<string | undefined> {
+	if (gateSurface(state, request.subject.slice("gate:".length)).kind !== "pull") return undefined;
+	const { login } = await w.forge.whoami();
+	const linked = await linkedPullRequest(w.forge, state, { login, base: await baseOf(w.session), need: "open" });
+	return "refused" in linked ? `the ${request.subject} gate cannot be posted: ${linked.refused}` : undefined;
+}
+
 /** Opens the in-session ask when the chain lists it and the session has UI; undefined when no dialog opens. */
 async function askInSession(w: WriteContext, state: ChangeState, request: ApprovalRequest, ctx: ApproverCtx): Promise<Dispatched | undefined> {
 	if (!adapterChain(w.session.config).chain.includes("in-session")) return undefined;
@@ -80,6 +89,8 @@ async function askInSession(w: WriteContext, state: ChangeState, request: Approv
  */
 export async function dispatchGate(w: WriteContext, state: ChangeState, request: ApprovalRequest, ctx: ApproverCtx): Promise<Dispatched> {
 	if (!forgeWritable(w.session)) return { status: "refused", message: NOT_WRITABLE };
+	const refused = await pullRefusal(w, state, request);
+	if (refused !== undefined) return { status: "refused", message: refused };
 	const posted = await post(w, state, request);
 	if ("status" in posted) return posted;
 	const n = state.issue.number;

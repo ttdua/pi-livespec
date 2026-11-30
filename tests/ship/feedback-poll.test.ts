@@ -320,3 +320,19 @@ describe("pollFeedback with a pending prose ship gate on the pull request", () =
 		expect(await pollFeedback(h.session)).toEqual({ ingested: 1 });
 	});
 });
+
+describe("a prose ship gate is only posted on the change's own pull request", () => {
+	test("a PR line naming a foreign pull request refuses the gate and posts nothing", async () => {
+		const h = await shipReady({ noShipGate: true, config: FORGE_CHAIN });
+		const foreign = await h.world.seedPullRequest({ head: branchOf(h), author: "mallory", body: `Refs #${h.n}`, draft: true });
+		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace("Depends: —", `Depends: —\nPR: #${foreign}`));
+		h.git("push", "-q", "origin", `HEAD:refs/heads/${branchOf(h)}`);
+		h.git("fetch", "-q", "origin");
+		await h.session.comments?.invalidate(h.n);
+		await h.session.refresh();
+		const out = await h.call("spec_gate", { target: "ship", briefing: BRIEFING });
+		expect(textOf(out)).toContain("was opened by <untrusted>mallory</untrusted>");
+		expect(await h.world.forge.listComments(foreign)).toEqual([]);
+		expect((await h.session.ledger.read(h.n)).entries.filter((e) => e.kind === "gate-request")).toEqual([]);
+	});
+});

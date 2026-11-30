@@ -29,7 +29,7 @@ export class DuplicateRequestError extends Error {
 	constructor(readonly pendingId: string, subject: string, kind: "request" | "prose-gate" = "request") {
 		super(
 			kind === "prose-gate"
-				? `A request for ${subject} is pending (${pendingId}) on the same issue or pull request: answer it on the gate comment or dismiss it in session.`
+				? `A request for ${subject} is pending (${pendingId}) on the same issue or pull request: answer it on the gate comment or dismiss it in session; another gate is pending there.`
 				: `A request for ${subject} is pending (${pendingId}): wait for its answer or end it with /livespec dismiss.`,
 		);
 		this.name = "DuplicateRequestError";
@@ -79,8 +79,10 @@ async function orphanComments(forge: Forge, login: string, surface: GateSurface,
 	});
 }
 
-async function settleOrphan(forge: Forge, c: Comment): Promise<void> {
-	const body = settleGateComment(c.body, { state: "superseded", line: `Superseded: ${ORPHAN_REASON}` });
+const SUPERSEDED_BY_OTHER = "another gate is pending";
+
+async function settleOrphan(forge: Forge, c: Comment, reason = ORPHAN_REASON): Promise<void> {
+	const body = settleGateComment(c.body, { state: "superseded", line: `Superseded: ${reason}` });
 	await forge.updateComment(c.id, body, c.version);
 }
 
@@ -106,7 +108,36 @@ export async function postGate(forge: Forge, ledger: Ledger, state: ChangeState,
 	const { login } = await forge.whoami();
 	for (const c of await orphanComments(forge, login, surface, target, await requestedComments(ledger, n))) await settleOrphan(forge, c);
 	const comment = await forge.createComment(surface.number, renderGateComment(request, links));
+	// Another session may have posted between the state read and now: re-check by the comment list, which both sessions share.
+	const earlier = await earlierPendingGate(forge, ledger, n, login, surface, comment);
+	if (earlier !== undefined) {
+		await settleOrphan(forge, comment, SUPERSEDED_BY_OTHER);
+		throw new DuplicateRequestError(earlier.requestId ?? earlier.commentId, `gate:${earlier.target}`, "prose-gate");
+	}
 	const data: GateRequestData = { request: request.record, surface, comment: comment.id };
 	await ledger.append(n, { kind: "gate-request", id: `${target}.${request.record.id}`, data, after: lastForgeRef(state.marked) });
 	return { commentId: comment.id, surface };
+}
+
+/** A gate comment of another request still being posted counts as pending for this long (its `gate-request` is not written yet). */
+const IN_FLIGHT_MS = 60_000;
+
+type EarlierGate = { commentId: string; target: string; requestId?: string };
+
+/**
+ * The own pending gate comment on `surface` listed before `mine` that belongs to another gate: one a `gate-request`
+ * names (its request is the pending gate), or an unnamed one so young that its poster is still writing the request.
+ */
+async function earlierPendingGate(forge: Forge, ledger: Ledger, n: number, login: string, surface: GateSurface, mine: Comment): Promise<EarlierGate | undefined> {
+	const listed = await forge.listComments(surface.number);
+	const before = listed.slice(0, Math.max(0, listed.findIndex((c) => c.id === mine.id)));
+	const requests = gateRequests((await ledger.read(n)).entries);
+	for (const c of before) {
+		const g = c.author === login ? parseGateComment(c.body) : null;
+		if (g === null || g.state !== "pending") continue;
+		const named = requests.find((r) => r.comment === c.id);
+		if (named !== undefined) return { commentId: c.id, target: g.target, requestId: named.request.id };
+		if (Date.parse(mine.createdAt) - Date.parse(c.createdAt) < IN_FLIGHT_MS) return { commentId: c.id, target: g.target };
+	}
+	return undefined;
 }
