@@ -1,8 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { parseGateComment, parseMarked } from "../../src/forge/markers.ts";
 import type { ApprovalRequest, Briefing, RequestOption, RequestSnapshot } from "../../src/interaction/approver.ts";
+import type { GateResultCommon, GateResultData } from "../../src/interaction/gate-records-types.ts";
 import { neutraliseGateLine, renderGateComment, settleGateComment, settlementOf, titleOf } from "../../src/interaction/gate-text.ts";
 import { prepareRequest } from "../../src/interaction/requests.ts";
+import { BEHAVIOR_HEADING } from "../../src/docs/register.ts";
+import { CONFIRMATION_HEADING } from "../../src/ship/durable-check.ts";
+import { FINDINGS_HEADING, REBUTTALS_HEADING } from "../../src/subagents/payload.ts";
 
 const HEAD = "a1b2c3d4".padEnd(40, "e");
 const NOW = new Date("2026-01-01T00:00:00.000Z");
@@ -78,6 +82,41 @@ describe("renderGateComment", () => {
 		expect(plan.indexOf("- U1 — a")).toBeLessThan(plan.indexOf("</details>"));
 	});
 
+	test("rebuttals stay inside details, not in the findings table", () => {
+		const summary = `Gate define for #7.\n\nSubagent findings:\n- minor scope — the spec is wide\nRebuttals:\n- review:0 out of scope — see plan`;
+		const text = renderGateComment(request({ summary }), LINKS);
+		const details = text.slice(text.indexOf("<details>"), text.indexOf("</details>"));
+		expect(text.match(/^\| F\d+ \|/gm)).toHaveLength(1);
+		expect(text).toContain("| F1 | minor scope — the spec is wide |");
+		expect(details).toContain("Rebuttals:");
+		expect(details).toContain("- review:0 out of scope — see plan");
+	});
+
+	test("continuation lines of a multi-line not-needed reason stay in its row", () => {
+		const summary = "Gate ship for #7.\n\nNeeds your confirmation:\n- docs/a.md: not needed — the first reason line\n  and its second line";
+		const text = renderGateComment(request({ target: "ship", summary }), LINKS);
+		expect(text).toContain("| F1 | docs/a.md: not needed — the first reason line and its second line |");
+	});
+
+	test("payload headings exported by the producers build the rows and details", () => {
+		const summary = [
+			"Gate ship for #7.",
+			"",
+			`${CONFIRMATION_HEADING}\n- docs/a.md added`,
+			"",
+			`${BEHAVIOR_HEADING}\n- rate-limit: changed (agent) — adds a cap; files: 2`,
+			"",
+			`${FINDINGS_HEADING}\n- minor scope at x: y (fix: z)\n${REBUTTALS_HEADING}\n- review:0 reason — ev`,
+		].join("\n");
+		const text = renderGateComment(request({ target: "ship", summary }), LINKS);
+		expect(text).toContain("| F1 | docs/a.md added |");
+		expect(text).toContain("| F2 | rate-limit: changed (agent) — adds a cap; files: 2 |");
+		expect(text).toContain("| F3 | minor scope at x: y (fix: z) |");
+		expect(text.match(/^\| F\d+ \|/gm)).toHaveLength(3);
+		const details = text.slice(text.indexOf("<details>"), text.indexOf("</details>"));
+		expect(details).toContain("- review:0 reason — ev");
+	});
+
 	test("titleOf", () => {
 		expect(titleOf("new-dependency")).toBe("New dependency");
 		expect(titleOf("define")).toBe("Define");
@@ -106,7 +145,8 @@ describe("renderGateComment", () => {
 describe("settlement", () => {
 	const pending = renderGateComment(request(), LINKS);
 	const link = (id: string) => `[#${id}](https://forge/c/${id})`;
-	const approved = settlementOf({ outcome: "approved_with_notes", by: "alice", adapter: "forge", replies: ["6"], items: ["C1"] }, link);
+	const result = (over: Partial<GateResultCommon> = {}): GateResultData => ({ phase: "define", outcome: "approved_with_notes", notes: "", by: "alice", at: "2026-01-01T00:00:00.000Z", adapter: "forge", head_sha: HEAD, waivers: [], ...over });
+	const approved = settlementOf(result({ replies: ["6"], items: ["C1"] }), link);
 
 	test("approved line", () => {
 		expect(approved).toEqual({ state: "approved", line: "Answered by alice via forge in [#6](https://forge/c/6) · on C1" });
@@ -127,9 +167,9 @@ describe("settlement", () => {
 	});
 
 	test("dismissed and superseded", () => {
-		expect(settlementOf({ outcome: "dismissed", by: "bob", adapter: "in-session" }, link)).toEqual({ state: "superseded", line: "Dismissed by bob in session" });
-		expect(settlementOf({ outcome: "approved", by: "livespec", adapter: "livespec", superseded: true, reason: "HEAD moved since the request" }, link)).toEqual({ state: "superseded", line: "Superseded: HEAD moved since the request" });
-		expect(settlementOf({ outcome: "changes_requested", by: "a", adapter: "forge" }, link).state).toBe("changes");
+		expect(settlementOf(result({ outcome: "dismissed", by: "bob", adapter: "in-session" }), link)).toEqual({ state: "superseded", line: "Dismissed by bob in session" });
+		expect(settlementOf(result({ outcome: "approved", by: "livespec", adapter: "livespec", superseded: true }), link)).toEqual({ state: "superseded", line: "Superseded: the answer no longer matches the change" });
+		expect(settlementOf(result({ outcome: "changes_requested", by: "a" }), link).state).toBe("changes");
 	});
 
 	test("settled comment still parses with its state", () => {

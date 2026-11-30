@@ -7,7 +7,11 @@ import { parseGateComment } from "../forge/markers.ts";
 import type { ApprovalRequest, Briefing } from "./approver.ts";
 import { neutralise } from "./briefing.ts";
 import { gateChoices } from "./describe-actions.ts";
+import { BEHAVIOR_HEADING } from "../docs/register.ts";
+import { CONFIRMATION_HEADING } from "../ship/durable-check.ts";
+import { FINDINGS_HEADING, OUT_OF_SCOPE_HEADING, REBUTTALS_HEADING } from "../subagents/payload.ts";
 import { briefingHeading } from "./menu.ts";
+import type { GateResultData } from "./gate-records-types.ts";
 import { failingWaivableOf } from "./waive-rule.ts";
 
 const ZWSP = "\u200b";
@@ -17,16 +21,19 @@ const ZWSP = "\u200b";
 /** A line that could pass as the title, a settlement line, a code fence or a numbered item. */
 const FORGEABLE = /^\s*(##|Answered by|Dismissed by|Superseded:|`{3,}|~{3,}|[A-Z]+\d+\b|\|\s*[A-Z]+\d+\s*\||- \*\*[A-Z]+\d+\*\*)/;
 
+/** Escapes `<details` and `</details` so agent text cannot open or close the collapsed block. */
+const escapeDetails = (text: string): string => text.replace(/<(\/?details)/gi, "&lt;$1");
+
 /** One line of agent text made unable to act as livespec structure in a gate comment (design D3). */
 export function neutraliseGateLine(line: string): string {
-	const safe = neutralise(line).replace(/<(\/?details)/gi, "&lt;$1");
+	const safe = escapeDetails(neutralise(line));
 	return FORGEABLE.test(safe) ? ZWSP + safe : safe;
 }
 
 const neutraliseGateText = (text: string): string => text.split("\n").map(neutraliseGateLine).join("\n");
 
 /** Agent text inside a table cell: one line, `|` escaped, never a structural line. */
-const cell = (text: string): string => neutralise(text).replace(/<(\/?details)/gi, "&lt;$1").replace(/\s*\n\s*/g, " ").replaceAll("|", "\\|");
+const cell = (text: string): string => escapeDetails(neutralise(text)).replace(/\s*\n\s*/g, " ").replaceAll("|", "\\|");
 
 // --- title and settlement ---------------------------------------------------------------
 
@@ -47,22 +54,48 @@ const titleLine = (target: string, state: GateTitleState): string => `## ${STATE
 
 // --- findings (F rows) ----------------------------------------------------------------------
 
-const FINDING_HEADERS = ["Needs your confirmation:", "Behavior conclusions (please check):", "Subagent findings:"];
+const FINDING_HEADERS = [CONFIRMATION_HEADING, BEHAVIOR_HEADING, FINDINGS_HEADING];
 
 type Payload = { rows: string[]; rest: string };
 
-/** The `- ` items under a payload block's header; a subagent block stops at its rebuttals. */
-function itemsOf(block: string): string[] {
-	const lines = block.split("\n").slice(1);
-	const end = lines.findIndex((l) => l === "Rebuttals:");
-	return (end === -1 ? lines : lines.slice(0, end)).filter((l) => l.startsWith("- ")).map((l) => l.slice(2));
+/** One block split into its finding items (`- ` lines with indented or plain continuation lines) and the lines that stay in `rest`. */
+type BlockParts = { items: string[]; rest: string[] };
+
+/** Parses one finding block: its items (with their continuation lines) until `Rebuttals:`, whose tail stays in `rest`. The out-of-scope label is dropped: its items become rows. */
+function partsOf(block: string): BlockParts {
+	const parts: BlockParts = { items: [], rest: [] };
+	let inRebuttals = false;
+	for (const line of block.split("\n").slice(1)) {
+		if (inRebuttals || line === REBUTTALS_HEADING) {
+			inRebuttals = true;
+			parts.rest.push(line);
+		} else if (line === OUT_OF_SCOPE_HEADING) {
+			continue;
+		} else if (line.startsWith("- ")) {
+			parts.items.push(line.slice(2));
+		} else if (line.trim() === "" || parts.items.length === 0) {
+			parts.rest.push(line);
+		} else {
+			parts.items[parts.items.length - 1] += `\n${line.trim()}`;
+		}
+	}
+	return parts;
 }
 
-/** Splits the gate summary into the items a human must weigh (ship confirmations, behavior conclusions, subagent findings) and the rest. */
+/** Splits the gate summary into the items a human must weigh (ship confirmations, behavior conclusions, subagent findings) and the rest, which keeps the rebuttals. */
 function splitPayload(summary: string): Payload {
-	const blocks = summary.split(/\n{2,}/);
-	const rows = FINDING_HEADERS.flatMap((h) => blocks.filter((b) => b.startsWith(h)).flatMap(itemsOf));
-	const rest = blocks.filter((b) => !FINDING_HEADERS.some((h) => b.startsWith(h)));
+	const rows: string[] = [];
+	const rest: string[] = [];
+	for (const block of summary.split(/\n{2,}/)) {
+		const header = FINDING_HEADERS.find((h) => block.startsWith(h));
+		if (header === undefined) {
+			rest.push(block);
+			continue;
+		}
+		const parts = partsOf(block);
+		rows.push(...parts.items);
+		if (parts.rest.length > 0) rest.push(parts.rest.join("\n"));
+	}
 	return { rows, rest: rest.join("\n\n") };
 }
 
@@ -165,26 +198,15 @@ export function renderGateComment(r: ApprovalRequest, links: GateLinks): string 
 
 export type GateSettlement = { state: Exclude<GateTitleState, "pending">; line: string };
 
-/** The fields of a gate result that settle its comment (a subset of the `gate-result` data). */
-export type GateResultFacts = {
-	outcome: string;
-	by: string;
-	adapter: string;
-	superseded?: boolean;
-	reason?: string;
-	replies?: string[];
-	items?: string[];
-};
-
 const oneLine = (s: string): string => neutralise(s).replace(/\s*\n\s*/g, " ").trim();
 
-function stateOf(result: GateResultFacts): GateSettlement["state"] {
+function stateOf(result: GateResultData): GateSettlement["state"] {
 	if (result.superseded === true || result.outcome === "dismissed") return "superseded";
 	return result.outcome === "changes_requested" ? "changes" : "approved";
 }
 
-function lineOf(result: GateResultFacts, links: (id: string) => string): string {
-	if (result.superseded === true) return `Superseded: ${oneLine(result.reason ?? "the answer no longer matches the change")}`;
+function lineOf(result: GateResultData, links: (id: string) => string): string {
+	if (result.superseded === true) return "Superseded: the answer no longer matches the change";
 	if (result.outcome === "dismissed") return `Dismissed by ${oneLine(result.by)} in session`;
 	const replies = result.replies ?? [];
 	const items = result.items ?? [];
@@ -194,7 +216,7 @@ function lineOf(result: GateResultFacts, links: (id: string) => string): string 
 }
 
 /** The title state and settlement line a gate result writes. */
-export function settlementOf(result: GateResultFacts, links: (id: string) => string): GateSettlement {
+export function settlementOf(result: GateResultData, links: (id: string) => string): GateSettlement {
 	return { state: stateOf(result), line: lineOf(result, links) };
 }
 

@@ -23,11 +23,14 @@ function reasons(facts: DurableFacts): string[] {
 	return facts.rows.filter((r) => r.status.startsWith(NOT_NEEDED)).map((r) => `- ${r.file}: ${r.status}`);
 }
 
+/** Header of the ship gate's confirmation section; gate-text matches it to build findings rows. */
+export const CONFIRMATION_HEADING = "Needs your confirmation:";
+
 /** The "Needs your confirmation" section of the ship gate; undefined when there is nothing to confirm. */
 export function confirmationSection(state: ChangeState): string | undefined {
 	const facts = state.ship?.durableFacts;
 	if (facts === undefined) return undefined;
 	const decisions = facts.added.filter((f) => f.startsWith(DECISIONS)).map((f) => `- new decision: ${f}`);
 	const lines = [...durableDocsRule(facts).confirm.map((c) => `- ${c}`), ...reasons(facts), ...decisions];
-	return lines.length === 0 ? undefined : ["Needs your confirmation:", ...lines].join("\n");
+	return lines.length === 0 ? undefined : [CONFIRMATION_HEADING, ...lines].join("\n");
 }

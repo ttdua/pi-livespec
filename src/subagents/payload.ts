@@ -7,7 +7,10 @@ import { findingState } from "../review/status.ts";
 import { type AggregateFinding, current, findingKey, gatesShownKeys, rebuttalItems, type FindingSummaryData, type RebuttalData, reviewedUnits, unresolvedBlocking, unshownSystemFindings } from "./records.ts";
 import type { Finding } from "./roles.ts";
 
-const HEADING = "Subagent findings:";
+/** Headers of the gate payload's subagent section; gate-text matches them to build findings rows and details. */
+export const FINDINGS_HEADING = "Subagent findings:";
+export const OUT_OF_SCOPE_HEADING = "Out-of-scope findings:";
+export const REBUTTALS_HEADING = "Rebuttals:";
 
 const isRebuttal = (d: unknown): d is RebuttalData => typeof (d as Partial<RebuttalData> | null)?.rebuts === "string";
 
@@ -74,10 +77,10 @@ export function subagentFindingsSection(marked: MarkedComment[]): FindingsSectio
 	const outOfScope = outOfScopeListed(marked);
 	if (advisory.lines.length === 0 && rebuttals.length === 0 && outOfScope.lines.length === 0) return { lines: [], keys: [] };
 	const lines = [
-		HEADING,
+		FINDINGS_HEADING,
 		...advisory.lines,
-		...(outOfScope.lines.length === 0 ? [] : ["Out-of-scope findings:", ...outOfScope.lines]),
-		...(rebuttals.length === 0 ? [] : ["Rebuttals:", ...rebuttals]),
+		...(outOfScope.lines.length === 0 ? [] : [OUT_OF_SCOPE_HEADING, ...outOfScope.lines]),
+		...(rebuttals.length === 0 ? [] : [REBUTTALS_HEADING, ...rebuttals]),
 	];
 	return { lines, keys: [...advisory.keys, ...outOfScope.keys] };
 }
