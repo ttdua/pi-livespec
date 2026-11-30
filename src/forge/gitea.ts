@@ -11,6 +11,7 @@ import {
 	type StatusDto,
 	isCombinedStatusDto,
 	isCommentDto,
+	isReactionDto,
 	isFileDto,
 	isIssueDto,
 	isLabelDto,
@@ -34,6 +35,7 @@ import type {
 	Issue,
 	IssueQuery,
 	PullRequest,
+	Reaction,
 	Review,
 	ReviewComment,
 	Version,
@@ -161,6 +163,11 @@ export class GiteaForge implements Forge, LabelRepo {
 	async listComments(n: number): Promise<Comment[]> {
 		const items = await this.http.list("listComments", `${this.repoPath}/issues/${n}/comments`, isCommentDto);
 		return items.map(toComment);
+	}
+
+	async listReactions(commentId: string): Promise<Reaction[]> {
+		const items = await this.http.list("listReactions", `${this.repoPath}/issues/comments/${encodeURIComponent(commentId)}/reactions`, isReactionDto);
+		return items.map((r) => ({ content: String(r.content), author: String(r.user?.login), createdAt: String(r.created_at) }));
 	}
 
 	async createComment(n: number, body: string): Promise<Comment> {

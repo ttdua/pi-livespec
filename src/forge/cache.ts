@@ -10,6 +10,7 @@ import type {
 	Issue,
 	IssueQuery,
 	PullRequest,
+	Reaction,
 	Review,
 	ReviewComment,
 	Version,
@@ -180,6 +181,11 @@ export class CachedForge implements Forge {
 
 	listComments(n: number): Promise<Comment[]> {
 		return this.track(() => this.inner.listComments(n));
+	}
+
+	/** Never cached: a reaction can arrive at any time and is allowed in read-only mode. */
+	listReactions(commentId: string): Promise<Reaction[]> {
+		return this.track(() => this.inner.listReactions(commentId));
 	}
 
 	createComment(n: number, body: string): Promise<Comment> {

@@ -17,6 +17,7 @@ import type {
 	Issue,
 	IssueQuery,
 	PullRequest,
+	Reaction,
 	Review,
 	ReviewComment,
 	Version,
@@ -159,6 +160,11 @@ interface JsonComment {
 	body: string | null;
 	created_at: string;
 	updated_at: string;
+}
+interface JsonReaction {
+	content: string;
+	user: JsonUser | null;
+	created_at: string;
 }
 interface JsonPull {
 	number: number;
@@ -324,6 +330,11 @@ export class GitHubForge implements Forge, LabelRepo {
 	async listComments(n: number): Promise<Comment[]> {
 		const raw = await this.api<JsonComment[]>("listComments", `${this.base}/issues/${n}/comments?per_page=100`, { paginate: true });
 		return raw.map(toComment);
+	}
+
+	async listReactions(commentId: string): Promise<Reaction[]> {
+		const raw = await this.api<JsonReaction[]>("listReactions", `${this.base}/issues/comments/${encodeURIComponent(commentId)}/reactions?per_page=100`, { paginate: true });
+		return raw.map((r) => ({ content: r.content, author: r.user?.login ?? "", createdAt: r.created_at }));
 	}
 
 	async createComment(n: number, body: string): Promise<Comment> {

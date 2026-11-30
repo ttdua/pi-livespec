@@ -126,6 +126,7 @@ export class FakeGitea {
 	private readonly issues = new Map<number, IssueRec>();
 	private readonly pulls = new Map<number, PullRec>();
 	private readonly comments = new Map<number, CommentRec>();
+	private readonly reactions = new Map<number, { content: string; author: string; createdAt: string }[]>();
 	private readonly labels = new Map<string, number>();
 	private readonly statuses = new Map<string, StatusRec[]>();
 	private readonly permissions = new Map<string, Permission>();
@@ -220,6 +221,11 @@ export class FakeGitea {
 		const comment = this.comment(id);
 		comment.body = body;
 		comment.updatedAt = this.tick();
+	}
+
+	seedReaction(id: number, r: { content: string; author: string; createdAt: string }): void {
+		this.comment(id);
+		this.reactions.set(id, [...(this.reactions.get(id) ?? []), { ...r }]);
 	}
 
 	commentBody(id: number): string {
@@ -363,6 +369,9 @@ export class FakeGitea {
 		);
 		this.route("POST", `${r}/issues/${id}/comments`, (c) =>
 			this.withIssue(c, (i) => created(this.commentJson(this.addComment(i.number, BOT_LOGIN, String(c.body.body ?? ""))))),
+		);
+		this.route("GET", `${r}/issues/comments/${id}/reactions`, (c) =>
+			this.withComment(Number(c.groups[0]), (x) => ok(this.pageOf(this.reactions.get(x.id) ?? [], c.query).map((e) => ({ content: e.content, user: { login: e.author }, created_at: e.createdAt })))),
 		);
 		this.route("GET", `${r}/issues/comments/${id}`, (c) => this.withComment(Number(c.groups[0]), (x) => ok(this.commentJson(x))));
 		this.route("PATCH", `${r}/issues/comments/${id}`, (c) => this.patchComment(Number(c.groups[0]), c.body));

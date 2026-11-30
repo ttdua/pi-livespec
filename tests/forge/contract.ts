@@ -218,6 +218,28 @@ export function runContract(name: string, makeWorld: WorldFactory): void {
 				expectVersion(listed[0]);
 			});
 
+			it("reactions round trip", async () => {
+				const w = await world();
+				const n = await w.seedIssue();
+				const id = await w.postComment(n, OTHER_LOGIN, "gate");
+				const T1 = "2026-02-01T00:00:00.000Z";
+				const T2 = "2026-02-01T00:00:05.000Z";
+				await w.seedReaction(id, { content: "+1", author: "alice", createdAt: T1 });
+				await w.seedReaction(id, { content: "heart", author: "bob", createdAt: T2 });
+
+				expect(await w.forge.listReactions(id)).toEqual([
+					{ content: "+1", author: "alice", createdAt: T1 },
+					{ content: "heart", author: "bob", createdAt: T2 },
+				]);
+			});
+
+			it("a comment without reactions lists none", async () => {
+				const w = await world();
+				const id = await w.postComment(await w.seedIssue(), OTHER_LOGIN, "gate");
+
+				expect(await w.forge.listReactions(id)).toEqual([]);
+			});
+
 			it("comment edits are last-write-wins even with a stale version", async () => {
 				const w = await world();
 				const n = await w.seedIssue();

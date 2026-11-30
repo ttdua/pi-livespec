@@ -386,6 +386,25 @@ describe("gitea adapter", () => {
 		expect(await w.commentBodyOf(created.id)).toBe("marker stripped");
 	});
 
+	describe("reactions", () => {
+		it("reactions endpoint: GET /repos/o/r/issues/comments/<id>/reactions, every page", async () => {
+			const w = await GiteaWorld.create({ withContentVersion: true, maxPageSize: 30 });
+			worlds.push(w);
+			const n = await w.seedIssue();
+			const id = await w.postComment(n, OTHER_LOGIN, "gate");
+			for (let i = 0; i < 65; i++) await w.seedReaction(id, { content: "+1", author: `u${i}`, createdAt: "2026-02-01T00:00:00.000Z" });
+			w.fake.calls.length = 0;
+
+			expect(await w.forge.listReactions(id)).toHaveLength(65);
+
+			expect(w.fake.calls.length).toBeGreaterThan(1);
+			for (const c of w.fake.calls) {
+				expect(c.method).toBe("GET");
+				expect(c.path.startsWith(`/api/v1/repos/o/r/issues/comments/${id}/reactions`)).toBe(true);
+			}
+		});
+	});
+
 	describe("pagination", () => {
 		it("getChecks reads every page of the commit status", async () => {
 			const w = await world();

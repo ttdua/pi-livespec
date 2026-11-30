@@ -4,7 +4,7 @@
 
 import { redactTokens } from "../accounts/redact.ts";
 import { ForgeError } from "./errors.ts";
-import type { CheckSummary, Comment, Forge, ForgeKind, Issue, IssueQuery, PullRequest, Review, ReviewComment, Version, WriteResult } from "./types.ts";
+import type { CheckSummary, Comment, Forge, ForgeKind, Issue, IssueQuery, PullRequest, Reaction, Review, ReviewComment, Version, WriteResult } from "./types.ts";
 
 export class RedactingForge implements Forge {
 	readonly kind: ForgeKind;
@@ -58,6 +58,10 @@ export class RedactingForge implements Forge {
 
 	listComments(n: number): Promise<Comment[]> {
 		return this.run(() => this.inner.listComments(n));
+	}
+
+	listReactions(commentId: string): Promise<Reaction[]> {
+		return this.run(() => this.inner.listReactions(commentId));
 	}
 
 	createComment(n: number, body: string): Promise<Comment> {
