@@ -2,26 +2,26 @@
 
 Blocked by: none
 
-- [ ] 1.1 Add `Reaction { content; author; createdAt }` and `listReactions(commentId)` to `Forge` (`src/forge/types.ts`); pass it through uncached in `CachedForge` (`src/forge/cache.ts`) and `RedactingForge` (`src/forge/redact.ts`)
-- [ ] 1.2 GitHub adapter (`src/forge/github.ts`, fake `tests/forge/fake-gh`): `GET issues/comments/{id}/reactions`, paginated
-- [ ] 1.3 Gitea adapter (`src/forge/gitea.ts`, `src/forge/gitea-dto.ts`, `tests/forge/fake-gitea.ts`): `GET /repos/{o}/{r}/issues/comments/{id}/reactions`, mapping `content`, `user.login` and `created_at`
-- [ ] 1.4 `tests/forge/memory-forge.ts` support, `tests/forge/redact.test.ts` `CALLS` row, and contract tests in `tests/forge/contract.ts` for forge-interface "Reactions round trip" and "Reactions not cached", github-adapter and gitea-adapter "Reactions endpoint"
+- [x] 1.1 Add `Reaction { content; author; createdAt }` and `listReactions(commentId)` to `Forge` (`src/forge/types.ts`); pass it through uncached in `CachedForge` (`src/forge/cache.ts`) and `RedactingForge` (`src/forge/redact.ts`)
+- [x] 1.2 GitHub adapter (`src/forge/github.ts`, fake `tests/forge/fake-gh`): `GET issues/comments/{id}/reactions`, paginated
+- [x] 1.3 Gitea adapter (`src/forge/gitea.ts`, `src/forge/gitea-dto.ts`, `tests/forge/fake-gitea.ts`): `GET /repos/{o}/{r}/issues/comments/{id}/reactions`, mapping `content`, `user.login` and `created_at`
+- [x] 1.4 `tests/forge/memory-forge.ts` support, `tests/forge/redact.test.ts` `CALLS` row, and contract tests in `tests/forge/contract.ts` for forge-interface "Reactions round trip" and "Reactions not cached", github-adapter and gitea-adapter "Reactions endpoint"
 
 ## 2. Guard: tea comments, tea api and reactions
 
 Blocked by: none
 
-- [ ] 2.1 `isTeaWrite` in `src/guard/rules.ts`: `tea comments` and aliases block except `list`/`ls`; `tea api` blocks with a non-GET method or `-f`/`-F`/`-d` (and long forms); `decisiveWords` includes `tea api` method values
-- [ ] 2.2 Tests in `tests/guard/classify.test.ts` for command-guards "Reaction through gh api blocked", "Reaction through tea api blocked", "Reaction through raw HTTP blocked", "Plural tea comments blocked", the existing "Tea write blocked", and `tea api -X "$M"` blocked as obscured
+- [x] 2.1 `isTeaWrite` in `src/guard/rules.ts`: `tea comments` and aliases block except `list`/`ls`; `tea api` blocks with a non-GET method or `-f`/`-F`/`-d` (and long forms); `decisiveWords` includes `tea api` method values
+- [x] 2.2 Tests in `tests/guard/classify.test.ts` for command-guards "Reaction through gh api blocked", "Reaction through tea api blocked", "Reaction through raw HTTP blocked", "Plural tea comments blocked", the existing "Tea write blocked", and `tea api -X "$M"` blocked as obscured
 
 ## 3. Gate ledger kinds and gate comment marker
 
 Blocked by: none
 
-- [ ] 3.1 Add `gate-request`, `gate-answer`, `gate-result` to `LEDGER_KINDS` (`src/core/record-kinds.ts`) and map them to `gates.jsonl` in `src/ledger/entry.ts`
-- [ ] 3.2 `parseGateComment(body)` in `src/forge/markers.ts` (target, `head7`, title state, item ids); `parseMarked` returns null for a prose-shaped gate id; `isOwnMarked` and so `assertOwnMarkedComment` accept an own prose gate comment; foreign prose gate comments produce the warning of forge-markers "Foreign gate comment"
-- [ ] 3.3 Keep `tests/forge/ledger-kinds-static.test.ts` and `ledger-kinds-scan.ts` passing with the new kinds
-- [ ] 3.4 Tests in `tests/ledger/entry.test.ts`, `tests/ledger/store.test.ts`, `tests/forge/markers.test.ts`, `tests/ship/feedback.test.ts` (own gate comment is not feedback) and `tests/ship/freshness.test.ts` (own gate comment is not a human voice) for ledger-store "Gate records file", forge-markers "Prose marker is no record", "Prose marker with a yaml block", "Legacy gate record", "Foreign gate comment", "Ledger kind refused", "Edit an own gate comment"
+- [x] 3.1 Add `gate-request`, `gate-answer`, `gate-result` to `LEDGER_KINDS` (`src/core/record-kinds.ts`) and map them to `gates.jsonl` in `src/ledger/entry.ts`
+- [x] 3.2 `parseGateComment(body)` in `src/forge/markers.ts` (target, `head7`, title state, item ids); `parseMarked` returns null for a prose-shaped gate id; `isOwnMarked` and so `assertOwnMarkedComment` accept an own prose gate comment; foreign prose gate comments produce the warning of forge-markers "Foreign gate comment"
+- [x] 3.3 Keep `tests/forge/ledger-kinds-static.test.ts` and `ledger-kinds-scan.ts` passing with the new kinds
+- [x] 3.4 Tests in `tests/ledger/entry.test.ts`, `tests/ledger/store.test.ts`, `tests/forge/markers.test.ts`, `tests/ship/feedback.test.ts` (own gate comment is not feedback) and `tests/ship/freshness.test.ts` (own gate comment is not a human voice) for ledger-store "Gate records file", forge-markers "Prose marker is no record", "Prose marker with a yaml block", "Legacy gate record", "Foreign gate comment", "Ledger kind refused", "Edit an own gate comment"
 
 ## 4. Gate comment text
 
