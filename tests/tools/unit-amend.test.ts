@@ -1,5 +1,6 @@
 import { isLedgerKind } from "../../src/core/record-kinds.ts";
 import { validBriefing } from "../helpers/briefing.ts";
+import { projectedGate } from "../helpers/gate-entries.ts";
 import { appendSeed } from "../helpers/ledger.ts";
 import { afterEach, describe, expect, test } from "vitest";
 import { pickByLabel } from "../helpers/menu.ts";
@@ -575,6 +576,10 @@ describe("historyUnitIds", () => {
 			decision("difficulty.U6", { subject: "U6", source: "human" }),
 		];
 		expect(historyUnitIds(marked)).toEqual(["U5", "U6"]);
+	});
+
+	test("reads the locked units of a projected plan gate", () => {
+		expect(historyUnitIds(projectedGate("plan", { result: { locked: { U1: "d1", U7: "d7" } } }))).toEqual(["U1", "U7"]);
 	});
 });
 

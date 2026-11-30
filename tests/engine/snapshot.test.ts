@@ -466,4 +466,58 @@ describe("ledger records", () => {
 		expect(lists).toBe(1);
 		expect(state.marked.map((m) => m.kind)).toEqual(["counter", "unit-start"]);
 	});
+
+	describe("prose gates", () => {
+		const REQUEST = { id: "gate-define.1", kind: "gate", subject: "gate:define", mode: "blocking", head_sha: "h", snapshot: { target: "define" }, summary: "s" };
+		const SETTLED = "<!-- livespec:gate:define.a1b2c3d -->\n## ✅ Define gate — approved\nAnswered by alice via github";
+		const resultOf = (comment: string, at: string) => ({ request: "gate-define.1", phase: "define", outcome: "approved", notes: "", by: "alice", at, adapter: "forge", head_sha: "h", waivers: [], comment });
+
+		async function settledGate(): Promise<{ n: number; gate: string }> {
+			const n = await world.seedIssue({ title: "t", body: withBase(FIXTURE_BODY, base), labels: ["livespec", "livespec:phase/define"] });
+			const gate = (await world.forge.createComment(n, SETTLED)).id;
+			const ledger = createLedger(defaultGitExec, root);
+			await ledger.append(n, { kind: "gate-request", id: "define.gate-define.1", data: { request: REQUEST, surface: { kind: "issue", number: n }, comment: gate } });
+			await ledger.append(n, { kind: "gate-result", id: "define.gate-define.1", data: resultOf(gate, new Date().toISOString()) });
+			return { n, gate };
+		}
+
+		test("gateComments is filled and the settled result is a gate record", async () => {
+			const { n, gate } = await settledGate();
+			const state = await readChangeSnapshot(deps(), n);
+			expect(state.gateComments).toMatchObject([{ id: gate, state: "approved", target: "define", surface: { kind: "issue", number: n } }]);
+			expect(state.lock.gates.define).toMatchObject({ outcome: "approved" });
+		});
+
+		test("a late comment after a settled define gate warns", async () => {
+			const { n } = await settledGate();
+			await new Promise((r) => setTimeout(r, 5));
+			const late = await world.postComment(n, OTHER_LOGIN, "looks fine to me");
+			const state = await readChangeSnapshot(deps(), n);
+			expect(state.warnings).toContain(`comment ${late} came after the define gate settled and was not applied`);
+		});
+
+		test("a comment before the result gives no warning", async () => {
+			const n = await world.seedIssue({ title: "t", body: withBase(FIXTURE_BODY, base), labels: ["livespec", "livespec:phase/define"] });
+			await world.postComment(n, OTHER_LOGIN, "early thought");
+			const gate = (await world.forge.createComment(n, SETTLED)).id;
+			const ledger = createLedger(defaultGitExec, root);
+			await ledger.append(n, { kind: "gate-request", id: "define.gate-define.1", data: { request: REQUEST, surface: { kind: "issue", number: n }, comment: gate } });
+			await ledger.append(n, { kind: "gate-result", id: "define.gate-define.1", data: resultOf(gate, new Date(Date.now() + 60_000).toISOString()) });
+			const state = await readChangeSnapshot(deps(), n);
+			expect(state.warnings.filter((w) => w.includes("came after"))).toEqual([]);
+		});
+
+		test("pull request gate comment is read for backing", async () => {
+			const n = await world.seedIssue({ title: "t", body: withBase(FIXTURE_BODY, base), labels: ["livespec", "livespec:phase/ship"] });
+			const pull = await world.seedPullRequest({ head: "livespec/per-ip-cap" });
+			const gate = (await world.forge.createComment(pull, SETTLED.replaceAll("define", "ship").replace("Define", "Ship"))).id;
+			const ledger = createLedger(defaultGitExec, root);
+			const request = { ...REQUEST, id: "gate-ship.1", subject: "gate:ship" };
+			await ledger.append(n, { kind: "gate-request", id: "ship.gate-ship.1", data: { request, surface: { kind: "pull", number: pull }, comment: gate } });
+			await ledger.append(n, { kind: "gate-result", id: "ship.gate-ship.1", data: { ...resultOf(gate, new Date().toISOString()), request: "gate-ship.1", phase: "ship" } });
+			const state = await readChangeSnapshot(deps(), n);
+			expect(state.gateComments).toMatchObject([{ id: gate, surface: { kind: "pull", number: pull }, state: "approved" }]);
+			expect(state.lock.gates.ship).toMatchObject({ outcome: "approved", superseded: false });
+		});
+	});
 });

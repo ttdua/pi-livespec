@@ -5,6 +5,7 @@ import { writeSurface } from "../../src/forge/markers.ts";
 import type { Comment } from "../../src/forge/types.ts";
 import { humanVoices, shipStaleness, writerVoices } from "../../src/ship/freshness.ts";
 import { FIXTURE_BODY, stateFor } from "../helpers/change-state.ts";
+import { projectedGate } from "../helpers/gate-entries.ts";
 
 const comment = (id: string, createdAt: string, updatedAt = createdAt, author = "human", body = "hi"): Comment => ({ id, author, body, createdAt, updatedAt, version: "v" as Comment["version"] });
 const MARKED = "<!-- livespec:gate:x -->\n```yaml\na: 1\n```";
@@ -106,5 +107,21 @@ describe("own prose gate comment is not a human voice", () => {
 		const settled = "<!-- livespec:gate:ship.a1b2c3d -->\n## ✅ Ship gate — approved\nAnswered by alice via github";
 		const edited = comment("p1", "2026-01-03T00:00:00Z", "2026-01-09T00:00:00Z", "me", settled);
 		expect(humanVoices([comment("p0", "t", "t", "me", pending), edited], "me")).toEqual([]);
+	});
+});
+
+describe("requestDigest on projected gate records", () => {
+	const gate = { outcome: "approved" as const, superseded: false, at: "", waivers: [], notes: "", request: "r1", commentId: "g1" };
+	test("the digest comes from the projected request record", () => {
+		const records = projectedGate("ship", { request: { gate_digest: gateDigest(FIXTURE_BODY) } });
+		const request = records[0]?.id as string;
+		expect(shipStaleness(stateFor("ship", { lock: { locked: undefined, frozen: [], staleUnits: [], gates: { ship: { ...gate, request } } }, marked: records }), GATE, [])).toBeUndefined();
+	});
+
+	test("a stale digest on a projected request is reported", () => {
+		const records = projectedGate("ship", { request: { gate_digest: "0".repeat(64) } });
+		const request = records[0]?.id as string;
+		const state = stateFor("ship", { lock: { locked: undefined, frozen: [], staleUnits: [], gates: { ship: { ...gate, request } } }, marked: records });
+		expect(shipStaleness(state, GATE, [])?.kind).toBe("digest");
 	});
 });

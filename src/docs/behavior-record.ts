@@ -40,7 +40,7 @@ function earlierAgentReasons(state: ChangeState, capability: string, index: numb
  * The refusal of an `unchanged` conclusion that restates an earlier agent rationale for a capability the notes of
  * the valid, non-superseded `changes_requested` define gate result name; undefined otherwise.
  */
-function disputeRefusal(state: ChangeState, items: BehaviorItem[], entries: BehaviorConclusionInput[]): string | undefined {
+export function disputeRefusal(state: ChangeState, items: BehaviorItem[], entries: BehaviorConclusionInput[]): string | undefined {
 	const gate = state.lock.gates.define;
 	if (gate === undefined || gate.outcome !== "changes_requested" || gate.superseded) return undefined;
 	const at = state.marked.findIndex((m) => m.ref === gate.commentId);

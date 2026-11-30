@@ -6,7 +6,8 @@ import { type Change, parseChange } from "../core/change.ts";
 import { sectionText } from "../core/sections.ts";
 import { phaseLabel } from "../forge/labels.ts";
 import type { MarkedComment } from "../forge/markers.ts";
-import type { Forge, Issue } from "../forge/types.ts";
+import type { Comment, Forge, Issue } from "../forge/types.ts";
+import type { GateCommentRef } from "../ledger/gate-records.ts";
 import type { FetchState, Ledger } from "../ledger/index.ts";
 import { fetchWarnings, readOwnRecords } from "../ledger/records.ts";
 import { readPullRequest } from "../ship/pull-request.ts";
@@ -22,6 +23,7 @@ import type { CommentsCache } from "./comments-cache.ts";
 import { deriveUnitEvidence } from "../evidence/unit-state.ts";
 import { readCounters } from "./counters.ts";
 import { type Git, GitError } from "./git.ts";
+import { lateCommentWarnings } from "./late-comments.ts";
 import { discoveredDeps } from "./deps-facts.ts";
 import { unpushedUnits } from "./unpushed.ts";
 import { deriveIterations } from "./iterations.ts";
@@ -76,7 +78,7 @@ const attemptCounters = (attempts: Record<string, number>): Record<string, numbe
 
 type DerivedFacts = Pick<ChangeState, "counters" | "skillNotes" | "incomplete" | "marked" | "requests" | "lock" | "iterations" | "evidence" | "subagents" | "parkedCore">;
 
-type CommentFacts = DerivedFacts & { stale: boolean; warnings: string[]; fetchState?: FetchState };
+type CommentFacts = DerivedFacts & { gateComments: GateCommentRef[]; stale: boolean; warnings: string[]; fetchState?: FetchState };
 
 const invalidWarnings = (marked: MarkedComment[]): string[] => [...invalidRecords(marked), ...invalidLanes(marked)];
 
@@ -129,11 +131,18 @@ async function readCommentFacts(d: SnapshotDeps, issue: Issue, change: Change): 
 	const fetchState = d.fetch ? await d.ledger.ensureFetched(issue.number) : undefined;
 	const fetched = fetchState === undefined ? [] : fetchWarnings(fetchState, issue.number);
 	const read = await d.comments.list(d.forge, issue);
-	const own = await readOwnRecords(d.forge, d.ledger, issue.number, { comments: read.comments });
+	const surfaces = new Map<number, Comment[]>([[issue.number, read.comments]]);
+	const surfaceComments = async (n: number): Promise<Comment[]> => {
+		const pull = await d.comments.listPull(d.forge, n);
+		surfaces.set(n, pull.comments);
+		return pull.comments;
+	};
+	const own = await readOwnRecords(d.forge, d.ledger, issue.number, { comments: read.comments, surfaceComments });
 	return {
 		...deriveCommentFacts(own.records, change, { iterations: d.caps?.iterations, unitAttempts: d.caps?.unitAttempts, reviewRounds: d.caps?.reviewRounds, discoveredDeps: d.caps?.discoveredDeps, childQuestions: d.caps?.childQuestions }),
 		stale: read.stale || own.stale,
-		warnings: [...fetched, ...own.warnings, ...invalidWarnings(own.records)],
+		gateComments: own.gateComments,
+		warnings: [...fetched, ...own.warnings, ...lateCommentWarnings(own.records, own.gateComments, surfaces), ...invalidWarnings(own.records)],
 		...(fetchState === undefined ? {} : { fetchState }),
 	};
 }
@@ -178,6 +187,7 @@ export async function readChangeSnapshot(d: SnapshotDeps, n: number): Promise<Om
 		...(comments.fetchState === undefined ? {} : { fetchState: comments.fetchState }),
 		warnings: [...comments.warnings, ...git.warnings, ...pull.warnings, ...unpushed.warnings],
 		marked: comments.marked,
+		gateComments: comments.gateComments,
 		requests: comments.requests,
 		lock: comments.lock,
 		iterations: comments.iterations,

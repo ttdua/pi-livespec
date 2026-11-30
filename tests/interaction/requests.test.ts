@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { validBriefing } from "../helpers/briefing.ts";
+import { answeredGate, gateEntry, gateRef, projectedRecords } from "../helpers/gate-entries.ts";
 import { type MarkedComment, parseMarked } from "../../src/forge/markers.ts";
 import { type Answered, isSubject, type RequestRecord } from "../../src/interaction/approver.ts";
 import {
@@ -183,5 +184,45 @@ describe("interaction contract", () => {
 
 	test("the error names the subject and the field", () => {
 		expect(() => prepareRequest({ ...gate, briefing: { summary: "s", ...author } })).toThrow("request gate:plan: briefing.recommended is required");
+	});
+});
+
+describe("readRequests on projected gate records", () => {
+	const request = { ...RECORD, snapshot: { target: "plan", failingWaivable: [] } };
+	const entries = (...kinds: ("gate-request" | "gate-answer" | "gate-result")[]) => {
+		const all = answeredGate(request, { phase: "plan", request: ID }).entries;
+		return all.filter((e) => kinds.includes(e.kind as "gate-request"));
+	};
+
+	test("a gate-request is pending", () => {
+		const state = readRequests(projectedRecords(entries("gate-request"), [gateRef("c1", "pending", { target: "plan" })]));
+		expect(state.applying).toEqual([]);
+		expect(state.pending.map((p) => [p.id, p.subject, p.data])).toEqual([[ID, "gate:plan", request]]);
+	});
+
+	test("a gate-answer without a counted result is applying", () => {
+		const state = readRequests(projectedRecords(entries("gate-request", "gate-answer"), [gateRef("c1", "pending", { target: "plan" })]));
+		expect(state.pending).toEqual([]);
+		expect(state.applying.map((a) => [a.id, a.subject])).toEqual([[ID, "gate:plan"]]);
+	});
+
+	test("a result whose comment is still pending leaves the request applying", () => {
+		const state = readRequests(projectedRecords(entries("gate-request", "gate-answer", "gate-result"), [gateRef("c1", "pending", { target: "plan" })]));
+		expect(state.applying.map((a) => a.id)).toEqual([ID]);
+	});
+
+	test("a result whose comment is settled completes the request", () => {
+		const state = readRequests(projectedRecords(entries("gate-request", "gate-answer", "gate-result"), [gateRef("c1", "approved", { target: "plan" })]));
+		expect(state).toEqual({ pending: [], applying: [] });
+	});
+
+	test("a result whose comment is gone completes the request as superseded", () => {
+		const state = readRequests(projectedRecords(entries("gate-request", "gate-answer", "gate-result"), []));
+		expect(state).toEqual({ pending: [], applying: [] });
+	});
+
+	test("a self result needs no request entry", () => {
+		const self = gateEntry("gate-result", "plan.self-x", { phase: "plan", outcome: "approved", notes: "", by: "livespec", at: "t", adapter: "livespec", head_sha: "h", waivers: [] });
+		expect(readRequests(projectedRecords([self]))).toEqual({ pending: [], applying: [] });
 	});
 });

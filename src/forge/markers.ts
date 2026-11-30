@@ -22,6 +22,8 @@ export interface MarkedComment {
 	from?: string;
 	/** Ref of the forge record a ledger entry was appended after; kept so the entry version can be recomputed. */
 	after?: string;
+	/** The ledger kind a projected gate record was stored as (`request`/`answer`/`gate` kinds only); set by the gate projection alone. */
+	stored?: "gate-request" | "gate-answer" | "gate-result";
 }
 
 /** Title state of a prose gate comment. */
