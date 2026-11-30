@@ -5,7 +5,7 @@ Every human gate request SHALL be posted as one own comment, the gate comment, t
 1. the title line `## 🚦 <Title> gate — waiting for you`, where `<Title>` is the target with its first letter upper-cased and every `-` as a space;
 2. the decision line, livespec-written: `👍 will <built-in description of the recommended action or option>` (request-briefing "Built-in action descriptions");
 3. the findings table with one row per item a human must weigh, numbered `F1`, `F2`, … in order: failing waivable checks, then the ship gate's "Needs your confirmation" items, then behavior conclusions, then the subagent findings of the gate payload; it is left out when there is none;
-4. a link to the diff the gate reviews (`<Base>..<head7>`, specs only for `define`);
+4. a link to the diff the gate reviews (`<Base>..<head7>`); for `define` the link is followed by the list of changed spec files, because the forge compare view cannot filter paths;
 5. the briefing under its author heading (request-briefing "Briefing placement and author"): the summary, the rationale, and "What to check" with the `watch` points numbered `C1`, `C2`, … in order;
 6. the rest of the gate review payload inside one collapsed `<details>` block;
 7. the answer footer (request-briefing "Gate answer footer").

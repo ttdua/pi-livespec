@@ -58,6 +58,9 @@ const FINDING_HEADERS = [CONFIRMATION_HEADING, BEHAVIOR_HEADING, FINDINGS_HEADIN
 
 type Payload = { rows: string[]; rest: string };
 
+/** The row groups in the order the table shows them (phase-gates "Prose gate comment"): confirmation items, behavior conclusions, subagent findings. */
+const FINDING_HEADERS_ORDER = [CONFIRMATION_HEADING, BEHAVIOR_HEADING, FINDINGS_HEADING];
+
 /** One block split into its finding items (`- ` lines with indented or plain continuation lines) and the lines that stay in `rest`. */
 type BlockParts = { items: string[]; rest: string[] };
 
@@ -85,7 +88,7 @@ function partsOf(block: string): BlockParts {
 
 /** Splits the gate summary into the items a human must weigh (ship confirmations, behavior conclusions, subagent findings) and the rest, which keeps the rebuttals. */
 function splitPayload(summary: string): Payload {
-	const rows: string[] = [];
+	const grouped = new Map<string, string[]>(FINDING_HEADERS_ORDER.map((h) => [h, []]));
 	const rest: string[] = [];
 	for (const block of summary.split(/\n{2,}/)) {
 		const header = FINDING_HEADERS.find((h) => block.startsWith(h));
@@ -94,10 +97,11 @@ function splitPayload(summary: string): Payload {
 			continue;
 		}
 		const parts = partsOf(block);
-		rows.push(...parts.items);
+		grouped.get(header)?.push(...parts.items);
 		if (parts.rest.length > 0) rest.push(parts.rest.join("\n"));
 	}
-	return { rows, rest: rest.join("\n\n") };
+	// By group, not by appearance: a payload built in another order still lists confirmations first and findings last.
+	return { rows: FINDING_HEADERS_ORDER.flatMap((h) => grouped.get(h) ?? []), rest: rest.join("\n\n") };
 }
 
 function findingsTable(failing: string[], rows: string[]): string[] {
@@ -129,11 +133,13 @@ function decisionLine(r: ApprovalRequest): string {
 	return `👍 will ${lowerFirst(choice?.description ?? recommendedId(r))}`;
 }
 
+/** The forge compare view cannot filter paths, so a define gate links the whole range and lists the changed spec files beside it. */
 function diffLine(r: ApprovalRequest, links: GateLinks): string[] {
 	if (links.base === undefined) return [];
 	const range = `${links.base}..${head7Of(r)}`;
-	const scope = targetOf(r) === "define" ? " (specs only)" : "";
-	return [links.diff === undefined ? `Diff: ${range}${scope}` : `Diff: [${range}](${links.diff}${range})${scope}`];
+	const files = targetOf(r) === "define" ? r.files : [];
+	const specs = files.length === 0 ? "" : ` — changed specs: ${files.map((f) => `\`${f.replaceAll("`", "'")}\``).join(", ")}`;
+	return [`Diff: ${links.diff === undefined ? range : `[${range}](${links.diff}${range})`}${specs}`];
 }
 
 function watchLines(b: Briefing): string[] {

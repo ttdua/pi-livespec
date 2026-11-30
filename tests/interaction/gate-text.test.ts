@@ -191,3 +191,40 @@ describe("settlement", () => {
 		expect(parseGateComment(settleGateComment(pending, approved))?.state).toBe("approved");
 	});
 });
+
+describe("findings order through the real payload builder", () => {
+	test("the real payload (subagent findings built before the registered sections) still renders in group order", async () => {
+		const { gatePayload } = await import("../../src/engine/gate-payload.ts");
+		const { registerGate, registerGatePayload, resetGatesForTests } = await import("../../src/engine/gates.ts");
+		const { loadPack } = await import("../../src/engine/pack-load.ts");
+		const { stateFor } = await import("../helpers/change-state.ts");
+		const { aggregate, agg, run } = await import("../review/review-fixtures.ts");
+		resetGatesForTests();
+		registerGate("noop", { checks: [] });
+		registerGatePayload("ship", () => `${CONFIRMATION_HEADING}\n- docs/a.md added`);
+		const loaded = await loadPack("/nowhere", { readFile: async () => undefined });
+		if (!loaded.ok) throw new Error("pack");
+		const marked = [run({ head: "f".repeat(40), routed: true }), aggregate([agg({ route: "out-of-scope", routeUnit: undefined, verify: "skipped-off", location: "src/legacy.ts:1" })], 1, "f".repeat(40))];
+		const { summary } = gatePayload(stateFor("ship", { marked }), loaded.pack, "ship", { specsStat: "", specsFiles: [], specsDiff: "" });
+		expect(summary.indexOf(FINDINGS_HEADING)).toBeLessThan(summary.indexOf(CONFIRMATION_HEADING));
+		const rows = renderGateComment(request({ target: "ship", summary, failing: ["size-limits"] }), LINKS).split("\n").filter((l) => /^\| F\d+ \|/.test(l));
+		expect(rows[0]).toContain("size-limits");
+		expect(rows[1]).toBe("| F2 | docs/a.md added |");
+		expect(rows.at(-1)).toContain("(out of scope)");
+	});
+
+	test("a findings block listed before the confirmation block still ranks after it", () => {
+		const summary = `Gate ship for #7.\n\n${FINDINGS_HEADING}\n- minor at a: b (fix: c)\n\n${BEHAVIOR_HEADING}\n- x: changed (agent) — y; files: 1\n\n${CONFIRMATION_HEADING}\n- docs/a.md added`;
+		const rows = renderGateComment(request({ target: "ship", summary }), LINKS).split("\n").filter((l) => /^\| F\d+ \|/.test(l));
+		expect(rows).toEqual(["| F1 | docs/a.md added |", "| F2 | x: changed (agent) — y; files: 1 |", "| F3 | minor at a: b (fix: c) |"]);
+	});
+});
+
+describe("diff link", () => {
+	test("define: the compare link plus the changed spec files, since the forge compare view cannot filter paths", () => {
+		const r = { ...request(), files: ["specs/a/spec.md", "specs/b/spec.md"] };
+		const text = renderGateComment(r, LINKS);
+		expect(text).toContain("Diff: [main..a1b2c3d](https://forge/o/r/compare/main..a1b2c3d) — changed specs: `specs/a/spec.md`, `specs/b/spec.md`");
+		expect(text).not.toContain("(specs only)");
+	});
+});
