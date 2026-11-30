@@ -493,7 +493,33 @@ describe("ledger records", () => {
 			await new Promise((r) => setTimeout(r, 5));
 			const late = await world.postComment(n, OTHER_LOGIN, "looks fine to me");
 			const state = await readChangeSnapshot(deps(), n);
-			expect(state.warnings).toContain(`comment ${late} came after the define gate settled and was not applied`);
+			expect(state.warnings.some((w) => w.includes(`comment ${late}`) && w.endsWith("came after the define gate settled and was not applied"))).toBe(true);
+		});
+
+		test("late comment baseline is the result's write time, not the answer time in its data", async () => {
+			const n = await world.seedIssue({ title: "t", body: withBase(FIXTURE_BODY, base), labels: ["livespec", "livespec:phase/define"] });
+			const gate = (await world.forge.createComment(n, SETTLED)).id;
+			const ledger = createLedger(defaultGitExec, root);
+			await ledger.append(n, { kind: "gate-request", id: "define.gate-define.1", data: { request: REQUEST, surface: { kind: "issue", number: n }, comment: gate } });
+			// The answer was read an hour ago (`at` in the data), but the result is written now: a comment between them came before the write.
+			const early = await world.postComment(n, OTHER_LOGIN, "written before the result entry");
+			await new Promise((r) => setTimeout(r, 5));
+			await ledger.append(n, { kind: "gate-result", id: "define.gate-define.1", data: resultOf(gate, "2020-01-01T00:00:00.000Z") });
+			await new Promise((r) => setTimeout(r, 5));
+			const late = await world.postComment(n, OTHER_LOGIN, "written after the result entry");
+			const warned = (await readChangeSnapshot(deps(), n)).warnings.filter((w) => w.includes("came after"));
+			expect(warned.map((w) => w.includes(late))).toEqual([true]);
+			expect(warned.some((w) => w.includes(early))).toBe(false);
+		});
+
+		test("the next gate is found by position: a late comment after another gate comment is not reported for the first", async () => {
+			const { n } = await settledGate();
+			await new Promise((r) => setTimeout(r, 5));
+			const next = (await world.forge.createComment(n, "<!-- livespec:gate:plan.def5678 -->\n## 🚦 Plan gate — waiting for you")).id;
+			const after = await world.postComment(n, OTHER_LOGIN, "about the plan gate");
+			const warned = (await readChangeSnapshot(deps(), n)).warnings.filter((w) => w.includes("came after"));
+			expect(warned.some((w) => w.includes(after))).toBe(false);
+			expect(next).toBeDefined();
 		});
 
 		test("a comment before the result gives no warning", async () => {

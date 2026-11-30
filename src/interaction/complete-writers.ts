@@ -9,7 +9,7 @@ import { lastForgeRef } from "../ledger/merge.ts";
 import { parseGateComment } from "../forge/markers.ts";
 import { postComment, type ResultRecord, type Run, writeResult } from "./complete-effects.ts";
 import type { GateResultData } from "./gate-records-types.ts";
-import type { GateSurface } from "./gate-surface.ts";
+import { commentLinker, type GateSurface } from "./gate-surface.ts";
 import { settleGateComment, settlementOf } from "./gate-text.ts";
 import { type AnswerData, answerComment } from "./requests.ts";
 
@@ -29,7 +29,6 @@ export const commentWriter: RecordWriter = {
 };
 
 const GATE_PREFIX = "gate:";
-const ISSUE_URL = /\/issues\/\d+\/?$/;
 const NONE: ReadonlySet<number> = new Set();
 
 const targetOf = (data: AnswerData): string => data.request.subject.slice(GATE_PREFIX.length);
@@ -120,11 +119,10 @@ function refOf(c: Comment, surface: GateSurface): GateCommentRef | undefined {
 	return g === null ? undefined : { id: c.id, surface, state: g.state, target: g.target, head7: g.head7, createdAt: c.createdAt, version: c.version };
 }
 
-/** A reply's web link (`…/issues/<surface>#issuecomment-<id>`, which both forges resolve for a pull request too), or `comment <id>`. */
+/** A reply's web link on `surface`, or `comment <id>`. */
 async function replyLinks(run: Run, surface: GateSurface): Promise<(id: string) => string> {
-	const url = (await run.ctx.forge.getIssue(run.ctx.issue)).url;
-	const base = url !== undefined && ISSUE_URL.test(url) ? url.replace(ISSUE_URL, `/issues/${surface.number}`) : undefined;
-	return (id) => (base === undefined ? `comment ${id}` : `[comment ${id}](${base}#issuecomment-${id})`);
+	const link = commentLinker((await run.ctx.forge.getIssue(run.ctx.issue)).url);
+	return (id) => link(surface, id);
 }
 
 /**

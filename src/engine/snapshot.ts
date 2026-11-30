@@ -23,6 +23,7 @@ import type { CommentsCache } from "./comments-cache.ts";
 import { deriveUnitEvidence } from "../evidence/unit-state.ts";
 import { readCounters } from "./counters.ts";
 import { type Git, GitError } from "./git.ts";
+import { commentLinker } from "../interaction/gate-surface.ts";
 import { lateCommentWarnings } from "./late-comments.ts";
 import { discoveredDeps } from "./deps-facts.ts";
 import { unpushedUnits } from "./unpushed.ts";
@@ -143,7 +144,7 @@ async function readCommentFacts(d: SnapshotDeps, issue: Issue, change: Change): 
 		...deriveCommentFacts(own.records, change, { iterations: d.caps?.iterations, unitAttempts: d.caps?.unitAttempts, reviewRounds: d.caps?.reviewRounds, discoveredDeps: d.caps?.discoveredDeps, childQuestions: d.caps?.childQuestions }),
 		stale: read.stale || own.stale,
 		gateComments: own.gateComments,
-		warnings: [...fetched, ...own.warnings, ...lateCommentWarnings(own.records, own.gateComments, surfaces), ...invalidWarnings(own.records)],
+		warnings: [...fetched, ...own.warnings, ...lateCommentWarnings(own.records, own.gateComments, surfaces, commentLinker(issue.url)), ...invalidWarnings(own.records)],
 		...(fetchState === undefined ? {} : { fetchState }),
 	};
 }

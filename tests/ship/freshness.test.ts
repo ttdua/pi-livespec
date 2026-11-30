@@ -128,8 +128,10 @@ describe("requestDigest on projected gate records", () => {
 
 describe("prose ship gate baseline (design D9c)", () => {
 	const proseState = (replies: string[] = []) => {
-		const records = projectedGate("ship", { request: { gate_digest: gateDigest(FIXTURE_BODY) }, result: { at: "2026-01-05T00:00:00Z", comment: "c1", replies } });
+		// The answer time in the data (`at`) is earlier than the write time of the entry, which is the baseline.
+		const records = projectedGate("ship", { request: { gate_digest: gateDigest(FIXTURE_BODY) }, result: { at: "2026-01-01T00:00:00Z", comment: "c1", replies } });
 		const gate = records.find((m) => m.kind === "gate");
+		if (gate) gate.createdAt = "2026-01-05T00:00:00Z";
 		const lockGate = { outcome: "approved" as const, superseded: false, at: "", waivers: [], notes: "", request: records[0]?.id as string, commentId: gate?.ref as string };
 		return stateFor("ship", { lock: { locked: undefined, frozen: [], staleUnits: [], gates: { ship: lockGate } }, marked: records });
 	};

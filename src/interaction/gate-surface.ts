@@ -18,6 +18,17 @@ export function gateSurface(state: Pick<ChangeState, "pr" | "issue">, target: st
 	return { kind: "issue", number: state.issue.number };
 }
 
+const ISSUE_URL = /\/issues\/\d+\/?$/;
+
+/**
+ * A comment's web link builder for `issueUrl` (`…/issues/<n>`): `…/issues/<surface>#issuecomment-<id>`, which both forges
+ * resolve for a pull request too; without a usable url the link is the plain text `comment <id>`.
+ */
+export function commentLinker(issueUrl: string | undefined): (surface: GateSurface, id: string) => string {
+	const usable = issueUrl !== undefined && ISSUE_URL.test(issueUrl);
+	return (surface, id) => (usable ? `[comment ${id}](${issueUrl.replace(ISSUE_URL, `/issues/${surface.number}`)}#issuecomment-${id})` : `comment ${id}`);
+}
+
 /** Whether request `id` was posted as a prose gate (it reads from a `gate-request` ledger entry). */
 export function isProseRequest(state: Pick<ChangeState, "marked">, id: string): boolean {
 	return state.marked.some((m) => m.stored === "gate-request" && m.id === id);
