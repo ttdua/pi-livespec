@@ -42,6 +42,13 @@ export interface Comment {
 	version: Version;
 }
 
+/** One reaction on a comment. `content` is the forge's raw value (`+1` for 👍). */
+export interface Reaction {
+	content: string;
+	author: string;
+	createdAt: string;
+}
+
 export type PullRequestState = "open" | "closed";
 
 export interface PullRequest {
@@ -130,6 +137,8 @@ export interface Forge {
 	removeLabels(n: number, labels: string[]): Promise<void>;
 
 	listComments(n: number): Promise<Comment[]>;
+	/** Every reaction on the comment, all pages; GET only. */
+	listReactions(commentId: string): Promise<Reaction[]>;
 	createComment(n: number, body: string): Promise<Comment>;
 	updateComment(id: string, body: string, expect: Version): Promise<WriteResult<Comment>>;
 

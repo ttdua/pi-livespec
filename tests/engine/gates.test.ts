@@ -28,6 +28,8 @@ import type { ChangeState } from "../../src/engine/state-types.ts";
 import { type MarkedComment, parseMarked } from "../../src/forge/markers.ts";
 import type { PendingRequest } from "../../src/interaction/requests.ts";
 import { FIXTURE_BODY, stateFor } from "../helpers/change-state.ts";
+import { gateEntry, gateRef, projectedRecords } from "../helpers/gate-entries.ts";
+import { readRequests } from "../../src/interaction/requests.ts";
 import { finding, mark, rebutted, reviewed } from "../subagents/helpers.ts";
 import { writeMarked } from "../../src/forge/markers.ts";
 
@@ -420,5 +422,42 @@ describe("subagent findings in the gate payload", () => {
 		for (const bad of ["x", [1], { a: 1 }, null]) {
 			expect(gatePayload(ready("define", { marked: [review, gateComment(bad)] }), pack, "define", FACTS).summary).toContain("unrelated module leaks");
 		}
+	});
+});
+
+describe("prose gate refusals", () => {
+	const REQUEST = (target: string) => ({ id: `gate-${target}.1`, kind: "gate", subject: `gate:${target}`, mode: "blocking", head_sha: "h", snapshot: { target, failingWaivable: [] }, summary: "s" });
+
+	function pendingProse(target: string, surface: { kind: "issue" | "pull"; number: number } = { kind: "issue", number: 7 }, over: Partial<ChangeState> = {}): ChangeState {
+		const marked = projectedRecords([gateEntry("gate-request", `${target}.gate-${target}.1`, { request: REQUEST(target), surface, comment: "c1" })]);
+		return ready("define", { marked, requests: readRequests(marked), gateComments: [gateRef("c1", "pending", { target, number: surface.number, kind: surface.kind })], ...over });
+	}
+
+	test("Forge read-only refuses a human gate", () => {
+		expect(gateRefusal(ready("define", { readOnly: true }), pack, "define")).toBe("The gate needs a writable forge: the forge is read-only or not connected.");
+	});
+
+	test("Second gate refused names the pending gate", () => {
+		registerGate("new-dependency", { checks: [] });
+		const refusal = gateRefusal(pendingProse("new-dependency"), pack, "define");
+		expect(refusal).toContain("gate-new-dependency.1");
+		expect(refusal).toContain("new-dependency");
+		expect(refusal).toContain("gate comment");
+	});
+
+	test("a pending prose gate on another surface only refuses its own subject", () => {
+		const s = pendingProse("define", { kind: "pull", number: 41 });
+		expect(gateRefusal(s, pack, "define")).toBe("A request for gate:define is pending (gate-define.1): answer it on the gate comment or dismiss it in session.");
+		registerGate("new-dependency", { checks: [] });
+		expect(gateRefusal(pendingProse("define", { kind: "pull", number: 41 }), pack, "new-dependency")).toBeUndefined();
+	});
+
+	test("Pending question does not block a gate", () => {
+		const q = { id: "question-Q3.1", subject: "question:Q3" as const, kind: "question" as const, mode: "async" as const, createdAt: "t", data: { ...pendingGate("define").data, kind: "question" as const, subject: "question:Q3" as const, id: "question-Q3.1" } };
+		expect(gateRefusal(ready("define", { requests: { pending: [q], applying: [] } }), pack, "define")).toBeUndefined();
+	});
+
+	test("the pending text of a prose gate does not name /livespec dismiss", () => {
+		expect(gateRefusal(pendingProse("define"), pack, "define")).not.toContain("/livespec");
 	});
 });

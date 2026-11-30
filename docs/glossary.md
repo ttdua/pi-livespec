@@ -16,6 +16,7 @@
 - **Flow pack**: the YAML file that declares the phases, skills, checks, gates, loop caps and subagent policy.
 - **Forge**: the code host that holds issues and pull requests. In v1 that is GitHub or Gitea.
 - **Gate**: a point where the flow waits for an outcome. A `human` gate needs an approver result. A `self` gate needs passing checks.
+- **Gate comment**: the prose comment that asks for a gate decision, on the change issue or, for `review` and `ship`, on the pull request. The human answers it with a reaction or a reply, and its title shows its state.
 - **Guard**: a `tool_call` hook that blocks forbidden commands before they run.
 - **Initiative**: a tracking issue that groups several changes and their dependencies.
 - **Integration branch**: the branch changes are created from and merged into. Config `integrationBranch`, defaulting to the forge's default branch. Updates from it are merges, never rebases.
@@ -26,9 +27,12 @@
 - **Parallel lane**: one worktree in which a subagent builds a unit concurrently with others.
 - **Phase**: one step of the flow: `shape`, `define`, `plan`, `build`, `review`, `ship` or `close`.
 - **Phase card**: the dynamic status block appended at the end of the context each turn. It shows the change, the phase and the next step.
+- **Quiet period**: the minutes (`interaction.gateQuietMinutes`, default 2) after a 👍 or 👎 during which a reply can still be written before the reaction counts as the answer.
 - **Receipt**: a ledger entry recording running a unit's `Verify` command before (red) and after (green) the work.
+- **Reply (gate)**: a comment written on a gate comment after it was posted. With a 👍 or 👎 it gives the answer its notes; alone it is not an answer.
 - **Reviewed SHA**: the `head_sha` of the latest valid approved `review` gate. `change_ship` and `change_push` only publish a `HEAD` equal to it, or one that differs only by clean merges of the integration branch.
 - **Routing note**: the static instructions at the start of the context. They do not change between turns.
+- **Settlement**: the settlement line under a gate comment's title, written when the gate is answered, dismissed or superseded (`Answered by`, `Dismissed by` or `Superseded:`).
 - **Small-fix lane**: the path for small fixes, with no issue and no ceremony. A post-check can move the work into a full change.
 - **Stuck report**: what the flow sends a human when a loop cap is reached. It covers where the work stopped, what was tried, a hypothesis, and two or three options.
 - **Unit**: the smallest planned piece of a change. It covers one boundary and has `Files`, `Done means`, `Scenarios` and exactly one `Verify` command.

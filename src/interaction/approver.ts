@@ -142,6 +142,8 @@ export interface Answered {
 export interface Pending {
 	status: "pending";
 	requestId: string;
+	/** A prose gate whose human picked "Answer on the forge": the caller reads the forge answer at once. A cancel leaves this unset. */
+	readForge?: true;
 }
 
 /** In-session returns this when the human chooses "answer later". */

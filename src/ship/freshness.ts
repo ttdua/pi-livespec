@@ -9,6 +9,8 @@ import { SHIP_PHASE } from "./phase.ts";
 import { writerLookup } from "./writers.ts";
 
 
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+
 const time = (iso: string): number => new Date(iso).getTime();
 
 /** The comments that are not the account's own marked ones (livespec or surface marker, written by `login`). */
@@ -37,8 +39,6 @@ export type ShipStaleness =
 	| { kind: "missing"; reason: string }
 	| { kind: "comment"; reason: string; comment: Comment }
 	| { kind: "digest"; reason: string; digest: string };
-
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
 /**
  * The `gate_digest` the ship request recorded: from the forge `request` comment, else from the `answer` comment,
@@ -70,4 +70,31 @@ export function shipStaleness(state: ChangeState, gateComment: Comment | undefin
 	const current = gateDigest(body);
 	if (current !== digest && gateDigest(body, { ignorePr: true }) !== digest) return { kind: "digest", reason: "the issue changed since the ship gate request", digest: current };
 	return undefined;
+}
+
+/** The ship gate's baseline: a comment standing for it (`createdAt` = the baseline), and the comment ids that never count. */
+export type ShipBaseline = { gateComment: Comment; exclude: ReadonlySet<string> };
+
+/** The prose ship gate's `gate-result` record (`stored` set); undefined for a legacy gate. */
+export function proseShipResult(state: ChangeState): { at: string; comment: string | undefined; request: string | undefined; replies: string[] } | undefined {
+	const gate = state.lock.gates[SHIP_PHASE];
+	const result = state.marked.find((m) => m.kind === "gate" && m.stored === "gate-result" && m.ref === gate?.commentId);
+	if (result === undefined || !isObject(result.data)) return undefined;
+	const { comment, replies, request } = result.data;
+	// The baseline is when the result was written (the entry's `at`), not the answer time its data names.
+	const at = result.createdAt;
+	if (typeof at !== "string") return undefined;
+	return { at, comment: typeof comment === "string" ? comment : undefined, request: typeof request === "string" ? request : undefined, replies: Array.isArray(replies) ? replies.filter((r): r is string => typeof r === "string") : [] };
+}
+
+/**
+ * Design D9c for a prose ship gate: the baseline is the result's `at` (not the gate comment's creation), and the gate
+ * comment and the replies the result recorded are not human input. Undefined for a legacy gate.
+ */
+export function proseShipBaseline(state: ChangeState): ShipBaseline | undefined {
+	const result = proseShipResult(state);
+	if (result === undefined) return undefined;
+	// Only `createdAt`/`updatedAt` of the baseline are read, so it stands in for the gate comment even when the result names none (an in-session answer).
+	const gateComment: Comment = { id: result.comment ?? "", author: "", body: "", createdAt: result.at, updatedAt: result.at, version: "" as Comment["version"] };
+	return { gateComment, exclude: new Set([...(result.comment === undefined ? [] : [result.comment]), ...result.replies]) };
 }

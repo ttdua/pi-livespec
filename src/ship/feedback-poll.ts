@@ -7,6 +7,7 @@ import { advancePhase } from "../engine/advance.ts";
 import type { Pack } from "../engine/pack-types.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import type { CachedForge } from "../forge/cache.ts";
+import { selfPhases } from "../engine/gates.ts";
 import type { MarkedComment } from "../forge/markers.ts";
 import type { Session } from "../hooks/session.ts";
 import { readOwnRecords } from "../ledger/records.ts";
@@ -16,6 +17,7 @@ import { roundNumber } from "../review/round.ts";
 import { pullRequestFeedbackKeys } from "../subagents/records.ts";
 import { afterForgeWrite } from "../tools/guard.ts";
 import { buildRound } from "./build-feedback.ts";
+import { gateChatter } from "./gate-chatter.ts";
 import { collectFeedback, type FeedbackItem } from "./feedback.ts";
 import { baseOf, linkedPullRequest } from "./linked-pull-request.ts";
 import { BUILD_PHASE, SHIP_PHASE, REVIEW_PHASE } from "./phase.ts";
@@ -94,7 +96,7 @@ async function pollChange(t: Target): Promise<FeedbackPollResult> {
 	const linked = await linkedPullRequest(t.forge, t.state, { login, base: await baseOf(t.session), need: "open" });
 	if ("refused" in linked) return { failed: t.session.record(STEP, linked.refused) };
 	// Read the issue's own records fresh: another session may have posted a feedback round since the last refresh.
-	const { records: marked } = await readOwnRecords(t.forge, t.session.ledger, t.state.issue.number, { login });
+	const { records: marked } = await readOwnRecords(t.forge, t.session.ledger, t.state.issue.number, { login, surfaceComments: (n) => t.forge.listComments(n), selfPhases: selfPhases(t.pack) });
 	const interrupted = interruptedRound(marked);
 	if (interrupted !== undefined) {
 		const refused = await staleAndMove(t, marked, interrupted, latestRun(marked)?.feedbackKeys?.length ?? 0);
@@ -102,7 +104,7 @@ async function pollChange(t: Target): Promise<FeedbackPollResult> {
 		return refused === undefined ? { ingested: 0 } : { failed: refused };
 	}
 	if (unrouted(marked)) return SKIPPED;
-	const { items, checks } = await collectFeedback(t.forge, t.pr, t.pushedHead, login, ingestedKeys(marked), (author) => t.forge.getPermission(author));
+	const { items, checks } = await collectFeedback(t.forge, t.pr, t.pushedHead, login, ingestedKeys(marked), (author) => t.forge.getPermission(author), gateChatter(marked, (await t.session.ledger.read(t.state.issue.number)).entries, t.pr));
 	if (t.state.phase.kind === "ok" && t.state.phase.id === BUILD_PHASE) return buildRound({ ...t, state: { ...t.state, marked } }, items, checks);
 	if (items.length === 0) return { ingested: 0 };
 	const refused = await postRound(t, marked, items);

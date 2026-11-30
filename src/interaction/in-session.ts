@@ -20,8 +20,8 @@ import type {
 } from "./approver.ts";
 import { gateChoices } from "./describe-actions.ts";
 import { createDialog } from "./dialog/host.ts";
-import { CANCELLED, type Cancelled, type Verdict } from "./flow-result.ts";
-import { ENTRY_LABELS, type MenuEntry, menuEntries, titleWithBriefing } from "./menu.ts";
+import { CANCELLED, type Cancelled, LEFT_PENDING, type LeftPending, ON_FORGE, type OnForge, type Verdict } from "./flow-result.ts";
+import { ENTRY_LABELS, FORGE_DESCRIPTION, FORGE_LABEL, forgeIndex, insertAt, isProseGate, type MenuEntry, menuEntries, titleWithBriefing } from "./menu.ts";
 
 const DIFFICULTIES: Difficulty[] = ["low", "medium", "high"];
 
@@ -111,7 +111,15 @@ async function askOverrideField(
 	return { tags: value.split(",").map((tag) => tag.trim()).filter((tag) => tag !== "") };
 }
 
-type GateAction = { action: "approve" } | { action: "changes" } | { action: "dismiss" } | { action: "option"; id: string };
+/** The change note; a prose gate asks again on an empty note (a cancel is then `pending`), any other request reads it as empty. */
+async function askChangeNote(ui: ApproverUI, r: ApprovalRequest): Promise<string | Cancelled> {
+	for (;;) {
+		const notes = await ask(ui, "Requested changes");
+		if (notes !== "" || !isProseGate(r)) return notes;
+	}
+}
+
+type GateAction = { action: "approve" } | { action: "changes" } | { action: "dismiss" } | { action: "forge" } | { action: "option"; id: string };
 
 /** The recommended choice's label, so the title can name what the briefing recommends. */
 function recommendedLabel(r: ApprovalRequest, choices: { id: string; label: string }[]): string | undefined {
@@ -126,17 +134,33 @@ function gateAction(id: string): GateAction {
  * Gate and amendment requests: approve, request changes, dismiss, or one of the request's options (e.g.
  * `waive`). Plain approve is not offered while waivable checks fail.
  */
-async function gateFlow(ui: ApproverUI, r: ApprovalRequest): Promise<Verdict | Cancelled> {
-	const choices = gateChoices(r);
+async function gateFlow(ui: ApproverUI, r: ApprovalRequest): Promise<Verdict | Cancelled | OnForge | LeftPending> {
+	const result = await gateSteps(ui, r);
+	return result === CANCELLED && isProseGate(r) ? LEFT_PENDING : result;
+}
+
+/** The gate menu entries, with the forge entry after the recommended one on a prose gate. */
+function gateMenu(r: ApprovalRequest, choices: { id: string; label: string; description?: string }[]): MenuEntry<GateAction>[] {
 	const entries = menuEntries(
 		choices.map((c) => ({ ...c, value: gateAction(c.id) })),
 		r.briefing?.recommended,
 	);
-	const selected = await choose<GateAction>(ui, titleWithBriefing(r, recommendedLabel(r, choices)), entries);
-	if (selected === CANCELLED || selected.action === "dismiss") return CANCELLED;
+	if (!isProseGate(r)) return entries;
+	const at = forgeIndex(choices.map((c) => c.id), r.briefing?.recommended);
+	return insertAt<MenuEntry<GateAction>>(entries, at, [`${FORGE_LABEL} — ${FORGE_DESCRIPTION}`, { action: "forge" }]);
+}
+
+/** Runs the gate's prompts; a cancel anywhere is `CANCELLED`, "dismiss" and (off a prose gate) an empty change note are a dismissed verdict. */
+async function gateSteps(ui: ApproverUI, r: ApprovalRequest): Promise<Verdict | Cancelled | OnForge | LeftPending> {
+	const choices = gateChoices(r);
+	const selected = await choose<GateAction>(ui, titleWithBriefing(r, recommendedLabel(r, choices)), gateMenu(r, choices));
+	if (selected === CANCELLED) return CANCELLED;
+	if (selected.action === "dismiss") return DISMISSED;
+	if (selected.action === "forge") return ON_FORGE;
 	if (selected.action === "changes") {
-		const notes = await ask(ui, "Requested changes");
-		return notes === CANCELLED || notes === "" ? CANCELLED : { outcome: "changes_requested", notes };
+		const notes = await askChangeNote(ui, r);
+		if (notes === CANCELLED) return CANCELLED;
+		return notes === "" ? DISMISSED : { outcome: "changes_requested", notes };
 	}
 	const notes = await optionalNotes(ui);
 	if (notes === CANCELLED) return CANCELLED;
@@ -194,7 +218,7 @@ async function choiceFlow(ui: ApproverUI, r: ApprovalRequest): Promise<Verdict |
 	return id === CANCELLED ? CANCELLED : { outcome: "approved", notes: "", choice: id };
 }
 
-function flowFor(r: ApprovalRequest): (ui: ApproverUI, r: ApprovalRequest) => Promise<Verdict | Deferred | Cancelled> {
+function flowFor(r: ApprovalRequest): (ui: ApproverUI, r: ApprovalRequest) => Promise<Verdict | Deferred | Cancelled | OnForge | LeftPending> {
 	if (r.kind === "question") return questionFlow;
 	if (r.kind === "stuck" || r.subject.startsWith("decide:")) return choiceFlow;
 	return gateFlow;
@@ -204,10 +228,12 @@ function flowFor(r: ApprovalRequest): (ui: ApproverUI, r: ApprovalRequest) => Pr
  * One dialog for `r` where the host draws it (design D2). An explicit cancel is `CANCELLED`; a dialog
  * that resolves `undefined` drew nothing, so the `select` chain asks the same request instead.
  */
-async function askHuman(ui: ApproverUI, r: ApprovalRequest): Promise<Verdict | Deferred | Cancelled> {
+async function askHuman(ui: ApproverUI, r: ApprovalRequest): Promise<Verdict | Deferred | Cancelled | OnForge | LeftPending> {
 	const out = ui.dialog === undefined ? undefined : await ui.dialog(createDialog(r));
 	if (out === undefined) return flowFor(r)(ui, r);
-	return out.kind === "cancelled" ? CANCELLED : out.result;
+	if (out.kind === "forge") return ON_FORGE;
+	if (out.kind === "pending") return LEFT_PENDING;
+	return out.kind === "result" ? out.result : CANCELLED;
 }
 
 /** `login` resolves the current forge login, recorded as `by`. */
@@ -217,6 +243,8 @@ export function createInSessionApprover(ui: ApproverUI, login: () => Promise<str
 		available: () => ui.hasUI,
 		async request(r) {
 			const result = await askHuman(ui, r);
+			if (result === ON_FORGE) return { status: "pending", requestId: r.id, readForge: true };
+			if (result === LEFT_PENDING) return { status: "pending", requestId: r.id };
 			if (result !== CANCELLED && "status" in result) return result;
 			const verdict = result === CANCELLED ? DISMISSED : result;
 			return { status: "answered", ...verdict, by: await login(), at: new Date().toISOString(), adapter: "in-session" };

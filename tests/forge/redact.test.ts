@@ -20,6 +20,7 @@ const CALLS: Record<string, (f: Forge) => Promise<unknown>> = {
 	addLabels: (f) => f.addLabels(1, ["a"]),
 	removeLabels: (f) => f.removeLabels(1, ["a"]),
 	listComments: (f) => f.listComments(1),
+	listReactions: (f) => f.listReactions("1"),
 	createComment: (f) => f.createComment(1, "b"),
 	updateComment: (f) => f.updateComment("1", "b", V),
 	findOpenPullRequest: (f) => f.findOpenPullRequest("h"),

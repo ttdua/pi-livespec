@@ -73,7 +73,7 @@ The `durable-docs` decision point SHALL be registered with `registerRule`, confi
 - a changed file matching a capability's `paths` and no `updated` row for `specs/<capability>/spec.md`: a confirmation item naming the capability and the files, unless that capability's latest conclusion has outcome `unchanged` and its `files` field includes every one of those files (a superset counts, since the ship diff and the define diff may start from different commits), in which case no item; a conclusion it replaced never counts;
 - a changed file under `specs/` other than `specs/decisions/` with no row, an `updated` row not in the diff, or a `not needed` row a hard requirement covers: error.
 
-The check `durable-docs` of the `ship` phase SHALL report each error with severity `error` and each confirmation item with severity `warning`; it is not waivable. The ship gate payload SHALL hold a "Needs your confirmation" section with every confirmation item, every `not needed` reason verbatim, and each new decision file; approving the ship gate SHALL be the human's confirmation.
+The check `durable-docs` of the `ship` phase SHALL report each error with severity `error` and each confirmation item with severity `warning`; it is not waivable. The ship gate payload SHALL hold a "Needs your confirmation" section with every confirmation item, every `not needed` reason verbatim, and each new decision file, shown in a gate comment as findings rows (phase-gates "Prose gate comment"); approving the ship gate SHALL be the human's confirmation.
 
 #### Scenario: Capability code without a spec row
 - **WHEN** `specs/rate-limit/spec.md` lists `paths: [src/limit/**]`, the diff changes `src/limit/cap.ts`, the table marks `specs/rate-limit/spec.md` `not needed — refactor`, and the issue has no `behavior-change` record for `rate-limit`
@@ -121,7 +121,7 @@ The check `durable-docs` of the `ship` phase SHALL report each error with severi
 - when the issue has a `PR` line, the pull request it names is open, not merged, was opened by the current account, and its body holds `Refs #<change>`;
 - the ship gate has an approved result not listed by a newer `stale` comment, and HEAD is reviewed against its `head_sha`;
 - HEAD is reviewed (see "Reviewed HEAD");
-- no human comment (a human voice as pull-request-feedback "Human voices" defines it: not own, by a `write` or `admin` author) on the change issue was created or edited after the valid ship gate result was written, and the issue's gate digest equals the one the ship gate request recorded;
+- no human comment (a human voice as pull-request-feedback "Human voices" defines it: not own, by a `write` or `admin` author) on the change issue was created or edited after the valid ship gate result was written, other than a reply the result recorded, and the issue's gate digest equals the one the ship gate request recorded;
 - every file of the change diff is in some unit's `Files` (exact or glob) or under `specs/`;
 - when the issue has no `PR` line, no open pull request has the change branch as head, other than one the current account opened whose body holds `Refs #<change>`.
 
@@ -174,8 +174,8 @@ The pull request body SHALL be the one pull-request-surface "Pull request body" 
 - **THEN** `change_ship` refuses as stale, writes a `stale` comment listing `ship`, and the next step asks to request the ship gate again
 
 #### Scenario: Forge approval then ship
-- **WHEN** a writer approved the ship gate with `/livespec approve` on the forge and nothing else changed
-- **THEN** `change_ship` does not count the approval comment as new input and opens the pull request
+- **WHEN** a writer approved the ship gate with 👍 and a reply on the pull request, and nothing else changed
+- **THEN** `change_ship` does not count the reply as new input and promotes the pull request
 
 #### Scenario: Closing keyword in the Proposal
 - **WHEN** the Proposal's first paragraph says "Closes #12"

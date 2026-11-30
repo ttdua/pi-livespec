@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { defaultGitExec, type GitExec } from "../../src/engine/git-exec.ts";
 import type { AppendInput } from "../../src/ledger/entry.ts";
 import { createLedger } from "../../src/ledger/index.ts";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { parseChange } from "../../src/core/change.ts";
 import { unitDigest } from "../../src/core/digest.ts";
 import { filterMarked, type MarkedComment, writeMarked } from "../../src/forge/markers.ts";
@@ -21,6 +21,11 @@ import { CHANGE_BRANCH, cardText, cleanupHomes, deferred, harness, resumeBody } 
 import { commitAll, writeIn } from "../helpers/repo.ts";
 import { cleanupDirs, textOf, toolHarness } from "../tools/helpers.ts";
 import type { MemoryWorld } from "../forge/memory-forge.ts";
+import { postGate } from "../../src/interaction/forge.ts";
+import { BRIEFING } from "../helpers/briefing.ts";
+import { FIXTURE_BODY, stateFor } from "../helpers/change-state.ts";
+import { approveGateByReaction, gateLedger, gateTitle, latestGateRequest } from "../helpers/approve-gate.ts";
+import { allDone } from "../hooks/helpers.ts";
 
 afterEach(async () => {
 	setSession(undefined);
@@ -98,16 +103,19 @@ describe("pollApprovals", () => {
 		const body = resumeBody(base);
 		const n = await h.world.seedIssue({ title: "per-ip-cap", body, labels: DEFINE_LABELS });
 		const r = request("gate", "gate:define", { target: "define", failingWaivable: [] }, body, head, 1);
-		await postRequest(h.world, n, r);
+		const ledger = createLedger(h.gitExec, h.root);
+		const state = { ...stateFor("define"), issue: { number: n, title: "per-ip-cap", labels: DEFINE_LABELS, state: "open" as const } };
+		const posted = await postGate(h.world.forge, ledger, state, { id: r.id, kind: "gate", subject: "gate:define", record: r, change: n, phase: "define", summary: r.summary, links: [], files: [], mode: "blocking", ...(r.briefing ? { briefing: r.briefing } : {}) });
 		await h.world.setPermission("alice", "write");
-		await h.world.postComment(n, "alice", "/livespec approve");
+		// Added while no session ran, so it is older than the quiet period.
+		await h.world.seedReaction(posted.commentId, { content: "+1", author: "alice", createdAt: "2000-01-01T00:00:00.000Z" });
 
 		await h.start();
 
-		const gate = (await ownMarked(h.world, n)).filter((m) => m.kind === "gate");
-		expect(gate).toHaveLength(1);
-		expect(gate[0]?.data).toMatchObject({ phase: "define", outcome: "approved", adapter: "forge", request: r.id });
-		expect((gate[0]?.data as { superseded?: boolean }).superseded).toBeUndefined();
+		const results = (await ledger.read(n)).entries.filter((e) => e.kind === "gate-result");
+		expect(results).toHaveLength(1);
+		expect(results[0]?.data).toMatchObject({ phase: "define", outcome: "approved", adapter: "forge", request: r.id });
+		expect((results[0]?.data as { superseded?: boolean }).superseded).toBeUndefined();
 		expect((await h.world.forge.getIssue(n)).labels).toContain("livespec:phase/plan");
 	});
 
@@ -378,5 +386,227 @@ describe("/livespec class commands", () => {
 		await pollApprovals(h.session);
 		expect(writes).toBe(0);
 		expect(await h.world.bodyOf(h.n)).toBe(before);
+	});
+});
+
+// --- prose gates (approver-adapters "Gate quiet period", "Polling pending requests"; phase-gates "Gate supersede while pending") ---
+
+const QUIET_OFF = "integrationBranch: main\ninteraction: { gateQuietMinutes: 0 }\n";
+
+/** A define change whose every check passes, with its define gate posted on the forge (no UI) and `alice` a writer. */
+async function proseDefine(o: { config?: string; forge?: (world: MemoryWorld) => Forge } = {}) {
+	const h = await toolHarness({ branch: CHANGE_BRANCH, ...(o.config ? { config: o.config } : {}), ...(o.forge ? { forge: o.forge } : {}) });
+	const base = h.git("rev-parse", "HEAD");
+	await writeIn(h.root, "specs/rate-limit/spec.md", SPEC);
+	commitAll(h.root, "spec");
+	const n = await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(base), labels: DEFINE_LABELS });
+	await h.session.refresh();
+	const out = await h.call("spec_gate", { target: "define", briefing: BRIEFING });
+	expect(out.isError, textOf(out)).toBe(false);
+	await h.world.setPermission("alice", "write");
+	return { ...h, n };
+}
+
+const phaseLabelsOf = async (h: { world: MemoryWorld }, n: number) => (await h.world.forge.getIssue(n)).labels.filter((l) => l.startsWith("livespec:phase/"));
+
+async function pollNow(h: { session: NonNullable<ReturnType<typeof getSession>> }): Promise<void> {
+	await h.session.refresh();
+	await pollApprovals(h.session);
+}
+
+describe("prose gate poll", () => {
+	afterEach(() => vi.useRealTimers());
+
+	test("Reply written right after the 👍", async () => {
+		const h = await proseDefine();
+		const gate = await latestGateRequest(h, "define");
+		vi.useFakeTimers({ toFake: ["Date"], now: new Date("2030-01-01T10:00:00.000Z") });
+		await h.world.seedReaction(gate.comment, { content: "+1", author: "alice", createdAt: "2030-01-01T10:00:00.000Z" });
+		vi.setSystemTime(new Date("2030-01-01T10:01:00.000Z"));
+		await pollNow(h);
+		expect(await gateLedger(h, "gate-answer")).toEqual([]);
+		expect(h.session.commandWarnings.join("\n")).toContain("quiet period");
+		expect(await cardText(h.pi, h.ctx)).toContain("quiet period");
+		vi.setSystemTime(new Date("2030-01-01T10:01:30.000Z"));
+		await h.world.postComment(h.n, "alice", "log the user id");
+		vi.setSystemTime(new Date("2030-01-01T10:03:00.000Z"));
+		await pollNow(h);
+		const [result] = await gateLedger(h, "gate-result");
+		expect(result).toMatchObject({ outcome: "approved_with_notes", notes: "log the user id", adapter: "forge" });
+		expect(await phaseLabelsOf(h, h.n)).toEqual(["livespec:phase/plan"]);
+	});
+
+	test("Quiet period off", async () => {
+		const h = await proseDefine({ config: QUIET_OFF });
+		await approveGateByReaction(h, "define", { at: new Date().toISOString() });
+		expect((await gateLedger(h, "gate-result"))[0]).toMatchObject({ outcome: "approved" });
+	});
+
+	test("Forge approval completes", async () => {
+		const h = await proseDefine();
+		const before = (await h.world.forge.listComments(h.n)).length;
+		await approveGateByReaction(h, "define");
+		const [result] = await gateLedger(h, "gate-result");
+		expect(result).toMatchObject({ phase: "define", outcome: "approved", by: "alice", adapter: "forge" });
+		expect(result).not.toHaveProperty("superseded");
+		expect(await gateTitle(h, "define")).toBe("## ✅ Define gate — approved");
+		expect(await phaseLabelsOf(h, h.n)).toEqual(["livespec:phase/plan"]);
+		expect((await h.world.forge.listComments(h.n)).length).toBe(before);
+	});
+
+	test("the quiet period text names the time of a writer's vote, not a non-writer's earlier one", async () => {
+		const h = await proseDefine();
+		const gate = await latestGateRequest(h, "define");
+		vi.useFakeTimers({ toFake: ["Date"], now: new Date("2030-01-01T10:00:30.000Z") });
+		await h.world.seedReaction(gate.comment, { content: "+1", author: "stranger", createdAt: "2030-01-01T09:00:00.000Z" });
+		await h.world.seedReaction(gate.comment, { content: "+1", author: "alice", createdAt: "2030-01-01T10:00:00.000Z" });
+		await pollNow(h);
+		expect(h.session.commandWarnings.join("\n")).toContain("(at about 10:02 UTC)");
+	});
+
+	test("a reply alone stays pending and the card says it waits for a reaction", async () => {
+		const h = await proseDefine();
+		await h.world.postComment(h.n, "alice", "tighten C1");
+		await pollNow(h);
+		expect(await gateLedger(h, "gate-answer")).toEqual([]);
+		expect(h.session.commandWarnings.join("\n")).toContain("waits for 👍 or 👎");
+	});
+
+	test("HEAD moved while pending", async () => {
+		let reactionReads = 0;
+		const h = await proseDefine({ forge: (world) => new Proxy(world.forge, { get: (target, prop, receiver) => (prop === "listReactions" && reactionReads++, Reflect.get(target, prop, receiver)) }) });
+		await writeIn(h.root, "src/x.ts", "x\n");
+		commitAll(h.root, "move HEAD");
+		reactionReads = 0;
+		await approveGateByReaction(h, "define");
+		expect(reactionReads).toBe(0);
+		const [result] = await gateLedger(h, "gate-result");
+		expect(result).toMatchObject({ superseded: true });
+		expect(String(result?.reason)).toContain("HEAD moved");
+		expect(await gateTitle(h, "define")).toBe("## ⚪ Define gate — superseded");
+		expect(await phaseLabelsOf(h, h.n)).toEqual(["livespec:phase/define"]);
+		expect(textOf(await h.call("spec_next"))).toContain("request the gate again");
+	});
+
+	test("Replies on a superseded gate", async () => {
+		const h = await proseDefine();
+		const reply = await h.world.postComment(h.n, "alice", "tighten C1");
+		await writeIn(h.root, "src/x.ts", "x\n");
+		commitAll(h.root, "move HEAD");
+		await pollNow(h);
+		expect(h.session.commandWarnings.join("\n")).toContain(`reply ${reply} by alice on the superseded define gate was not applied`);
+	});
+
+	test("a deleted gate comment supersedes the request, warns, and allows a new gate", async () => {
+		const h = await proseDefine();
+		const gate = await latestGateRequest(h, "define");
+		await h.world.deleteCommentBehindBack(gate.comment);
+		await h.session.comments?.invalidate(h.n);
+		await pollNow(h);
+		expect(h.session.commandWarnings.join("\n")).toContain("gate comment of define is missing or no longer a gate comment");
+		const [answer] = await gateLedger(h, "gate-answer");
+		expect(answer).toMatchObject({ verdict: "superseded" });
+		expect(await phaseLabelsOf(h, h.n)).toEqual(["livespec:phase/define"]);
+		const again = await h.call("spec_gate", { target: "define", briefing: BRIEFING });
+		expect(again.isError, textOf(again)).toBe(false);
+		expect(await gateLedger(h, "gate-request")).toHaveLength(2);
+	});
+
+	test("a gate comment no longer own or no longer a gate comment is not read: no effects run from it", async () => {
+		const h = await proseDefine();
+		const gate = await latestGateRequest(h, "define");
+		await h.world.editCommentBehindBack(gate.comment, "plain text now");
+		await h.world.seedReaction(gate.comment, { content: "+1", author: "alice", createdAt: "2000-01-01T00:00:00.000Z" });
+		await h.session.comments?.invalidate(h.n);
+		await pollNow(h);
+		expect((await gateLedger(h, "gate-answer"))[0]).toMatchObject({ verdict: "superseded" });
+		expect(await phaseLabelsOf(h, h.n)).toEqual(["livespec:phase/define"]);
+	});
+
+	test("a gate comment already settled is invalid: superseded by livespec, its reactions never read", async () => {
+		let reactionReads = 0;
+		const h = await proseDefine({ forge: (world) => new Proxy(world.forge, { get: (target, prop, receiver) => (prop === "listReactions" && reactionReads++, Reflect.get(target, prop, receiver)) }) });
+		const gate = await latestGateRequest(h, "define");
+		const body = await h.world.commentBodyOf(gate.comment);
+		await h.world.editCommentBehindBack(gate.comment, body.replace("## 🚦 Define gate — waiting for you", "## ✅ Define gate — approved"));
+		await h.world.seedReaction(gate.comment, { content: "+1", author: "alice", createdAt: "2000-01-01T00:00:00.000Z" });
+		await h.session.comments?.invalidate(h.n);
+		reactionReads = 0;
+		await pollNow(h);
+		expect(reactionReads).toBe(0);
+		expect((await gateLedger(h, "gate-answer"))[0]).toMatchObject({ verdict: "superseded", answer: { by: "livespec", outcome: "dismissed" } });
+		expect(await phaseLabelsOf(h, h.n)).toEqual(["livespec:phase/define"]);
+		expect(h.session.commandWarnings.join("\n")).toContain("missing or no longer a gate comment");
+	});
+
+	test("an unreadable surface waits with a warning and records nothing", async () => {
+		let failing = false;
+		const h = await proseDefine({ forge: (world) => new Proxy(world.forge, { get: (target, prop, receiver) => (prop === "listComments" && failing ? async () => { throw new Error("comments reset"); } : Reflect.get(target, prop, receiver)) }) });
+		failing = true;
+		await pollNow(h);
+		expect(await gateLedger(h, "gate-answer")).toEqual([]);
+		expect(await gateLedger(h, "gate-result")).toEqual([]);
+	});
+
+	test("listReactions transport error is recorded and the tool answers", async () => {
+		let failing = false;
+		const h = await proseDefine({ forge: (world) => new Proxy(world.forge, { get: (target, prop, receiver) => (prop === "listReactions" && failing ? async () => { throw new Error("reactions reset"); } : Reflect.get(target, prop, receiver)) }) });
+		failing = true;
+		const out = await h.call("spec_status");
+		expect(out.isError).toBe(false);
+		expect(h.session.errors.join("\n")).toContain("reactions reset");
+	});
+});
+
+/** The fixture body without its `Base:`, `Branch:` and `PR:` lines, which the tool harness writes itself. */
+const FIXTURE_TAIL = FIXTURE_BODY.replace(/^Base: .*\n/m, "").replace(/^Branch: .*\n/m, "").replace(/^PR: .*\n/m, "").replace("- [ ] Q1 (blocking)", "- [x] Q1 (blocking)");
+
+describe("prose gate poll on the pull request", () => {
+	/** A ship change with an open draft pull request on its `PR` line and a ship prose gate posted there at HEAD. */
+	async function shipOnPull() {
+		const h = await toolHarness({ branch: CHANGE_BRANCH, change: { body: allDone(FIXTURE_TAIL), phase: "ship", draft: true } });
+		if (h.session.card.kind !== "change") throw new Error("no change card");
+		const state = h.session.card.state;
+		const record = request("gate", "gate:ship", { target: "ship", failingWaivable: [] }, await h.world.bodyOf(h.n), h.git("rev-parse", "HEAD"), 5);
+		const posted = await postGate(h.forge, h.session.ledger, state, { id: record.id, kind: "gate", subject: "gate:ship", record, change: h.n, phase: "ship", summary: record.summary, links: [], files: [], mode: "blocking", ...(record.briefing ? { briefing: record.briefing } : {}) });
+		await h.session.refresh();
+		return { ...h, posted };
+	}
+
+	test("Ship gate read on the pull request", async () => {
+		const h = await shipOnPull();
+		expect(h.posted.surface.kind).toBe("pull");
+		await approveGateByReaction(h, "ship", { reply: "F2: rename the flag", down: true });
+		const [answer] = await gateLedger(h, "gate-answer");
+		expect(answer?.answer).toMatchObject({ outcome: "changes_requested", notes: "F2: rename the flag", adapter: "forge" });
+		expect(answer?.replies).toEqual([expect.objectContaining({ author: "alice" })]);
+	});
+
+	test("Phase moved while pending", async () => {
+		const h = await shipOnPull();
+		await h.world.forge.removeLabels(h.n, ["livespec:phase/ship"]);
+		await h.world.forge.addLabels(h.n, ["livespec:phase/review"]);
+		await pollNow(h);
+		const [result] = await gateLedger(h, "gate-result");
+		expect(result).toMatchObject({ superseded: true });
+		expect(String(result?.reason)).toContain("from ship to review");
+		expect((await h.world.commentBodyOf(h.posted.commentId)).split("\n")[1]).toBe("## ⚪ Ship gate — superseded");
+	});
+});
+
+describe("commands on a pull request prose gate", () => {
+	test("a /livespec command on the pull request of a pending gate gets the reaction warning", async () => {
+		const h = await toolHarness({ branch: CHANGE_BRANCH });
+		const n = await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(h.head), labels: DEFINE_LABELS });
+		const pull = await h.world.seedPullRequest({ head: CHANGE_BRANCH });
+		const gate = await h.world.forge.createComment(pull, "<!-- livespec:gate:define.fffffff -->\n## 🚦 Define gate — waiting for you");
+		const request = { id: "gate-define.1", kind: "gate", subject: "gate:define", mode: "blocking", head_sha: h.head, snapshot: { target: "define", failingWaivable: [] }, summary: "s" };
+		await h.session.ledger.append(n, { kind: "gate-request", id: `define.${request.id}`, data: { request, surface: { kind: "pull", number: pull }, comment: gate.id } });
+		await h.world.setPermission("alice", "write");
+		const command = await h.world.postComment(pull, "alice", "/livespec approve");
+		await h.session.refresh();
+		await pollApprovals(h.session);
+		expect(h.session.commandWarnings.join("\n")).toContain(`ignored /livespec comment ${command} by alice: answer with 👍 or 👎 on the gate comment`);
+		expect(await gateLedger({ ...h, n }, "gate-answer")).toEqual([]);
 	});
 });

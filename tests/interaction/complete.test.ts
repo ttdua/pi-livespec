@@ -30,7 +30,13 @@ import type { Forge } from "../../src/forge/types.ts";
 import { amendedBody } from "../../src/interaction/amend-body.ts";
 import type { AmendSnapshot, Answered, ApprovalRequest, RequestKind, RequestRecord, RequestSnapshot, Subject } from "../../src/interaction/approver.ts";
 import { type CompletionCtx, completeAnswer, finishApplying } from "../../src/interaction/complete.ts";
-import { createForgeApprover } from "../../src/interaction/forge.ts";
+import { createForgeApprover, postGate } from "../../src/interaction/forge.ts";
+import { type GateForgeAnswer, readGateAnswer } from "../../src/interaction/gate-answer.ts";
+import { renderGateComment } from "../../src/interaction/gate-text.ts";
+import { surfaceFrom } from "../../src/interaction/session-ctx.ts";
+import { parseGateComment } from "../../src/forge/markers.ts";
+import { applyAnswer, recordAnswer } from "../../src/interaction/complete.ts";
+import { startRun } from "../../src/interaction/complete-effects.ts";
 import { renderForgeRequest } from "../../src/interaction/forge-text.ts";
 import { contractFields } from "../helpers/briefing.ts";
 import { answerComment, prepareRequest, readRequests, requestComment } from "../../src/interaction/requests.ts";
@@ -71,12 +77,20 @@ async function fixture(phase: string, edit?: (b: string) => string, opts: { crlf
 	return { root, base, head, world, n, pack: loaded.pack, git: createGit(root) };
 }
 
-async function markedOf(f: Fixture): Promise<MarkedComment[]> {
-	return (await readOwnRecords(f.world.forge, createLedger(defaultGitExec, f.root), f.n, { login: BOT_LOGIN })).records;
+/** Own records of the change, with the comments of every gate surface read. */
+function ownOf(f: Fixture) {
+	return readOwnRecords(f.world.forge, createLedger(defaultGitExec, f.root), f.n, { login: BOT_LOGIN, surfaceComments: (n) => f.world.forge.listComments(n) });
 }
 
-async function ctxOf(f: Fixture, forge: Forge = f.world.forge, ledger: Ledger = createLedger(defaultGitExec, f.root)): Promise<CompletionCtx> {
-	return { forge, ledger, git: f.git, pack: f.pack, issue: f.n, marked: await markedOf(f), root: f.root, agentSkills: AGENT_SKILLS, now: () => new Date(AT) };
+async function markedOf(f: Fixture): Promise<MarkedComment[]> {
+	return (await ownOf(f)).records;
+}
+
+async function ctxOf(f: Fixture, forge: Forge = f.world.forge, ledger: Ledger = createLedger(defaultGitExec, f.root), invalidate?: (n: number) => Promise<void>): Promise<CompletionCtx> {
+	const own = await ownOf(f);
+	const ctx: CompletionCtx = { forge, ledger, git: f.git, pack: f.pack, issue: f.n, marked: own.records, root: f.root, agentSkills: AGENT_SKILLS, now: () => new Date(AT), gateComments: own.gateComments, surfaceOf: surfaceFrom(own.records) };
+	if (invalidate !== undefined) ctx.invalidate = invalidate;
+	return ctx;
 }
 
 const comments = { list: async (forge: Forge, issue: { number: number }) => ({ comments: await forge.listComments(issue.number), stale: false }) } as unknown as CommentsCache;
@@ -795,5 +809,310 @@ describe("named gate seam", () => {
 		expect(out.result).toContain("parked");
 		expect((ofKind(await markedOf(f), "gate").at(-1)?.data as { superseded?: boolean }).superseded).toBe(true);
 		expect((await refresh(f)).issue.labels).toContain("livespec:phase/plan");
+	});
+});
+
+// --- prose gates (phase-gates "Gate result record", "Gate settlement"; approver-adapters "Gate answer recorded in the ledger") ---
+
+const ledgerOf = (f: Fixture): Ledger => createLedger(defaultGitExec, f.root);
+
+/** Posts `record` as a prose gate on its surface (gate comment + `gate-request`), as `spec_gate` does. */
+async function postProse(f: Fixture, record: RequestRecord): Promise<string> {
+	return (await postGate(f.world.forge, ledgerOf(f), (await stateOf(f)).state, { ...envelope(record), ...(record.briefing ? { briefing: record.briefing } : {}) })).commentId;
+}
+
+/** A writer's reaction (and reply before it) on the gate comment, read as `readGateAnswer` reads it. */
+async function reactionAnswer(f: Fixture, record: RequestRecord, commentId: string, o: { content?: string; reply?: string } = {}): Promise<GateForgeAnswer> {
+	await f.world.setPermission("alice", "write");
+	if (o.reply !== undefined) await f.world.postComment(f.n, "alice", o.reply);
+	await f.world.seedReaction(commentId, { content: o.content ?? "+1", author: "alice", createdAt: AT });
+	const comments = await f.world.forge.listComments(f.n);
+	const gate = comments.find((c) => c.id === commentId);
+	if (!gate) throw new Error("no gate comment");
+	const read = readGateAnswer({ gate, comments, reactions: await f.world.forge.listReactions(commentId), permissions: new Map([["alice", "write"]]), recommended: record.briefing?.recommended ?? "approve", items: parseGateComment(gate.body)?.items ?? [], now: new Date(AT), quietMs: 0 });
+	if (!("answer" in read)) throw new Error("not answered");
+	return read.answer;
+}
+
+async function gateEntries(f: Fixture, kind: string): Promise<{ id: string; data: Record<string, unknown> }[]> {
+	return (await ledgerOf(f).read(f.n)).entries.filter((e) => e.kind === kind).map((e) => ({ id: e.id, data: e.data as Record<string, unknown> }));
+}
+
+/** The title and settlement line of a gate comment (lines 2 and 3). */
+async function settledLines(f: Fixture, commentId: string): Promise<string[]> {
+	return (await f.world.commentBodyOf(commentId)).split("\n").slice(1, 3);
+}
+
+describe("prose gate completion", () => {
+	test("Gate answer recorded in the ledger", async () => {
+		const f = await fixture("define");
+		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
+		const commentId = await postProse(f, record);
+		const before = await f.world.forge.listComments(f.n);
+		const invalidated: number[] = [];
+		const out = await completeAnswer(await ctxOf(f, undefined, undefined, async (n) => void invalidated.push(n)), record, await reactionAnswer(f, record, commentId));
+		expect(out.status).toBe("completed");
+		expect((await gateEntries(f, "gate-answer")).map((e) => e.id)).toEqual([`define.${record.id}`]);
+		const [result] = await gateEntries(f, "gate-result");
+		expect(result).toMatchObject({ id: `define.${record.id}`, data: { request: record.id, phase: "define", outcome: "approved", adapter: "forge", by: "alice", comment: commentId } });
+		const posted = (await f.world.forge.listComments(f.n)).filter((c) => !before.some((b) => b.id === c.id));
+		expect(posted.filter((c) => /^<!-- livespec:(answer|gate):/.test(c.body) && !c.body.includes("## "))).toEqual([]);
+		expect(await settledLines(f, commentId)).toEqual(["## ✅ Define gate — approved", "Answered by alice via forge"]);
+		expect(invalidated).toEqual([f.n]);
+		expect((await refresh(f)).issue.labels).toContain("livespec:phase/plan");
+	});
+
+	test("the run keeps the projected answer and gate records of a prose gate", async () => {
+		const f = await fixture("define");
+		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
+		await postProse(f, record);
+		const run = startRun(await ctxOf(f));
+		await applyAnswer(run, (await recordAnswer(run, record, answer())).record);
+		const mine = run.marked.filter((m) => m.id === record.id || m.id === `define.${record.id}`);
+		expect(mine.map((m) => [m.kind, m.stored])).toEqual([["request", "gate-request"], ["answer", "gate-answer"], ["gate", "gate-result"]]);
+		expect(readRequests(run.marked)).toEqual({ pending: [], applying: [] });
+	});
+
+	test("Forge answer recorded: a 👎 with a reply names the reply and its author", async () => {
+		const f = await fixture("define");
+		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
+		const commentId = await postProse(f, record);
+		const polled = await reactionAnswer(f, record, commentId, { content: "-1", reply: "Rename the flag." });
+		const replyId = polled.replies[0]?.id ?? "";
+		await completeAnswer(await ctxOf(f), record, polled);
+		const [answered] = await gateEntries(f, "gate-answer");
+		expect(answered?.data).toMatchObject({ replies: [{ id: replyId, author: "alice", items: [] }], reactors: ["alice"], answer: { outcome: "changes_requested" } });
+		expect(answered?.data.answer).not.toHaveProperty("replies");
+		const [result] = await gateEntries(f, "gate-result");
+		expect(result?.data).toMatchObject({ adapter: "forge", by: "alice", outcome: "changes_requested", replies: [replyId], answer_comment: { id: replyId, author: "alice" } });
+		const [title, line] = await settledLines(f, commentId);
+		expect(title).toBe("## ✏️ Define gate — changes requested");
+		expect(line).toMatch(new RegExp(`^Answered by alice via forge in .*${replyId}`));
+	});
+
+	test("Settlement retried: a failed title edit is finished later without a second result", async () => {
+		const f = await fixture("define");
+		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
+		const commentId = await postProse(f, record);
+		const polled = await reactionAnswer(f, record, commentId);
+		const crashing = failingOnce(f.world.forge, (op) => op === "updateComment");
+		await expect(completeAnswer(await ctxOf(f, crashing), record, polled)).rejects.toThrow("injected");
+		expect(await gateEntries(f, "gate-result")).toHaveLength(1);
+		expect((await settledLines(f, commentId))[0]).toBe("## 🚦 Define gate — waiting for you");
+		expect(readRequests(await markedOf(f)).applying.map((a) => a.id)).toEqual([record.id]);
+		const finished = await finishApplying(await ctxOf(f));
+		expect(finished.errors).toEqual([]);
+		expect(await gateEntries(f, "gate-result")).toHaveLength(1);
+		expect(await gateEntries(f, "gate-answer")).toHaveLength(1);
+		expect((await settledLines(f, commentId))[0]).toBe("## ✅ Define gate — approved");
+		expect(readRequests(await markedOf(f))).toEqual({ pending: [], applying: [] });
+		expect((await refresh(f)).issue.labels).toContain("livespec:phase/plan");
+	});
+
+	test("HEAD moved before the answer: superseded and settled ⚪", async () => {
+		const f = await fixture("define");
+		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
+		const commentId = await postProse(f, record);
+		const polled = await reactionAnswer(f, record, commentId);
+		await writeIn(f.root, "src/x.ts", "x\n");
+		commitAll(f.root, "later");
+		const out = await completeAnswer(await ctxOf(f), record, polled);
+		expect(out.status).toBe("superseded");
+		expect((await gateEntries(f, "gate-answer"))[0]?.data).toMatchObject({ verdict: "superseded" });
+		expect((await gateEntries(f, "gate-result"))[0]?.data).toMatchObject({ superseded: true, reason: "HEAD moved since the request" });
+		expect(await settledLines(f, commentId)).toEqual(["## ⚪ Define gate — superseded", "Superseded: HEAD moved since the request"]);
+		expect((await refresh(f)).issue.labels).toContain("livespec:phase/define");
+	});
+
+	test("Issue edited before the answer: settled ⚪ and the change stays in define", async () => {
+		const f = await fixture("define");
+		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
+		const commentId = await postProse(f, record);
+		await f.world.editBodyBehindBack(f.n, (await f.world.bodyOf(f.n)).replace("Limit each client IP.", "Limit each client IP and user."));
+		const out = await completeAnswer(await ctxOf(f), record, await reactionAnswer(f, record, commentId));
+		expect(out.status).toBe("superseded");
+		expect(await settledLines(f, commentId)).toEqual(["## ⚪ Define gate — superseded", "Superseded: the issue changed since the request"]);
+		expect((await refresh(f)).issue.labels).toContain("livespec:phase/define");
+	});
+
+	test("Dirty tree when the answer is read: superseded naming the dirty tree", async () => {
+		const f = await fixture("define");
+		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
+		const commentId = await postProse(f, record);
+		await writeIn(f.root, "src/wip.ts", "wip\n");
+		const out = await completeAnswer(await ctxOf(f), record, await reactionAnswer(f, record, commentId));
+		expect(out.status).toBe("superseded");
+		const [title, line] = await settledLines(f, commentId);
+		expect(title).toBe("## ⚪ Define gate — superseded");
+		expect(line).toMatch(/^Superseded: .*working tree is dirty/);
+		expect((await refresh(f)).issue.labels).toContain("livespec:phase/define");
+	});
+
+	test("Waive by reaction: 👍 on a briefing recommending waive records the waiver", async () => {
+		const f = await fixture("define");
+		const options = [{ id: "waive", label: "Waive size-limits" }];
+		const record = await prepare(f, "gate", "gate:define", { target: "define", failingWaivable: ["size-limits"] }, options);
+		expect(record.briefing?.recommended).toBe("waive");
+		const commentId = await postProse(f, record);
+		const out = await completeAnswer(await ctxOf(f), record, await reactionAnswer(f, record, commentId));
+		expect(out.status).toBe("completed");
+		expect((await gateEntries(f, "gate-result"))[0]?.data).toMatchObject({ outcome: "approved", choice: "waive", waivers: ["size-limits"] });
+	});
+
+	test("Approve without waiving: superseded with the waive reason, settled ⚪", async () => {
+		const f = await fixture("define");
+		const options = [{ id: "waive", label: "Waive size-limits" }];
+		const record = await prepare(f, "gate", "gate:define", { target: "define", failingWaivable: ["size-limits"] }, options);
+		const commentId = await postProse(f, record);
+		const out = await completeAnswer(await ctxOf(f), record, answer());
+		expect(out.status).toBe("superseded");
+		expect(out.result).toContain("choose waive");
+		const [title, line] = await settledLines(f, commentId);
+		expect(title).toBe("## ⚪ Define gate — superseded");
+		expect(line).toMatch(/^Superseded: waivable checks fail .*choose waive/);
+	});
+
+	test("Dismissed: the plan gate comment is settled ⚪ naming who dismissed it", async () => {
+		const f = await fixture("plan");
+		await seedClassification(f);
+		const record = await prepare(f, "gate", "gate:plan", gateSnapshot("plan"));
+		const commentId = await postProse(f, record);
+		await completeAnswer(await ctxOf(f), record, answer({ outcome: "dismissed" }));
+		expect(await settledLines(f, commentId)).toEqual(["## ⚪ Plan gate — superseded", "Dismissed by alice in session"]);
+		const { state, step } = await stateOf(f);
+		expect(state.issue.labels).toContain("livespec:phase/plan");
+		expect(step.next).toContain("ask the human");
+	});
+
+	test("Plan gate locks digests: the gate-result entry carries the lock, agent skills and requirement baseline", async () => {
+		const f = await fixture("plan");
+		await seedClassification(f);
+		const requirements = { [REQUIREMENT]: "d".repeat(64) };
+		const record = await prepare(f, "gate", "gate:plan", { ...gateSnapshot("plan"), requirements, requirement_scope: ["rate-limit"] });
+		await postProse(f, record);
+		await completeAnswer(await ctxOf(f), record, answer());
+		const units = parseChange(await f.world.bodyOf(f.n)).units;
+		expect((await gateEntries(f, "gate-result"))[0]?.data).toMatchObject({ locked: { U1: unitDigest(units[0]!), U3: unitDigest(units[1]!) }, agent_skills: AGENT_SKILLS, requirements, requirement_scope: ["rate-limit"] });
+		expect(validApproval((await stateOf(f)).state.lock.gates.plan)).toBe(true);
+	});
+
+	test("Briefing stored with the request: the gate-answer entry's request holds the briefing", async () => {
+		const f = await fixture("define");
+		const briefing = { summary: "The spec is small.", recommended: "approve", rationale: "Checks pass.", author: "agent" as const };
+		const record = { ...(await prepare(f, "gate", "gate:define", gateSnapshot("define"))), briefing };
+		const commentId = await postProse(f, record);
+		await completeAnswer(await ctxOf(f), record, await reactionAnswer(f, record, commentId));
+		expect(((await gateEntries(f, "gate-answer"))[0]?.data.request as RequestRecord).briefing).toEqual(briefing);
+	});
+
+	test("Legacy request completed the old way: answer and gate comments, no gate ledger entry", async () => {
+		const f = await fixture("define");
+		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
+		const polled = await forgeAnswer(f, record, "/livespec approve");
+		await completeAnswer(await ctxOf(f), record, polled);
+		const marked = await markedOf(f);
+		expect(ofKind(marked, "answer", record.id).map((m) => m.source)).toEqual(["forge"]);
+		expect(ofKind(marked, "gate", `define.${record.id}`).map((m) => m.source)).toEqual(["forge"]);
+		const kinds = (await ledgerOf(f).read(f.n)).entries.map((e) => e.kind);
+		expect(kinds.filter((k) => k.startsWith("gate-"))).toEqual([]);
+		expect((await refresh(f)).issue.labels).toContain("livespec:phase/plan");
+	});
+
+	test("settled PR gate counts on the next read: the pull request's cache entry is dropped", async () => {
+		const f = await fixture("define");
+		const pull = await f.world.seedPullRequest({ head: "livespec/per-ip-cap" });
+		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
+		const comment = await f.world.forge.createComment(pull, renderGateComment(envelope(record), {}));
+		await ledgerOf(f).append(f.n, { kind: "gate-request", id: `define.${record.id}`, data: { request: record, surface: { kind: "pull", number: pull }, comment: comment.id } });
+		const invalidated: number[] = [];
+		await completeAnswer(await ctxOf(f, undefined, undefined, async (n) => void invalidated.push(n)), record, answer());
+		expect(invalidated).toEqual([pull]);
+		expect((await f.world.commentBodyOf(comment.id)).split("\n")[1]).toBe("## ✅ Define gate — approved");
+		const own = await ownOf(f);
+		expect(ofKind(own.records, "gate", `define.${record.id}`).map((m) => m.stored)).toEqual(["gate-result"]);
+	});
+});
+
+describe("prose gate settles only its own pending comment", () => {
+	test("R3: a request whose comment is already settled is superseded, its comment left unchanged", async () => {
+		const f = await fixture("define");
+		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
+		const commentId = await postProse(f, record);
+		const settled = (await f.world.commentBodyOf(commentId)).replace("## 🚦 Define gate — waiting for you", "## ✅ Define gate — approved");
+		const current = (await f.world.forge.listComments(f.n)).find((c) => c.id === commentId);
+		if (!current) throw new Error("no gate comment");
+		await f.world.forge.updateComment(commentId, settled, current.version);
+		const updates: string[] = [];
+		const spied = new Proxy(f.world.forge, {
+			get: (target, prop, receiver) => (prop === "updateComment" ? (...args: Parameters<typeof target.updateComment>) => (updates.push(args[0]), target.updateComment(...args)) : Reflect.get(target, prop, receiver)),
+		});
+		await completeAnswer(await ctxOf(f, spied), record, answer({ outcome: "changes_requested", notes: "rename" }));
+		expect(updates).toEqual([]);
+		expect(await f.world.commentBodyOf(commentId)).toBe(settled);
+		expect((await gateEntries(f, "gate-result"))[0]?.data).toMatchObject({ outcome: "changes_requested", comment: commentId });
+		expect(readRequests(await markedOf(f))).toEqual({ pending: [], applying: [] });
+	});
+
+	test("a foreign gate comment is never edited, and the request stops applying", async () => {
+		const f = await fixture("define");
+		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
+		const foreign = await f.world.postComment(f.n, "mallory", renderGateComment(envelope(record), {}));
+		await ledgerOf(f).append(f.n, { kind: "gate-request", id: `define.${record.id}`, data: { request: record, surface: { kind: "issue", number: f.n }, comment: foreign } });
+		const updates: string[] = [];
+		const spied = new Proxy(f.world.forge, {
+			get: (target, prop, receiver) => (prop === "updateComment" ? (...args: Parameters<typeof target.updateComment>) => (updates.push(args[0]), target.updateComment(...args)) : Reflect.get(target, prop, receiver)),
+		});
+		await completeAnswer(await ctxOf(f, spied), record, answer());
+		expect(updates).toEqual([]);
+		expect((await f.world.commentBodyOf(foreign)).split("\n")[1]).toBe("## 🚦 Define gate — waiting for you");
+		expect(readRequests(await markedOf(f))).toEqual({ pending: [], applying: [] });
+	});
+});
+
+describe("prose gate first answer wins", () => {
+	test("Two sessions answer one gate at once: one answer, one result, the loser reads the winner", async () => {
+		const f = await fixture("define");
+		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
+		await postProse(f, record);
+		const [ctxA, ctxB] = [await ctxOf(f), await ctxOf(f)];
+		const outcomes = await Promise.all([
+			completeAnswer(ctxA, record, answer({ outcome: "approved", by: "alice" })),
+			completeAnswer(ctxB, record, answer({ outcome: "changes_requested", by: "bob", notes: "rename" })),
+		]);
+		const answers = await gateEntries(f, "gate-answer");
+		expect(answers).toHaveLength(1);
+		expect(await gateEntries(f, "gate-result")).toHaveLength(1);
+		const won = (answers[0]?.data.answer as { outcome: string }).outcome;
+		expect(outcomes.map((o) => o.result.includes(won))).toEqual([true, true]);
+		expect(outcomes.every((o) => o.status === "completed")).toBe(true);
+		expect((await gateEntries(f, "gate-result"))[0]?.data).toMatchObject({ outcome: won });
+	});
+
+	test("the ledger is fetched before the conditional answer append, and an in-session loser is told", async () => {
+		const f = await fixture("define");
+		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
+		await postProse(f, record);
+		const real = ledgerOf(f);
+		const calls: string[] = [];
+		const watched: Ledger = { ...real, sync: async (n) => (calls.push("sync"), real.sync(n)), append: async (n, input) => (calls.push(`append ${input.kind}`), real.append(n, input)) };
+		await completeAnswer(await ctxOf(f, undefined, watched), record, answer({ outcome: "approved", by: "alice" }));
+		expect(calls.indexOf("sync")).toBeGreaterThanOrEqual(0);
+		expect(calls.indexOf("sync")).toBeLessThan(calls.indexOf("append gate-answer"));
+		const lost = await completeAnswer(await ctxOf(f), record, answer({ outcome: "changes_requested", by: "bob", notes: "x" }));
+		expect(lost.result).toContain("approved");
+		expect(lost.lost).toBe(true);
+	});
+
+	test("readRequests agrees on the first answer by ledger order", async () => {
+		const f = await fixture("define");
+		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
+		await postProse(f, record);
+		const ledger = ledgerOf(f);
+		const id = `define.${record.id}`;
+		const data = (outcome: string) => ({ request: record, answer: answer({ outcome: outcome as never }), verdict: "valid" });
+		await ledger.append(f.n, { kind: "gate-answer", id, data: data("changes_requested") });
+		await ledger.append(f.n, { kind: "gate-answer", id, data: data("approved") });
+		const [applying] = readRequests(await markedOf(f)).applying;
+		expect(applying?.record.answer.outcome).toBe("changes_requested");
 	});
 });

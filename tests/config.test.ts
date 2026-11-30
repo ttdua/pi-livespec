@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { adapterChain, loadConfig } from "../src/config.ts";
+import { adapterChain, gateQuietMinutes, loadConfig } from "../src/config.ts";
 
 let root: string;
 let home: string;
@@ -183,6 +183,42 @@ describe("loadConfig", () => {
 		userFile("interaction: { adapter: [in-session, forge] }\n");
 		const config = await loadConfig(root, home);
 		expect(adapterChain(config)).toEqual({ chain: ["in-session", "forge"], source: "user" });
+	});
+
+	test("gate quiet period defaults to 2 minutes", async () => {
+		projectFile("forge: github\n");
+		const config = await loadConfig(root, home);
+		expect(gateQuietMinutes(config)).toBe(2);
+		expect(config.warnings).toEqual([]);
+	});
+
+	test("Gate quiet period value", async () => {
+		projectFile("interaction: { gateQuietMinutes: -1 }\n");
+		const config = await loadConfig(root, home);
+		expect(config.warnings.some((w) => w.includes("interaction.gateQuietMinutes"))).toBe(true);
+		expect(gateQuietMinutes(config)).toBe(2);
+	});
+
+	test("gate quiet period that is not a number warns and uses 2", async () => {
+		userFile('interaction: { gateQuietMinutes: "x" }\n');
+		const config = await loadConfig(root, home);
+		expect(config.warnings.some((w) => w.includes("interaction.gateQuietMinutes") && w.includes("x"))).toBe(true);
+		expect(gateQuietMinutes(config)).toBe(2);
+	});
+
+	test("gate quiet period 0 is accepted, project before user", async () => {
+		projectFile("interaction: { gateQuietMinutes: 0 }\n");
+		userFile("interaction: { gateQuietMinutes: 5, adapter: [forge] }\n");
+		const config = await loadConfig(root, home);
+		expect(config.warnings).toEqual([]);
+		expect(gateQuietMinutes(config)).toBe(0);
+		expect(adapterChain(config)).toEqual({ chain: ["forge"], source: "user" });
+	});
+
+	test("user gate quiet period is used without a project one", async () => {
+		projectFile("forge: github\n");
+		userFile("interaction: { gateQuietMinutes: 5 }\n");
+		expect(gateQuietMinutes(await loadConfig(root, home))).toBe(5);
 	});
 
 	test("empty adapter list falls back to the default", async () => {

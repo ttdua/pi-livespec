@@ -39,7 +39,7 @@ function mount(r: ApprovalRequest, rows = 30, field: TextField | undefined = new
 describe("createDialog", () => {
 	test("define gate: Enter, Enter → done once with approved", () => {
 		const { done, press, tui } = mount(request());
-		press(KEY.enter);
+		press("2");
 		expect(done).not.toHaveBeenCalled();
 		press(KEY.enter);
 		expect(done).toHaveBeenCalledTimes(1);
@@ -53,7 +53,7 @@ describe("createDialog", () => {
 		const { done, press, field } = mount(request());
 		press("n", "o", "k");
 		expect(field.received).toEqual(["o", "k"]);
-		press(KEY.enter, KEY.enter, KEY.enter);
+		press(KEY.enter, "2", KEY.enter);
 		expect(done).toHaveBeenCalledWith({ kind: "result", result: { outcome: "approved_with_notes", notes: "ok" } });
 	});
 
@@ -74,7 +74,7 @@ describe("createDialog", () => {
 
 	test("changes with an empty note: editor opens, empty submit closes it, Review blocks submit", () => {
 		const { done, press, component } = mount(request());
-		press("2");
+		press("3");
 		expect(component.render(80).join("\n")).toContain("[]");
 		press(KEY.enter, KEY.tab, KEY.enter);
 		expect(done).not.toHaveBeenCalled();
@@ -82,7 +82,7 @@ describe("createDialog", () => {
 	});
 
 	test("Esc cancels with an explicit marker", () => {
-		const { done, press } = mount(request());
+		const { done, press } = mount(request({ subject: "amend:1" }));
 		press(KEY.escape);
 		expect(done).toHaveBeenCalledWith({ kind: "cancelled" });
 	});
@@ -102,7 +102,7 @@ describe("createDialog", () => {
 
 	test("dismiss → cancelled", () => {
 		const { done, press } = mount(request());
-		press("3");
+		press("4");
 		expect(done).toHaveBeenCalledWith({ kind: "cancelled" });
 	});
 
@@ -125,7 +125,7 @@ describe("createDialog", () => {
 		const { done, press, field } = mount(r);
 		press("u", "e");
 		expect(field.sets).toEqual(["a, b"]);
-		press(KEY.enter, KEY.right, KEY.right, KEY.tab, KEY.tab, "1", KEY.enter, KEY.enter);
+		press(KEY.enter, KEY.right, KEY.right, KEY.tab, KEY.tab, "2", KEY.enter, KEY.enter);
 		expect(done).toHaveBeenCalledWith({ kind: "result", result: { outcome: "approved", notes: "", overrides: [{ unit: "U1", difficulty: "high" }] } });
 	});
 
@@ -145,7 +145,7 @@ describe("createDialog", () => {
 
 	test("approve in one action: units never opened → approved, no overrides", () => {
 		const { done, press } = mount(request({ subject: "gate:plan", overridable: { units: ["U1"], current: {} } }));
-		press(KEY.enter, KEY.enter);
+		press("2", KEY.enter);
 		expect(done).toHaveBeenCalledWith({ kind: "result", result: { outcome: "approved", notes: "" } });
 	});
 
@@ -219,7 +219,7 @@ describe("createDialog", () => {
 		const { done, press, field } = mount(r);
 		press("u", "e");
 		expect(field.sets).toEqual(["a, b"]);
-		press(KEY.enter, KEY.tab, KEY.tab, "1", KEY.enter, KEY.enter);
+		press(KEY.enter, KEY.tab, KEY.tab, "2", KEY.enter, KEY.enter);
 		expect(done).toHaveBeenCalledWith({ kind: "result", result: { outcome: "approved", notes: "" } });
 	});
 
@@ -248,7 +248,20 @@ describe("createDialog", () => {
 		const lines = component.render(60);
 		expect(lines.some((l) => l.includes("ok"))).toBe(true);
 		for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(60);
-		for (const k of [KEY.enter, KEY.enter, KEY.enter]) component.handleInput?.(k);
+		for (const k of [KEY.enter, "2", KEY.enter]) component.handleInput?.(k);
 		expect(done).toHaveBeenCalledWith({ kind: "result", result: { outcome: "approved_with_notes", notes: "ok" } });
+	});
+});
+
+describe("answer on the forge", () => {
+	test("picking it resolves forge without the review tab", () => {
+		const { done, press } = mount(request({ subject: "gate:define" }));
+		press("1");
+		expect(done).toHaveBeenCalledWith({ kind: "forge" });
+	});
+	test("Esc on a gate leaves it pending without asking for a forge read", () => {
+		const { done, press } = mount(request({ subject: "gate:define" }));
+		press(KEY.escape);
+		expect(done).toHaveBeenCalledWith({ kind: "pending" });
 	});
 });

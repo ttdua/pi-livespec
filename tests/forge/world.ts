@@ -2,7 +2,7 @@
 // loopback Gitea) implements it so the suite can change forge state behind the
 // adapter's back and verify results from the forge's side.
 
-import type { CheckState, Forge, IssueState, ReviewComment, ReviewState } from "../../src/forge/types.ts";
+import type { CheckState, Forge, IssueState, Reaction, ReviewComment, ReviewState } from "../../src/forge/types.ts";
 
 /** Login the adapter under test is authenticated as. */
 export const BOT_LOGIN = "livespec-bot";
@@ -66,6 +66,8 @@ export interface ContractWorld {
 
 	/** Adds a comment written by `author` and returns its id. */
 	postComment(n: number, author: string, body: string): Promise<string>;
+	/** Adds a reaction to a comment as another client would. */
+	seedReaction(commentId: string, reaction: Reaction): Promise<void>;
 	/** Current comment body, read from the forge. */
 	commentBodyOf(id: string): Promise<string>;
 

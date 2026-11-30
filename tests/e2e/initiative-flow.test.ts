@@ -12,7 +12,8 @@ import { setHeaderLine } from "../../src/core/sections.ts";
 import type { UnitInput } from "../../src/core/unit-blocks.ts";
 import { resetGatesForTests } from "../../src/engine/gates.ts";
 import { registerCheck } from "../../src/engine/registry.ts";
-import { filterMarked, type MarkedComment } from "../../src/forge/markers.ts";
+import type { MarkedComment } from "../../src/forge/markers.ts";
+import { readOwnRecords } from "../../src/ledger/records.ts";
 import type { Issue } from "../../src/forge/types.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
 import { registerSizeLimits } from "../../src/initiatives/size-limits.ts";
@@ -59,7 +60,8 @@ function card(h: ToolHarness) {
 	return c;
 }
 
-const marked = async (h: ToolHarness, n = h.n): Promise<MarkedComment[]> => filterMarked(await h.world.forge.listComments(n), BOT_LOGIN).comments;
+/** Own records of change `n`: own comments merged with the ledger, prose gate entries projected as `request`, `answer` and `gate`. */
+const marked = async (h: ToolHarness, n = h.n): Promise<MarkedComment[]> => (await readOwnRecords(h.world.forge, h.session.ledger, n, { login: BOT_LOGIN })).records;
 const latestGate = async (h: ToolHarness) => (await marked(h)).filter((m) => m.kind === "gate").at(-1)?.data as Record<string, unknown> | undefined;
 const phaseOf = async (h: ToolHarness, n = h.n) => (await h.world.forge.getIssue(n)).labels.filter((l) => l.startsWith("livespec:phase/"));
 const allIssues = (h: ToolHarness) => h.world.forge.searchIssues({ state: "all" });
@@ -105,7 +107,7 @@ describe("initiatives and discovered dependencies", () => {
 		// An approval cannot be given while a waivable check fails; the completion-superseded path is covered by
 		// tests/interaction/complete.test.ts and tests/tools/spec-gate.test.ts "Over the unit limit".
 		// Nine units exceed max_units 8: the human is not offered approve, and the gate does not pass.
-		const pick = { current: "approve" };
+		const pick = { current: "dismiss" };
 		const h = await plannedChange(pick, 9);
 		ok(await h.call("spec_gate", { target: "plan", briefing: WAIVE_BRIEFING }), "plan gate over the limits");
 		const offered = (h.ctx.ui.select.mock.calls[0]?.[1] ?? []) as string[];
@@ -115,6 +117,7 @@ describe("initiatives and discovered dependencies", () => {
 		expect(await phaseOf(h)).toEqual(["livespec:phase/plan"]);
 
 		// change_split moves U9 into a new change; eight units remain and the plan gate is approved.
+		pick.current = "approve";
 		ok(await h.call("change_split", { issue: h.n, units: ["U9"], into: "per-ip-cap-extra" }), "change_split");
 		expect(parseChange(await h.world.bodyOf(h.n)).units.map((u) => u.id)).toEqual(["U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8"]);
 		const split = await titled(h, "per-ip-cap-extra");

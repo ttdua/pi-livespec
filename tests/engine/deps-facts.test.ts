@@ -8,6 +8,7 @@ import { deriveCommentFacts } from "../../src/engine/snapshot.ts";
 import type { MarkedComment } from "../../src/forge/markers.ts";
 import { FIXTURE_BODY, stateFor } from "../helpers/change-state.ts";
 
+import { projectedGate } from "../helpers/gate-entries.ts";
 import { ledgerRecord } from "../helpers/ledger.ts";
 
 let seq = 0;
@@ -115,5 +116,20 @@ describe("latestDependencyChoice", () => {
 
 	test("an unknown choice is ignored", () => {
 		expect(latestDependencyChoice([...depGate("B"), ...depGate("Z")])).toMatchObject({ choice: "B" });
+	});
+});
+
+describe("projected new-dependency gate", () => {
+	const gate = (choice: string, d?: { action: string; reason: string }) =>
+		projectedGate("new-dependency", { phase: false, request: { snapshot: { target: "new-dependency", failingWaivable: [], drafts: { ...DRAFTS, ...(d ? { d } : {}) } } }, result: { choice } });
+
+	test("counts a projected approved result", () => {
+		expect(discoveredDeps(gate("A"), 2)).toEqual({ value: 1, blocking: false });
+		expect(discoveredDeps([...gate("A"), ...gate("B")], 2)).toEqual({ value: 2, blocking: true });
+		expect(discoveredDeps(gate("D"), 2).value).toBe(0);
+	});
+
+	test("reads D's action, reason and the unit from the projected request", () => {
+		expect(latestDependencyChoice(gate("D", { action: "drop", reason: "wrong direction" }))).toMatchObject({ choice: "D", action: "drop", reason: "wrong direction", unit: "U3" });
 	});
 });

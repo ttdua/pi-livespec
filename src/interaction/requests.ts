@@ -2,6 +2,7 @@
 // a `request` comment with no `answer` is pending, an `answer` with no result
 // comment is applying, and a result record carrying `request: <id>` completes it.
 
+import { firstGateAnswer } from "../ledger/gate-records.ts";
 import { hasForgeAnswer } from "../decide/answered.ts";
 import { gateDigest } from "../engine/locks.ts";
 import { type MarkedComment, writeMarked } from "../forge/markers.ts";
@@ -163,12 +164,9 @@ function completedIds(marked: MarkedComment[]): Set<string> {
 }
 
 function answers(marked: MarkedComment[]): Map<string, AnswerData> {
-	const found = new Map<string, AnswerData>();
-	for (const m of marked) {
-		const data = m.kind === ANSWER_KIND ? asAnswerData(m) : undefined;
-		if (data) found.set(m.id, data);
-	}
-	return found;
+	const first = new Map<string, MarkedComment>();
+	for (const m of marked) if (m.kind === ANSWER_KIND && asAnswerData(m)) first.set(m.id, firstGateAnswer(first.get(m.id), m));
+	return new Map([...first].map(([id, m]) => [id, asAnswerData(m) as AnswerData]));
 }
 
 /** Every own request comment, whatever its state, in comment order, with the comment id it lives in. */

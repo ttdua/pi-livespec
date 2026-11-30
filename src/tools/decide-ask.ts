@@ -79,6 +79,9 @@ export function createDecisionAsker(w: WriteContext, state: ChangeState, ctx: Ap
 				throw new Error(`decision \`${intent.point}.${intent.subject}\` cannot ask a human: ${result.message}`);
 			case "deferred-all":
 				throw new Error(`decision \`${intent.point}.${intent.subject}\` was deferred with no adapter left`);
+			case "answered-elsewhere":
+				// Only a `gate:` request is answered elsewhere; a decision request never is.
+				throw new Error(result.message);
 		}
 	};
 }

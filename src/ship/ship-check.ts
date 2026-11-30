@@ -9,7 +9,8 @@ import { untrusted } from "../hooks/phase-card.ts";
 import { staleComment } from "../interaction/stale.ts";
 import { afterForgeWrite, prepareWrite, requireChange, type WriteContext } from "../tools/guard.ts";
 import { type ShipContext, shipContext } from "./context.ts";
-import { shipStaleness, writerVoices } from "./freshness.ts";
+import { requestedSurface } from "../interaction/gate-surface.ts";
+import { proseShipBaseline, proseShipResult, shipStaleness, writerVoices } from "./freshness.ts";
 import { baseOf, linkedPullRequest } from "./linked-pull-request.ts";
 import { settleLedger } from "./ledger-settle.ts";
 import { SHIP_PHASE } from "./phase.ts";
@@ -60,12 +61,24 @@ async function shippablePullRequest(s: Ship): Promise<{ pr: PullRequest | undefi
 	}
 }
 
+/** The comments freshness compares and the gate comment standing for the baseline (design D9c for a prose ship gate). */
+async function freshnessInput(s: Ship): Promise<{ comments: Comment[]; gateComment: Comment | undefined; gateCommentId: string }> {
+	const n = s.state.issue.number;
+	const issue = await s.w.forge.listComments(n);
+	const legacyId = s.state.lock.gates[SHIP_PHASE]?.commentId ?? "";
+	const prose = proseShipResult(s.state);
+	if (prose === undefined) return { comments: issue, gateComment: issue.find((c) => c.id === legacyId), gateCommentId: legacyId };
+	const surface = (prose.request === undefined ? undefined : requestedSurface(s.state.marked, prose.request)) ?? s.state.gateComments.find((g) => g.id === prose.comment)?.surface;
+	const onPull = surface?.kind === "pull" ? await s.w.forge.listComments(surface.number) : [];
+	const all = [...issue, ...onPull];
+	const baseline = proseShipBaseline(s.state);
+	return { comments: all.filter((c) => !baseline?.exclude.has(c.id)), gateComment: baseline?.gateComment, gateCommentId: prose.comment ?? legacyId };
+}
+
 /** A stale ship approval posts its `stale` comment (once per id) and returns the reason; undefined when fresh; a `missing` one refuses without a comment. */
 async function freshnessRefusal(s: Ship): Promise<CheckRefusal | undefined> {
 	const n = s.state.issue.number;
-	const comments = await s.w.forge.listComments(n);
-	const gateCommentId = s.state.lock.gates[SHIP_PHASE]?.commentId;
-	const gateComment = comments.find((c) => c.id === gateCommentId);
+	const { comments, gateComment, gateCommentId } = await freshnessInput(s);
 	let humans: Comment[];
 	try {
 		humans = await writerVoices(comments, s.login, (author) => s.w.forge.getPermission(author), gateComment);
@@ -75,7 +88,7 @@ async function freshnessRefusal(s: Ship): Promise<CheckRefusal | undefined> {
 	const staleness = shipStaleness(s.state, gateComment, humans);
 	if (staleness === undefined) return undefined;
 	if (staleness.kind === "missing") return { refused: `${staleness.reason}; request the ship gate again.` };
-	const id = staleShipId(staleness, gateCommentId ?? "");
+	const id = staleShipId(staleness, gateCommentId);
 	if (!s.state.marked.some((m) => m.kind === "stale" && m.id === id)) {
 		await s.w.forge.createComment(n, staleComment(id, { reason: staleness.reason, phases: [SHIP_PHASE] }));
 		await afterForgeWrite(s.w.session, n);

@@ -77,6 +77,7 @@ describe("in-session approver", () => {
 			method: "select",
 			title: "Approve define?",
 			options: [
+				"Answer on the forge — 👍 or 👎 on the gate comment, then come back",
 				"approve — Accept the spec; the change moves to plan.",
 				"request changes — Send the request back with notes; nothing is approved.",
 				"dismiss — Close the request without approving it.",
@@ -90,16 +91,16 @@ describe("in-session approver", () => {
 		expect(result).toMatchObject({ outcome: "approved_with_notes", notes: "looks good" });
 	});
 
-	test("cancelled select is dismissed", async () => {
+	test("cancelled select on a request that is not a prose gate is dismissed", async () => {
 		const ui = scriptedUI([undefined]);
-		const result = await createInSessionApprover(ui, login).request(gateRequest());
+		const result = await createInSessionApprover(ui, login).request(gateRequest({ subject: "amend:1" }));
 		expect(result).toMatchObject({ status: "answered", outcome: "dismissed", adapter: "in-session" });
 	});
 
-	test("cancelled notes input after approve is dismissed", async () => {
+	test("cancelled notes input after approve on a gate is pending", async () => {
 		const ui = scriptedUI(["approve", "Add notes", undefined]);
 		const result = await createInSessionApprover(ui, login).request(gateRequest());
-		expect(result).toMatchObject({ outcome: "dismissed" });
+		expect(result).toEqual({ status: "pending", requestId: "gate-define.abc" });
 	});
 
 	test("dismiss is dismissed", async () => {
@@ -115,9 +116,28 @@ describe("in-session approver", () => {
 		expect(ui.calls[1].method).toBe("input");
 	});
 
-	test("changes with cancelled notes is dismissed", async () => {
+	test("changes with cancelled notes on a gate is pending", async () => {
 		const ui = scriptedUI(["request changes", undefined]);
 		const result = await createInSessionApprover(ui, login).request(gateRequest());
+		expect(result).toMatchObject({ status: "pending" });
+	});
+
+	test("changes with empty notes on a prose gate asks again", async () => {
+		const ui = scriptedUI(["request changes", "", "split U3"]);
+		const result = await createInSessionApprover(ui, login).request(gateRequest());
+		expect(result).toMatchObject({ outcome: "changes_requested", notes: "split U3" });
+		expect(ui.calls.filter((c) => c.method === "input")).toHaveLength(2);
+	});
+
+	test("changes with empty notes then cancel on a prose gate is pending", async () => {
+		const ui = scriptedUI(["request changes", "", undefined]);
+		const result = await createInSessionApprover(ui, login).request(gateRequest());
+		expect(result).toEqual({ status: "pending", requestId: "gate-define.abc" });
+	});
+
+	test("changes with empty notes on another request kind is dismissed", async () => {
+		const ui = scriptedUI(["request changes", ""]);
+		const result = await createInSessionApprover(ui, login).request(gateRequest({ subject: "amend:1" }));
 		expect(result).toMatchObject({ outcome: "dismissed" });
 	});
 
@@ -127,6 +147,7 @@ describe("in-session approver", () => {
 		const result = await createInSessionApprover(ui, login).request(request);
 		expect(ui.calls[0]).toMatchObject({
 			options: [
+				"Answer on the forge — 👍 or 👎 on the gate comment, then come back",
 				"approve — Accept the spec; the change moves to plan.",
 				"request changes — Send the request back with notes; nothing is approved.",
 				"dismiss — Close the request without approving it.",
@@ -141,7 +162,7 @@ describe("in-session approver", () => {
 		const base = gateRequest({ options: [{ id: "waive", label: "Waive failing checks" }] });
 		const request = { ...base, record: { ...base.record, snapshot: { target: "define", failingWaivable: ["size-limits"] } } };
 		const result = await createInSessionApprover(ui, login).request(request);
-		expect(ui.calls[0]).toMatchObject({ options: ["request changes — Send the request back with notes; nothing is approved.", "dismiss — Close the request without approving it.", "Waive failing checks — Approve and waive the failing checks: size-limits."] });
+		expect(ui.calls[0]).toMatchObject({ options: ["Answer on the forge — 👍 or 👎 on the gate comment, then come back", "request changes — Send the request back with notes; nothing is approved.", "dismiss — Close the request without approving it.", "Waive failing checks — Approve and waive the failing checks: size-limits."] });
 		expect(result).toMatchObject({ outcome: "approved", choice: "waive" });
 	});
 
@@ -233,25 +254,25 @@ describe("in-session approver", () => {
 		expect(result).not.toHaveProperty("overrides");
 	});
 
-	test("cancelled override prompt is dismissed", async () => {
+	test("cancelled override prompt on a gate is pending", async () => {
 		const ui = scriptedUI(["approve", "No notes", "Adjust Difficulty or Tags", undefined]);
 		const request = gateRequest({ subject: "gate:plan", overridable: { units: ["U1"] } });
 		const result = await createInSessionApprover(ui, login).request(request);
-		expect(result).toMatchObject({ outcome: "dismissed" });
+		expect(result).toMatchObject({ status: "pending" });
 	});
 
-	test("cancel at the notes prompt is dismissed", async () => {
+	test("cancel at the notes prompt on a gate is pending", async () => {
 		const ui = scriptedUI(["approve", undefined]);
 		const result = await createInSessionApprover(ui, login).request(gateRequest());
-		expect(result).toMatchObject({ outcome: "dismissed", notes: "" });
+		expect(result).toMatchObject({ status: "pending" });
 	});
 
-	test("cancel at the override prompt is dismissed", async () => {
+	test("cancel at the override prompt on a gate is pending", async () => {
 		const ui = scriptedUI(["approve", "No notes", undefined]);
 		const request = gateRequest({ subject: "gate:plan", overridable: { units: ["U1"] } });
 		const result = await createInSessionApprover(ui, login).request(request);
-		expect(result).toMatchObject({ outcome: "dismissed" });
-		expect(result).not.toHaveProperty("overrides");
+		expect(result).toMatchObject({ status: "pending" });
+		
 	});
 
 	test("explicit no at the notes and override prompts approves without notes or overrides", async () => {
@@ -266,7 +287,7 @@ describe("in-session approver", () => {
 		const request = gateRequest({ options: [{ id: "waive", label: "approve" }] });
 		const pickOption = scriptedUI(["approve — Approve and waive the failing checks: .", "No notes"]);
 		const viaOption = await createInSessionApprover(pickOption, login).request(request);
-		expect(pickOption.calls[0]).toMatchObject({ options: [expect.stringMatching(/^approve — Accept/), expect.anything(), expect.anything(), "approve — Approve and waive the failing checks: ."] });
+		expect(pickOption.calls[0]).toMatchObject({ options: [expect.stringMatching(/^Answer on the forge/), expect.stringMatching(/^approve — Accept/), expect.anything(), expect.anything(), "approve — Approve and waive the failing checks: ."] });
 		expect(viaOption).toMatchObject({ outcome: "approved", choice: "waive" });
 
 		const pickBuiltin = scriptedUI(["approve", "No notes"]);
@@ -320,7 +341,7 @@ describe("in-session approver", () => {
 		const ui = scriptedUI(["Go", "No notes"]);
 		const result = await createInSessionApprover(ui, login).request(request);
 		expect(ui.calls[0]).toMatchObject({
-			options: [expect.anything(), expect.anything(), expect.anything(), "Go"],
+			options: [expect.anything(), expect.anything(), expect.anything(), expect.anything(), "Go"],
 		});
 		expect(result).toMatchObject({ outcome: "approved", choice: "x" });
 	});
@@ -472,7 +493,7 @@ describe("in-session dialog path", () => {
 		});
 
 	test("Dialog in the TUI", async () => {
-		const { ui, dialog } = withDialog([KEY.enter, KEY.enter]);
+		const { ui, dialog } = withDialog(["2", KEY.enter]);
 		const result = await createInSessionApprover(ui, login).request(gateRequest());
 		expect(dialog.opened).toBe(1);
 		expect(ui.calls).toEqual([]);
@@ -504,7 +525,7 @@ describe("in-session dialog path", () => {
 
 	test("Empty required text in the fallback", async () => {
 		const ui = scriptedUI(["request changes", ""]);
-		const result = await createInSessionApprover(ui, login).request(gateRequest());
+		const result = await createInSessionApprover(ui, login).request(gateRequest({ subject: "amend:1" }));
 		expect(result).toMatchObject({ status: "answered", outcome: "dismissed", notes: "" });
 	});
 
@@ -532,12 +553,12 @@ describe("in-session dialog path", () => {
 				],
 			});
 		const cases: { name: string; request: () => ApprovalRequest; keys: string[]; select: string[] }[] = [
-			{ name: "define gate with a note", request: () => gateRequest(), keys: ["n", ...typed("ok"), KEY.enter, "1", KEY.enter], select: ["approve", "Add notes", "ok"] },
-			{ name: "define gate request changes", request: () => gateRequest(), keys: ["2", ...typed("split U3"), KEY.enter, KEY.tab, KEY.enter], select: ["request changes", "split U3"] },
+			{ name: "define gate with a note", request: () => gateRequest(), keys: ["n", ...typed("ok"), KEY.enter, "2", KEY.enter], select: ["approve", "Add notes", "ok"] },
+			{ name: "define gate request changes", request: () => gateRequest(), keys: ["3", ...typed("split U3"), KEY.enter, KEY.tab, KEY.enter], select: ["request changes", "split U3"] },
 			{
 				name: "plan gate with overrides",
 				request: plan,
-				keys: ["u", KEY.right, KEY.right, "\x1b[Z", "1", KEY.tab, "n", ...typed("ok"), KEY.enter, KEY.enter],
+				keys: ["u", KEY.right, KEY.right, "\x1b[Z", "2", KEY.tab, "n", ...typed("ok"), KEY.enter, KEY.enter],
 				select: ["approve", "Add notes", "ok", "Adjust Difficulty or Tags", "U1", "difficulty", "high", "done"],
 			},
 			{
@@ -560,9 +581,68 @@ describe("in-session dialog path", () => {
 		});
 
 		test("Same answer on both paths: plan gate approve, note ok, U1 high", async () => {
-			const viaDialog = withDialog(["u", KEY.right, KEY.right, "\x1b[Z", "1", KEY.tab, "n", ...typed("ok"), KEY.enter, KEY.enter]);
+			const viaDialog = withDialog(["u", KEY.right, KEY.right, "\x1b[Z", "2", KEY.tab, "n", ...typed("ok"), KEY.enter, KEY.enter]);
 			const result = await createInSessionApprover(viaDialog.ui, login).request(plan());
 			expect(result).toMatchObject({ outcome: "approved_with_notes", notes: "ok", overrides: [{ unit: "U1", difficulty: "high" }] });
 		});
+	});
+});
+
+describe("answer on the forge", () => {
+	const FORGE = "Answer on the forge — 👍 or 👎 on the gate comment, then come back";
+	const withRecommended = () => gateRequest({ briefing: { summary: "S", recommended: "changes", author: "agent" } });
+
+	test("select path lists it after the recommended entry and returns pending", async () => {
+		const ui = scriptedUI([FORGE]);
+		const result = await createInSessionApprover(ui, login).request(withRecommended());
+		expect(result).toEqual({ status: "pending", requestId: "gate-define.abc", readForge: true });
+		const options = (ui.calls[0] as { options: string[] }).options;
+		expect(options.indexOf(FORGE)).toBe(1);
+		expect(options[0]).toContain("(Recommended)");
+	});
+	test("select path without a recommendation lists it first", async () => {
+		const ui = scriptedUI([FORGE]);
+		await createInSessionApprover(ui, login).request(gateRequest());
+		expect((ui.calls[0] as { options: string[] }).options[0]).toBe(FORGE);
+	});
+	test("cancelled select on a gate is pending", async () => {
+		const result = await createInSessionApprover(scriptedUI([undefined]), login).request(gateRequest());
+		expect(result).toEqual({ status: "pending", requestId: "gate-define.abc" });
+	});
+	test("dismiss still dismisses a gate", async () => {
+		const result = await createInSessionApprover(scriptedUI(["dismiss"]), login).request(gateRequest());
+		expect(result).toMatchObject({ status: "answered", outcome: "dismissed" });
+	});
+	test("amend request has no forge entry and Esc dismisses", async () => {
+		const ui = scriptedUI([undefined]);
+		const result = await createInSessionApprover(ui, login).request(gateRequest({ subject: "amend:1" }));
+		expect((ui.calls[0] as { options: string[] }).options.some((o) => o.startsWith("Answer on the forge"))).toBe(false);
+		expect(result).toMatchObject({ outcome: "dismissed" });
+	});
+	test("stuck report cancel is dismissed", async () => {
+		const r = gateRequest({ kind: "stuck", subject: "stuck:S1", options: [{ id: "A", label: "Option A" }] });
+		const result = await createInSessionApprover(scriptedUI([undefined]), login).request(r);
+		expect(result).toMatchObject({ outcome: "dismissed" });
+	});
+	test("dialog: pick forge → pending, no Review tab", async () => {
+		const ui = { ...scriptedUI([]), dialog: scriptedDialog(["1"]) };
+		const result = await createInSessionApprover(ui, login).request(gateRequest());
+		expect(result).toEqual({ status: "pending", requestId: "gate-define.abc", readForge: true });
+	});
+	test("dialog: Esc on a gate → pending", async () => {
+		const ui = { ...scriptedUI([]), dialog: scriptedDialog([KEY.escape]) };
+		const result = await createInSessionApprover(ui, login).request(gateRequest());
+		expect(result).toEqual({ status: "pending", requestId: "gate-define.abc" });
+	});
+	test("dialog: Esc on a stuck report → dismissed", async () => {
+		const r = gateRequest({ kind: "stuck", subject: "stuck:S1", options: [{ id: "A", label: "Option A" }] });
+		const ui = { ...scriptedUI([]), dialog: scriptedDialog([KEY.escape]) };
+		expect(await createInSessionApprover(ui, login).request(r)).toMatchObject({ outcome: "dismissed" });
+	});
+	test("runChain passes the in-session pending through", async () => {
+		const ui = scriptedUI([FORGE]);
+		const adapter = createInSessionApprover(ui, login);
+		const result = await runChain(["in-session"], { "in-session": adapter }, gateRequest(), { onDeferred: async () => {} });
+		expect(result).toEqual({ status: "pending", requestId: "gate-define.abc", readForge: true });
 	});
 });

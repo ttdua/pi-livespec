@@ -57,7 +57,7 @@ The method comes from [agent-skills](https://github.com/addyosmani/agent-skills)
 |---|---|---|
 | [`@ttdua/pi-subagents`](https://github.com/ttdua/pi-subagents) ≥ 0.1.1 | scout, implementer, reviewer and verifier children; parallel lanes | every role runs inline in your session and leaves the same evidence |
 | [pi-jev-pilot](https://github.com/ttdua/pi-jev-pilot) ≥ 0.6.0 | model routing for children | the role's agent file and your pi settings choose the model |
-| Forge approver (`interaction.adapter: [forge]`) | answer gates by commenting on the issue, from anywhere | gates are answered in pi dialogs (`in-session`, the default) |
+| Forge approver (`interaction.adapter: [forge]`) | answer gates by reacting on the gate comment, or commenting on the issue, from anywhere | gates are answered in pi dialogs (`in-session`, the default) |
 
 ## Install and set up a project
 
@@ -135,7 +135,7 @@ You talk to the agent as usual. livespec adds three things the agent and you bot
 
 - **The phase card.** Every turn the agent sees the change, the phase, counters, failing checks and **one next step**. Ask "what's next?" or run `/livespec next` to see the same sentence yourself.
 - **livespec tools.** The agent calls tools such as `change_new`, `spec_gate` or `unit_finish`. You never need to type tool calls; ask in plain language ("start a change for X", "request the define gate", "ship it"). When a next step says *a human runs X*, livespec expects **you** to tell the agent to do it.
-- **Requests that wait for you.** Gates, questions, stuck reports and some decisions wait for a human answer. With the default `in-session` adapter they appear as one pi dialog per request during the tool call; with the `forge` adapter they appear as a comment on the issue that you answer with a `/livespec …` comment.
+- **Requests that wait for you.** Gates, questions, stuck reports and some decisions wait for a human answer. Gates appear as a comment on the issue (or the pull request, for review and ship): answer with 👍, or a reply then 👍/👎. Questions, stuck reports, amendments, decide/rule asks and legacy gate requests are answered with a `/livespec …` comment. With the default `in-session` adapter, each request also appears as a pi dialog during the tool call.
 
 **Rule of thumb:** when the agent stops and the card says "Wait for the human's answer to …", it is your turn. Everything else the agent can do on its own.
 
@@ -251,8 +251,8 @@ Every human decision follows the same lifecycle: the agent asks, **you** answer,
 
 | Adapter | When it is used | What you see | How you answer |
 |---|---|---|---|
-| `in-session` (default) | pi has a UI (`hasUI`) | one dialog per request in the pi TUI; select prompts in RPC hosts and other modes | pick an option and submit it on **Review**; Esc counts as **dismiss** |
-| `forge` | the forge is connected and writable | a `request` comment on the change issue | post a new comment whose **first line** is a `/livespec …` command |
+| `in-session` (default) | pi has a UI (`hasUI`) | one dialog per request in the pi TUI; select prompts in RPC hosts and other modes | pick an option and submit it on **Review**; Esc counts as **dismiss**, except on a prose gate, where it leaves the gate pending (answer on the forge) |
+| `forge` | the forge is connected and writable | a gate comment on the change issue or pull request (answer with a reaction), or a `request` comment (answer with a `/livespec …` command) | for gates, react with 👍 or reply then 👍/👎 on the gate comment |
 
 Choose the order in `interaction.adapter` (for example `[in-session, forge]`: dialogs while you are at the keyboard, the issue otherwise, and in print mode). `/livespec doctor` shows which adapter would answer now.
 
@@ -261,9 +261,10 @@ Choose the order in `interaction.adapter` (for example `[in-session, forge]`: di
 The dialog title is the request summary (the facts), then the briefing (see [The briefing](#the-briefing-and-the-recommendation)). Each menu entry reads `<label> — <description>`; the recommended entry comes first and ends with ` (Recommended)`. For a gate the menu offers:
 
 1. **approve** (hidden while a waivable check fails; use `waive` then);
-2. **request changes**, then type what must change;
-3. **dismiss**;
-4. any extra options, for example `waive`, with their descriptions.
+2. **Answer on the forge** — 👍 or 👎 on the gate comment, then come back (prose gates only; placed right after the recommended entry, first when none is recommended);
+3. **request changes**, then type what must change;
+4. **dismiss**;
+5. any extra options, for example `waive`, with their descriptions.
 
 A question offers its 2 to 4 candidate answers, **write my own answer** and **answer later (non-blocking)**. Picking a candidate answers with its label as the text.
 
@@ -280,7 +281,7 @@ In RPC hosts and other modes the same answers come from select prompts: after ap
 - `←` / `→` change Difficulty; `e` edit tags (Adjust units).
 - `PgUp` / `PgDn` scroll the facts and briefing.
 - `Enter` pick (Decision), next tab (Adjust units), submit (Review); in an open editor, save it.
-- `Esc` cancel the request (`dismissed`); with an editor open, close only the editor.
+- `Esc` cancel the request (`dismissed`); on a prose gate it leaves the gate pending for the forge instead. With an editor open, close only the editor.
 
 ### The briefing and the recommendation
 
@@ -335,8 +336,11 @@ A question's table lists each candidate with the command `/livespec answer Q<n> 
 
 | Command | Use for |
 |---|---|
-| `/livespec approve [notes]` | approve a gate or amendment (notes optional) |
-| `/livespec changes <notes>` | request changes; notes are required |
+| 👍 on the gate comment | approve a gate (phase or named gate) |
+| reply, then 👍 on the gate comment | approve with notes; the reply's lines can start `C1:`, `F1:`, … |
+| reply, then 👎 on the gate comment | request changes; the reply is the notes |
+| `/livespec approve [notes]` | approve an amendment or a legacy gate request (notes optional) |
+| `/livespec changes <notes>` | request changes on an amendment or a legacy gate request; notes are required |
 | `/livespec dismiss [notes]` | reject without a decision; the agent must ask you how to proceed |
 | `/livespec choose <option-id> [notes]` | pick an option: `waive`, a stuck option, `A`/`B`/…, `unchanged`/`changed` |
 | `/livespec answer Q<n> <text>` | answer a question in one step; to change a requirement, edit its spec |
@@ -346,9 +350,11 @@ A question's table lists each candidate with the command `/livespec answer Q<n> 
 Rules that decide whether your comment counts:
 
 - **Only accounts with `write` or `admin`** on the repository can answer.
+- A reaction counts once the quiet period (`interaction.gateQuietMinutes`, default 2 minutes) has passed, so a reply can still be written after the 👍 or 👎. A reply alone is not an answer.
 - The comment must be **newer than the request**; a command posted earlier is ignored.
 - `approve`, `changes` and `choose` target the **single** pending gate or amendment (otherwise the single pending stuck or decide request). If several are pending and the target is ambiguous, the comment is ignored.
 - An ignored command stays ignored; the phase card shows why. Post a corrected comment.
+- **The guard is not a security boundary.** It stops the agent from reacting or writing gate records by accident. An agent that can run arbitrary scripts with the shared forge credentials could still react as you; real isolation needs a separate account or token for the agent (follow-up).
 - Answers are picked up at session start, on `/livespec next` and before every livespec tool. With no session running, the next session applies them.
 
 ### What happens after you answer
@@ -566,6 +572,7 @@ Project config: `.pi/livespec/config.yaml`. User config: `~/.pi/agent/livespec/c
 | `verify.setup` | project | symlink `node_modules`, `.venv`, `vendor` | command that prepares a temporary Verify worktree |
 | `verify.timeout` | project | `600` | seconds per Verify run |
 | `interaction.adapter` | project, then user | `[in-session]` | ordered approver chain: `in-session`, `forge` |
+| `interaction.gateQuietMinutes` | project, then user | `2` | minutes after a gate's 👍 or 👎 before it counts, so a reply can follow; `0` turns the wait off |
 | `agentSkills.channel` | user only | `auto` | `auto`, `notify` or `pinned` updates of agent-skills |
 | `ledger.retain` | project | `true` | keep the change ledger (`refs/livespec/<issue>`) after `change_close`; `false` deletes it locally and on `origin` (a `--abandon` close keeps it) |
 | `lanes` | user | `3` | max parallel lanes |
@@ -598,7 +605,9 @@ The agent cannot write `.pi/livespec/`; edit it yourself. Local caches (`~/.pi/a
 | `livespec guard:` blocked a command | the agent tried `git push`, `gh`/`tea` writes or a `.pi/livespec/` edit. The reason names the livespec tool to use instead |
 | Gate request refused | read the reason: open blocking question, unanswered stuck report, pending request, dirty tree, parked change or a failing check. Fix that first |
 | `spec_gate` refuses naming `interaction.adapter` | no adapter is available: in print mode add `forge` to the chain |
+| My 👍 did nothing | the reaction is not from an account with write access, it is still inside the quiet period (wait; reacting again can remove your vote), the gate was superseded (a new commit or a phase move; ask the agent to request it again), or it came after the gate settled (the title shows ✅, ✏️ or ⚪). The card shows the reason |
 | My `/livespec approve` did nothing | it was posted before the request, by an account without write access, was ambiguous, or `approve` was used while a waivable check fails (`choose waive`). The card shows the reason |
+| Two gates or two answers conflict | do not answer or request the same gate from two machines at the same time; livespec only guards sessions that share a clone. Settle it by requesting the gate again |
 | Approval recorded as `superseded` | `HEAD`, the issue body or the tree changed after the request. Ask the agent to request the gate again |
 | Forge writes blocked / read-only | doctor shows the account state. Log in with `gh`/`tea`, or switch with `/livespec account <name>` |
 | Unit `BLOCKED` | attempts exhausted; answer the stuck report |

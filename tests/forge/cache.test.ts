@@ -267,6 +267,29 @@ describe("read-only mode", () => {
 	});
 });
 
+describe("reactions", () => {
+	it("reactions not cached: a reaction added between calls is seen", async () => {
+		const n = await world.seedIssue();
+		const id = await world.postComment(n, "mallory", "gate");
+		expect(await forge.listReactions(id)).toEqual([]);
+
+		await world.seedReaction(id, { content: "+1", author: "alice", createdAt: "2026-02-01T00:00:00.000Z" });
+
+		expect(await forge.listReactions(id)).toHaveLength(1);
+	});
+
+	it("listReactions is allowed in read-only mode", async () => {
+		const n = await world.seedIssue();
+		const id = await world.postComment(n, "mallory", "gate");
+		await world.makeUnreachable();
+		await expectForgeError(forge.listComments(n), "unreachable");
+		expect(forge.isReadOnly()).toBe(true);
+		await world.restore();
+
+		await expect(forge.listReactions(id)).resolves.toEqual([]);
+	});
+});
+
 describe("cache entry validation", () => {
 	async function validEntry(n: number): Promise<Record<string, unknown>> {
 		await forge.getIssue(n);

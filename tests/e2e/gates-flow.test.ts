@@ -18,6 +18,7 @@ import { replaceSection } from "../../src/core/sections.ts";
 import { type MarkedComment, writeMarked } from "../../src/forge/markers.ts";
 import type { AppendInput } from "../../src/ledger/entry.ts";
 import { appendSeed } from "../helpers/ledger.ts";
+import { reactOnGate } from "../helpers/approve-gate.ts";
 import { findingSummaryComment } from "../../src/subagents/records.ts";
 import { BOT_LOGIN } from "../forge/world.ts";
 import { commitAll, writeIn } from "../helpers/repo.ts";
@@ -88,6 +89,13 @@ async function writerSays(h: ToolHarness, n: number, text: string): Promise<void
 	expect(out.isError, textOf(out)).toBeFalsy();
 }
 
+/** A writer adds 👍 to the pending `target` gate comment; the next livespec tool polls and completes the answer. */
+async function writerReacts(h: ToolHarness, n: number, target: string): Promise<void> {
+	await reactOnGate({ ...h, n }, target);
+	const out = await h.call("spec_status");
+	expect(out.isError, textOf(out)).toBeFalsy();
+}
+
 /** The latest `gate-escalation.plan` decision record's data. */
 function escalation(marked: MarkedComment[]): unknown {
 	return marked.filter((m) => m.kind === "decision" && m.id === "gate-escalation.plan").at(-1)?.data;
@@ -129,14 +137,14 @@ describe("gates and decisions", () => {
 		const planned = await h.call("plan_units", { units: [unit("Counter", "src/limits/counter.ts", "c"), unit("Readme note", "README.md", "r")] });
 		expect(planned.isError, textOf(planned)).toBe(false);
 
-		// 4. The self plan gate escalates (no advisory plan review at HEAD): over the forge, approved by a writer's command.
+		// 4. The self plan gate escalates (no advisory plan review at HEAD): over the forge, approved by a writer's 👍.
 		await useAdapters(h, "forge");
 		expect(card(h).step.dispatch).toMatchObject({ role: "reviewer", subject: "plan" });
 		const plan = await h.call("spec_gate", { target: "plan", briefing: BRIEFING });
 		expect(plan.isError, textOf(plan)).toBe(false);
 		expect(card(h).step.pending).toEqual([expect.objectContaining({ subject: "gate:plan", adapter: "forge" })]);
 		expect(escalation(card(h).state.marked)).toMatchObject({ outcome: "human", reason: "advisory plan review missing at HEAD" });
-		await writerSays(h, n, "/livespec approve");
+		await writerReacts(h, n, "plan");
 		expect(await phaseOf(h, n)).toEqual(["livespec:phase/build"]);
 		expect(card(h).state.lock.locked).toBeDefined();
 
@@ -274,10 +282,10 @@ describe("gates and decisions", () => {
 
 		const define = await h.call("spec_gate", { target: "define", briefing: BRIEFING });
 		expect(define.isError, textOf(define)).toBe(false);
-		await writerSays(h, n, "/livespec approve");
+		await writerReacts(h, n, "define");
 		const plan = await h.call("spec_gate", { target: "plan", briefing: BRIEFING });
 		expect(plan.isError, textOf(plan)).toBe(false);
-		await writerSays(h, n, "/livespec approve");
+		await writerReacts(h, n, "plan");
 
 		expect(await phaseOf(h, n)).toEqual(["livespec:phase/build"]);
 		expect(card(h).state.lock.staleUnits).toEqual([]);

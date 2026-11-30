@@ -79,6 +79,24 @@ describe("classifyCommand", () => {
 		expectAllowed(["tea issues list"], gitea);
 	});
 
+	it("Reactions and tea comments/api writes blocked, reads allowed", () => {
+		expectBlocked(["gh api repos/o/r/issues/comments/77/reactions -f content=+1"]);
+		expectBlocked(
+			[
+				"tea api -X POST /repos/o/r/issues/comments/77/reactions -f content=+1",
+				"tea api /repos/o/r/issues/1 -d '{}'",
+				"tea api --method DELETE /x",
+				'tea api -X "$M" /x',
+				`curl -X POST https://git.example.com/api/v1/repos/o/r/issues/comments/77/reactions -d '{"content":"+1"}'`,
+				'tea comments add 6 "looks good"',
+				"tea comments 6 hi",
+				"tea comments edit 9 x",
+			],
+			gitea,
+		);
+		expectAllowed(["tea api /repos/o/r/issues/comments/77/reactions", "tea api -X GET /x", "tea comments list 6", "tea comments ls 6", "tea issues list"], gitea);
+	});
+
 	it("Push variants blocked", () => {
 		expectBlocked([
 			"git push",

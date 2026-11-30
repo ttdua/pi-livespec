@@ -49,9 +49,11 @@ describe("decision tab", () => {
 			"",
 			"› 1 approve (Recommended)",
 			"    Accept the spec; the change moves to plan.",
-			"  2 request changes",
+			"  2 Answer on the forge",
+			"    👍 or 👎 on the gate comment, then come back",
+			"  3 request changes",
 			"    Send the request back with notes; nothing is approved.",
-			"  3 dismiss",
+			"  4 dismiss",
 			"    Close the request without approving it.",
 			"",
 			"Note: — (n: add)",
@@ -96,7 +98,7 @@ describe("decision tab", () => {
 		const m = buildModel(request({ summary }));
 		const lines = draw(m, at(m, { scroll: 5 }), 80, 20);
 		expect(lines.length).toBeLessThanOrEqual(20);
-		for (const label of ["› 1 approve", "  2 request changes", "  3 dismiss"]) expect(lines).toContain(label);
+		for (const label of ["› 1 Answer on the forge", "  2 approve", "  3 request changes", "  4 dismiss"]) expect(lines).toContain(label);
 		expect(lines).toContain("fact 6");
 		expect(lines).not.toContain("fact 5");
 		expect(lines).not.toContain("fact 40");
@@ -107,7 +109,7 @@ describe("decision tab", () => {
 	test("a short terminal drops descriptions and hints before it drops entries", () => {
 		const lines = draw(define(), undefined, 80, 10);
 		expect(lines.length).toBeLessThanOrEqual(10);
-		for (const label of ["› 1 approve (Recommended)", "  2 request changes", "  3 dismiss"]) expect(lines).toContain(label);
+		for (const label of ["› 1 approve (Recommended)", "  3 request changes", "  4 dismiss"]) expect(lines).toContain(label);
 		expect(lines.join("\n")).not.toContain("Accept the spec");
 	});
 
@@ -204,10 +206,10 @@ describe("short terminals and scroll limits", () => {
 	test("entries shrink to the focused row plus a count when an editor takes the room", () => {
 		const m = define();
 		const editor = Array.from({ length: 3 }, (_, i) => `editor ${i}`);
-		const lines = draw(m, at(m, { editor: "note", focus: 1 }), 80, 10, editor);
+		const lines = draw(m, at(m, { editor: "note", focus: 2 }), 80, 10, editor);
 		for (const line of editor) expect(lines).toContain(line);
 		expect(lines.some((l) => /^… \d+ more$/.test(l))).toBe(true);
-		expect(lines).toContain("› 2 request changes");
+		expect(lines).toContain("› 3 request changes");
 		expect(lines.length).toBeLessThanOrEqual(10);
 	});
 

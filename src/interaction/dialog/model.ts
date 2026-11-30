@@ -3,7 +3,7 @@
 
 import type { ApprovalRequest, Briefing, Difficulty, RequestOption } from "../approver.ts";
 import { type GateChoice, gateChoices } from "../describe-actions.ts";
-import { briefingHeading, briefingLines, ENTRY_LABELS, orderRecommended } from "../menu.ts";
+import { briefingHeading, briefingLines, ENTRY_LABELS, FORGE_DESCRIPTION, FORGE_LABEL, forgeIndex, insertAt, isProseGate, orderRecommended } from "../menu.ts";
 import { failingWaivableOf } from "../waive-rule.ts";
 import { sanitize } from "./sanitize.ts";
 
@@ -17,7 +17,8 @@ export type DialogEntryAction =
 	| { kind: "option"; id: string }
 	| { kind: "candidate"; label: string }
 	| { kind: "own" }
-	| { kind: "later" };
+	| { kind: "later" }
+	| { kind: "forge" };
 
 export type DialogEntry = { label: string; description?: string; recommended: boolean; action: DialogEntryAction };
 
@@ -54,9 +55,12 @@ function gateAction(id: string): DialogEntryAction {
 }
 
 function gateEntries(r: ApprovalRequest, choices: GateChoice[]): DialogEntry[] {
-	return orderRecommended(choices, r.briefing?.recommended).map((c) =>
+	const entries = orderRecommended(choices, r.briefing?.recommended).map((c) =>
 		entry(c.label, gateAction(c.id), { description: c.description, recommended: c.id === r.briefing?.recommended }),
 	);
+	if (!isProseGate(r)) return entries;
+	const at = forgeIndex(choices.map((c) => c.id), r.briefing?.recommended);
+	return insertAt(entries, at, entry(FORGE_LABEL, { kind: "forge" }, { description: FORGE_DESCRIPTION }));
 }
 
 function optionEntries(r: ApprovalRequest, options: RequestOption[], action: (o: RequestOption) => DialogEntryAction): DialogEntry[] {

@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { LedgerKind } from "../../src/core/record-kinds.ts";
 import type { AppendInput } from "../../src/ledger/entry.ts";
+import { projectedGate } from "../helpers/gate-entries.ts";
 import { ledgerRecord } from "../helpers/ledger.ts";
 import { agg, aggregate } from "../review/review-fixtures.ts";
 import { implemented } from "./helpers.ts";
@@ -19,6 +20,7 @@ import {
 	dispatchComment,
 	type FindingSummaryData,
 	findingKey,
+	gatesShownKeys,
 	findingSummaryComment,
 	invalidRecords,
 	isFallbackChild,
@@ -578,5 +580,12 @@ describe("pull request findings during build", () => {
 		const a = prEntry({ feedback_keys: ["comment:1@t"] });
 		const b = prEntry({ unit: "U1", feedback_keys: ["check:p1:ci/test"] });
 		expect([...pullRequestFeedbackKeys([a, b, summary()])].sort()).toEqual(["check:p1:ci/test", "comment:1@t"]);
+	});
+});
+
+describe("gatesShownKeys on projected gate records", () => {
+	it("reads the findings a projected gate result listed", () => {
+		const keys = gatesShownKeys(projectedGate("review", { result: { findings: ["c1:0", "c1:1"] } }));
+		expect([...keys].sort()).toEqual(["c1:0", "c1:1"]);
 	});
 });

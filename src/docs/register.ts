@@ -9,6 +9,9 @@ import { type BehaviorItem, effectiveConclusion } from "./behavior-change.ts";
 import { addedGlossaryEntries, glossaryTermsCheck } from "./glossary-terms.ts";
 import { productImpactResults } from "./product-impact.ts";
 
+/** Header of the define gate's behavior section; gate-text matches it to build findings rows. */
+export const BEHAVIOR_HEADING = "Behavior conclusions (please check):";
+
 export function registerDocChecks(): void {
 	registerCheck("product-impact", async ({ change }) => productImpactResults(change));
 	registerCheck("glossary-terms", glossaryTermsCheck);
@@ -22,7 +25,7 @@ export function registerDocChecks(): void {
 	registerGatePayload("define", (state, facts) => {
 		const items = facts.behaviorItems ?? [];
 		if (items.length === 0) return undefined;
-		return ["Behavior conclusions (please check):", ...items.map((item) => behaviorLine(state.marked, item))].join("\n");
+		return [BEHAVIOR_HEADING, ...items.map((item) => behaviorLine(state.marked, item))].join("\n");
 	});
 }
 

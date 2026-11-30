@@ -62,6 +62,8 @@ function prefillOf(model: DialogModel, state: DialogState, editor: EditorName): 
 function outcomeOf(model: DialogModel, state: DialogState): DialogOutcome | undefined {
 	if (state.done === undefined) return undefined;
 	if (state.done === "cancelled") return { kind: "cancelled" };
+	if (state.done === "forge") return { kind: "forge" };
+	if (state.done === "pending") return { kind: "pending" };
 	const result = toResult(model, state);
 	return result === CANCELLED ? { kind: "cancelled" } : { kind: "result", result };
 }

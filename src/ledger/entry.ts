@@ -16,12 +16,13 @@ export type LedgerEntry = {
 	data: unknown;
 };
 
-export type AppendInput = { kind: LedgerKind; id: string; data: unknown; after?: string };
+/** `refuseIf` runs on the entries of every attempt's fresh tip; a true result refuses the append (`LedgerError("refused")`), so a conditional append is atomic with the compare-and-swap. */
+export type AppendInput = { kind: LedgerKind; id: string; data: unknown; after?: string; refuseIf?: (entries: LedgerEntry[]) => boolean };
 
 /** `unreadable` names content that could not be read at all (an oversized blob, a file that is no sequence, a bad `ledger.yaml`): entries may be missing, so a replay or a write that depends on completeness must refuse. */
 export type LedgerRead = { tip?: string; entries: LedgerEntry[]; warnings: string[]; unreadable?: string[] };
 
-export type LedgerErrorCode = "kind" | "cas" | "unknown-offline" | "git";
+export type LedgerErrorCode = "kind" | "cas" | "unknown-offline" | "git" | "refused";
 
 export class LedgerError extends Error {
 	constructor(
@@ -45,6 +46,9 @@ const JSONL_FILES: Partial<Record<LedgerKind, string>> = {
 	decision: "decisions.jsonl",
 	dispatch: "dispatch.jsonl",
 	"finding-summary": "findings.jsonl",
+	"gate-request": "gates.jsonl",
+	"gate-answer": "gates.jsonl",
+	"gate-result": "gates.jsonl",
 };
 
 /** A fresh unique entry id `<id>~<8 lowercase hex>`. */

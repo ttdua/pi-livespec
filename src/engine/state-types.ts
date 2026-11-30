@@ -15,6 +15,7 @@ import type { UnfamiliarFacts } from "../subagents/unfamiliar.ts";
 import type { DepFact, ParkedUnit } from "./deps-facts.ts";
 import type { IterationState } from "./iterations.ts";
 import type { LockState } from "./locks.ts";
+import type { GateCommentRef } from "../ledger/gate-records.ts";
 import type { FetchState } from "../ledger/index.ts";
 import type { ParkedCore } from "./parked.ts";
 
@@ -65,6 +66,8 @@ export type ChangeState = {
 	warnings: string[];
 	/** Own marked comments of the issue, in comment order. */
 	marked: MarkedComment[];
+	/** Own prose gate comments on the issue and on every pull request a gate request names. */
+	gateComments: GateCommentRef[];
 	requests: RequestsState;
 	lock: LockState;
 	iterations: IterationState;

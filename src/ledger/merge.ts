@@ -7,14 +7,18 @@ import type { LedgerEntry } from "./entry.ts";
 /** The slot of entries placed before every comment. */
 const BEFORE_ALL = -1;
 
-/** The own comments and entries (in ledger read order) as one list; every "latest"/"newer" comparison uses positions in it. */
-export function mergeRecords(comments: MarkedComment[], entries: LedgerEntry[]): MarkedComment[] {
+/**
+ * The own comments and entries (in ledger read order) as one list; `project` maps an entry to its record (dropped when
+ * undefined, the slot is the entry's either way). Every "latest"/"newer" comparison uses positions in it. */
+export function mergeRecords(comments: MarkedComment[], entries: LedgerEntry[], project: (e: LedgerEntry) => MarkedComment | undefined = ledgerAsRecord): MarkedComment[] {
 	const slots = new Map<number, MarkedComment[]>();
 	for (const entry of entries) {
+		const record = project(entry);
+		if (record === undefined) continue;
 		const slot = slotOf(comments, entry);
 		const placed = slots.get(slot);
-		if (placed) placed.push(ledgerAsRecord(entry));
-		else slots.set(slot, [ledgerAsRecord(entry)]);
+		if (placed) placed.push(record);
+		else slots.set(slot, [record]);
 	}
 	return [...(slots.get(BEFORE_ALL) ?? []), ...comments.flatMap((c, i) => [c, ...(slots.get(i) ?? [])])];
 }

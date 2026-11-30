@@ -24,7 +24,8 @@ import type { ChangeState } from "../engine/state-types.ts";
 import type { ApprovalRequest, Briefing, GateSnapshot, RequestOption, Subject } from "../interaction/approver.ts";
 import { validateBriefing, validateRequiredBriefing } from "../interaction/briefing.ts";
 import { offeredChoiceIds } from "../interaction/describe-actions.ts";
-import { type GateCommentInput, gateComment } from "../interaction/complete-gate.ts";
+import { type GateCommentInput, gateResultFields } from "../interaction/complete-gate.ts";
+import type { AppendInput } from "../ledger/entry.ts";
 import { prepareRequest } from "../interaction/requests.ts";
 import { runSpecCascade } from "../interaction/spec-cascade.ts";
 import { agentSkillsOf } from "../interaction/session-ctx.ts";
@@ -92,8 +93,11 @@ function unitDigests(state: ChangeState): Record<string, string> {
 	return Object.fromEntries(state.change.units.map((u) => [u.id, unitDigest(u)]));
 }
 
-/** The gate comment of a passing self gate; the plan gate also records the locked digests and the agent-skills commit. */
-export function selfGateComment(state: ChangeState, target: string, now: Date, agentSkills: string | undefined, record?: RequirementRecord): string {
+/**
+ * The `gate-result` entry of a passing self gate (`by: livespec`, no gate comment); the plan gate also records the locked
+ * digests and the agent-skills commit.
+ */
+export function selfGateEntry(state: ChangeState, target: string, now: Date, agentSkills: string | undefined, record?: RequirementRecord): AppendInput {
 	const input: GateCommentInput = {
 		target,
 		isPhase: true,
@@ -109,7 +113,7 @@ export function selfGateComment(state: ChangeState, target: string, now: Date, a
 			input.requirementScope = record.scope;
 		}
 	}
-	return gateComment(`self-${now.getTime().toString(BASE36)}`, input);
+	return { kind: "gate-result", id: `${target}.self-${now.getTime().toString(BASE36)}`, data: gateResultFields(input), after: lastForgeRef(state.marked) };
 }
 
 /** The Difficulty and Tags each unit has now, for the dialog's Adjust units tab. */
@@ -149,8 +153,8 @@ export function gateRequest(
 async function passSelf(w: WriteContext, state: ChangeState, target: string): Promise<ToolResult<undefined>> {
 	const n = state.issue.number;
 	const record = await planRecord(w, state, target, state.change);
-	await w.forge.createComment(n, selfGateComment(state, target, new Date(), agentSkillsOf(w.session), record));
-	await afterForgeWrite(w.session, n);
+	await w.ledger.append(n, selfGateEntry(state, target, new Date(), agentSkillsOf(w.session), record));
+	await afterLedgerWrite(w.session, n);
 	return toolResult(withStep(w.session, `The ${target} self gate passed.`), undefined);
 }
 
@@ -251,10 +255,21 @@ function proposerRefusal(target: string): string | undefined {
 const BRIEFING_REQUIRED = "A human gate needs an agent briefing: pass `briefing` with a `summary` (required: what the human is deciding and what changed), `recommended` (an offered choice) and `rationale`, and optionally `watch`.";
 const BUILT_IN_IDS = ["approve", "changes", "dismiss", WAIVE];
 
+const GATE_UNRECOMMENDABLE = ["changes", "dismiss"];
+
+/** A gate briefing may not recommend `changes` or `dismiss`: 👍 accepts the recommendation (phase-gates "Gate recommendation"). */
+function gateRecommendationRefusal(raw: unknown): string | undefined {
+	const recommended = (raw as { recommended?: unknown } | null | undefined)?.recommended;
+	if (typeof recommended !== "string" || !GATE_UNRECOMMENDABLE.includes(recommended)) return undefined;
+	return `briefing.recommended cannot be ${recommended}: 👍 on the gate accepts the recommendation, so recommend approve, waive or a named option.`;
+}
+
 type BriefingStep = { ok: true; briefing?: Briefing } | { ok: false; message: string };
 
 /** The briefing a proposer tool must pass, with `recommended` and `rationale`, against the ids its gate could offer; refuses a missing or bad one. */
 export function proposerBriefing(raw: unknown, options: RequestOption[]): BriefingStep {
+	const unrecommendable = gateRecommendationRefusal(raw);
+	if (unrecommendable !== undefined) return { ok: false, message: unrecommendable };
 	const ids = offeredChoiceIds({ kind: "gate", options: [{ id: WAIVE, label: "Waive" }, ...options] });
 	const checked = validateRequiredBriefing(raw, ids, { author: "agent" });
 	return "refused" in checked ? { ok: false, message: checked.refused } : { ok: true, briefing: checked };
@@ -274,6 +289,8 @@ export function briefingStep(target: string, pack: Pack, raw: unknown): Briefing
 
 function requiredBriefing(raw: unknown, ids: string[]): BriefingStep {
 	if (raw === undefined) return { ok: false, message: BRIEFING_REQUIRED };
+	const unrecommendable = gateRecommendationRefusal(raw);
+	if (unrecommendable !== undefined) return { ok: false, message: unrecommendable };
 	const checked = validateRequiredBriefing(raw, ids, { author: "agent" });
 	return "refused" in checked ? { ok: false, message: `${checked.refused}. ${BRIEFING_REQUIRED}` } : { ok: true, briefing: checked };
 }

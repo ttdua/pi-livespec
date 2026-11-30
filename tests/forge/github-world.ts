@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { GitHubForge, type ExecFn, defaultExec } from "../../src/forge/github.ts";
-import type { ReviewComment } from "../../src/forge/types.ts";
+import type { Reaction, ReviewComment } from "../../src/forge/types.ts";
 import { type AccountRec, type FakeGhData, FakeGhStore, type IssueRec, type PullRec, type TokenEnvRec, emptyData, tick } from "./fake-gh/state.ts";
 import {
 	BOT_LOGIN,
@@ -90,6 +90,12 @@ export class GitHubWorld implements ContractWorld {
 			const now = tick(d);
 			d.comments[String(id)] = { id, issue: n, author, body, createdAt: now, updatedAt: now };
 			return String(id);
+		});
+	}
+
+	async seedReaction(commentId: string, reaction: Reaction): Promise<void> {
+		this.store.update((d) => {
+			d.reactions[commentId] = [...(d.reactions[commentId] ?? []), { ...reaction }];
 		});
 	}
 

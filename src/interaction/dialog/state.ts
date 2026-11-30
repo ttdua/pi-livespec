@@ -16,7 +16,7 @@ export type DialogState = {
 	overrides: Readonly<Record<string, { difficulty?: Difficulty; tags?: string[] }>>;
 	editor?: EditorName;
 	error?: string;
-	done?: "submitted" | "cancelled" | "deferred";
+	done?: "submitted" | "cancelled" | "deferred" | "forge" | "pending";
 };
 
 export type DialogAction =
@@ -83,6 +83,8 @@ function pick(model: DialogModel, state: DialogState, index: number | undefined)
 			return { ...next, done: "cancelled" };
 		case "later":
 			return { ...next, done: "deferred" };
+		case "forge":
+			return { ...next, done: "forge" };
 		case "changes":
 			return state.notes.trim() === "" ? { ...next, editor: "note" } : goTo(next, state.tab + 1);
 		case "own":
@@ -143,8 +145,10 @@ function openUnits(model: DialogModel, state: DialogState): DialogState {
 	return goTo({ ...state, unitsOpen: true }, 1);
 }
 
-function cancel(state: DialogState): DialogState {
-	return state.editor === undefined ? { ...state, done: "cancelled" } : { ...state, editor: undefined };
+/** `Esc` closes an open editor; otherwise it cancels, and on a prose gate that leaves the gate pending (no forge read). */
+function cancel(model: DialogModel, state: DialogState): DialogState {
+	if (state.editor !== undefined) return { ...state, editor: undefined };
+	return { ...state, done: model.entries.some((e) => e.action.kind === "forge") ? "pending" : "cancelled" };
 }
 
 export function reduce(model: DialogModel, state: DialogState, action: DialogAction): DialogState {
@@ -170,6 +174,6 @@ export function reduce(model: DialogModel, state: DialogState, action: DialogAct
 		case "submit":
 			return submit(model, state);
 		case "cancel":
-			return cancel(state);
+			return cancel(model, state);
 	}
 }

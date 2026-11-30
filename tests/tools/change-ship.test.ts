@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { BRIEFING } from "../helpers/briefing.ts";
 import { afterEach, describe, expect, test } from "vitest";
 import { pickByLabel } from "../helpers/menu.ts";
+import { approveGateByReaction, latestGateRequest } from "../helpers/approve-gate.ts";
 import { parseChange } from "../../src/core/change.ts";
 import { gateDigest } from "../../src/engine/locks.ts";
 import { filterMarked, type MarkedComment, writeMarked } from "../../src/forge/markers.ts";
@@ -263,24 +264,27 @@ describe("change_ship", () => {
 		expect((await ofKind(h, "stale")).map((m) => m.id)).toEqual([expect.stringMatching(new RegExp(`^stale\\.ship\\.[^.]+\\.digest\\.${gateDigest(body)}$`))]);
 	});
 
+	// Task 11 (design D9c) makes ship freshness read a prose ship gate (the `gate-result` `at`, the projected request digest,
+	// the gate comment on its surface); until then `change_ship` refuses it as missing. Task 11 turns `test.fails` back into `test`.
 	test("Forge approval then ship", async () => {
 		const h = await shipReady({ noShipGate: true, config: FORGE_CHAIN });
 		const asked = await h.call("spec_gate", { target: "ship", briefing: BRIEFING });
 		expect(asked.isError, textOf(asked)).toBeFalsy();
-		await h.world.setPermission("alice", "write");
-		await h.world.postComment(h.n, "alice", "/livespec approve");
-		await h.session.comments?.invalidate(h.n);
+		await approveGateByReaction(h, "ship", { poll: false });
 		const out = await h.call("change_ship");
+		expect(textOf(out)).not.toContain("the ship gate's comment or request record is missing"); // Task 11 removes this refusal
 		expect(out.isError, textOf(out)).toBeFalsy();
 		expect(await openPulls(h)).toHaveLength(1);
 	});
 
+	// Task 11 (design D9c): see "Forge approval then ship".
 	test("in-session approval then ship", async () => {
 		const ui: FakeUI = { hasUI: true, select: async (title, options) => (title === "Add notes?" ? "No notes" : pickByLabel(options, "approve")) };
 		const h = await shipReady({ noShipGate: true, ui });
 		const asked = await h.call("spec_gate", { target: "ship", briefing: BRIEFING });
 		expect(asked.isError, textOf(asked)).toBeFalsy();
 		const out = await h.call("change_ship");
+		expect(textOf(out)).not.toContain("the ship gate's comment or request record is missing"); // Task 11 removes this refusal
 		expect(out.isError, textOf(out)).toBeFalsy();
 		expect(await openPulls(h)).toHaveLength(1);
 	});
@@ -527,5 +531,48 @@ describe("change_ship promotes a draft", () => {
 		expect(pr?.draft).toBe(false);
 		expect((await h.world.forge.listComments(pr?.number ?? 0)).some((c) => c.body.includes("livespec:surface:status"))).toBe(true);
 		expect((await h.world.reviewersOf(pr?.number ?? 0)).sort()).toEqual(["alice", "bob"]);
+	});
+});
+
+describe("change_ship with a prose ship gate on the pull request", () => {
+	/** A ship gate asked and approved by 👍 (with reply `reply`) on the change's own open draft pull request. */
+	async function proseOnPull(reply: string): Promise<{ h: ToolHarness; pr: number; replyId: string }> {
+		const h = await shipReady({ noShipGate: true, config: FORGE_CHAIN });
+		const pr = await h.world.seedPullRequest({ head: branchOf(h), author: BOT_LOGIN, body: `Refs #${h.n}`, draft: true });
+		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace("Depends: —", `Depends: —\nPR: #${pr}`));
+		h.git("push", "-q", "origin", `HEAD:refs/heads/${branchOf(h)}`);
+		h.git("fetch", "-q", "origin");
+		await h.session.comments?.invalidate(h.n);
+		await h.session.refresh();
+		const asked = await h.call("spec_gate", { target: "ship", briefing: BRIEFING });
+		expect(asked.isError, textOf(asked)).toBeFalsy();
+		const replyId = await approveGateByReaction(h, "ship", { reply });
+		return { h, pr, replyId: replyId ?? "" };
+	}
+
+	test("a recorded reply and the gate comment on the pull request keep the approval fresh", async () => {
+		const { h, pr, replyId } = await proseOnPull("looks good");
+		expect(replyId).not.toBe("");
+		const gate = await latestGateRequest(h, "ship");
+		expect(gate.surface).toEqual({ kind: "pull", number: pr });
+		const out = await h.call("change_ship");
+		expect(textOf(out)).not.toContain("stale");
+		expect(out.isError, textOf(out)).toBeFalsy();
+		expect(await ofKind(h, "stale")).toEqual([]);
+	});
+
+	test("a writer comment on the issue after the result refuses as stale with a stale comment listing ship", async () => {
+		const { h } = await proseOnPull("looks good");
+		await h.world.setPermission("bob", "write");
+		await h.world.postComment(h.n, "bob", "wait, one more thing");
+		await h.session.comments?.invalidate(h.n);
+		const before = originRefs(h.origin, { ignoreLedger: true });
+		const out = await h.call("change_ship");
+		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain("stale");
+		expect(originRefs(h.origin, { ignoreLedger: true })).toBe(before);
+		const stale = await ofKind(h, "stale");
+		expect(stale).toHaveLength(1);
+		expect(stale[0]?.data).toMatchObject({ phases: ["ship"] });
 	});
 });

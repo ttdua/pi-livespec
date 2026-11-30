@@ -60,7 +60,7 @@ When the response has no `content_version`, the adapter SHALL use the same re-re
 - **THEN** the result is `conflict`
 
 ### Requirement: Gitea operation coverage
-The Gitea adapter SHALL implement every `Forge` operation. Comment edits are last-write-wins, and checks come from commit statuses. A draft SHALL be a pull request whose title starts with `WIP:` or `[WIP]`, case-insensitive: `createPullRequest` with `draft` SHALL prefix the title with `WIP: `, `markReady` SHALL rewrite the title without the prefix, and `updatePullRequest` with a new title SHALL keep the prefix while the pull request is a draft. `requestReviewers` SHALL use `POST /pulls/{n}/requested_reviewers`, and `closePullRequest` SHALL set `state: closed`.
+The Gitea adapter SHALL implement every `Forge` operation. Comment edits are last-write-wins, and checks come from commit statuses. A draft SHALL be a pull request whose title starts with `WIP:` or `[WIP]`, case-insensitive: `createPullRequest` with `draft` SHALL prefix the title with `WIP: `, `markReady` SHALL rewrite the title without the prefix, and `updatePullRequest` with a new title SHALL keep the prefix while the pull request is a draft. `requestReviewers` SHALL use `POST /pulls/{n}/requested_reviewers`, and `closePullRequest` SHALL set `state: closed`. `listReactions` SHALL use `GET /repos/{owner}/{repo}/issues/comments/{id}/reactions`.
 
 #### Scenario: Comments
 - **WHEN** a comment is created, listed and edited
@@ -85,3 +85,7 @@ The Gitea adapter SHALL implement every `Forge` operation. Comment edits are las
 #### Scenario: Title kept as draft
 - **WHEN** `updatePullRequest` sets the title `Rate limit v2` on a draft
 - **THEN** its title is `WIP: Rate limit v2`
+
+#### Scenario: Reactions endpoint
+- **WHEN** `listReactions("77")` is called
+- **THEN** the adapter reads `/repos/<owner>/<repo>/issues/comments/77/reactions` with GET and maps each `content`, `user.login` and `created_at`

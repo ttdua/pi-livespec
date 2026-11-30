@@ -23,6 +23,25 @@ describe("github adapter", () => {
 		for (const w of worlds.splice(0)) await w.dispose();
 	});
 
+	it("reactions endpoint: GET issues/comments/<id>/reactions, paginated", async () => {
+		const w = make();
+		const n = await w.seedIssue();
+		const id = await w.postComment(n, "mallory", "gate");
+		for (let i = 0; i < 101; i++) await w.seedReaction(id, { content: "+1", author: `u${i}`, createdAt: "2026-02-01T00:00:00.000Z" });
+		w.store.update((d) => {
+			d.calls = [];
+		});
+
+		expect(await w.forge.listReactions(id)).toHaveLength(101);
+
+		const calls = w.calls();
+		expect(calls).toHaveLength(1);
+		for (const c of calls) {
+			expect(c.method).toBe("GET");
+			expect(c.route.startsWith(`repos/acme/widgets/issues/comments/${id}/reactions?`)).toBe(true);
+		}
+	});
+
 	it("gh auth status failure throws auth naming the operation", async () => {
 		const w = make();
 		const n = await w.seedIssue();

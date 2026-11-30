@@ -5,6 +5,7 @@ import { untrusted } from "../hooks/phase-card.ts";
 import { displayQuestionId, displayRequestId, displayStuckId, displaySubject, displayToken, displayUnitId } from "../interaction/display-ids.ts";
 import type { Answered, RequestRecord } from "../interaction/approver.ts";
 import type { CompletionCtx, Run } from "../interaction/complete-effects.ts";
+import { gateSurface, isProseRequest, pendingProseGates, proseGateOn } from "../interaction/gate-surface.ts";
 import type { AnswerData } from "../interaction/requests.ts";
 import type { ReviewFacts } from "./gate-payload.ts";
 import type { Pack, Phase } from "./pack-types.ts";
@@ -105,6 +106,11 @@ function failingChecks(state: ChangeState, target: GateTarget): CheckResult[] {
 }
 
 /** Names of the target's failing checks that a human may waive at the gate, unique, in result order. */
+/** The phases whose pack gate is `self`: the only ones a self `gate-result` may close. */
+export function selfPhases(pack: Pack): ReadonlySet<string> {
+	return new Set(pack.phases.filter((p) => p.gate === "self").map((p) => p.id));
+}
+
 export function failingWaivable(state: ChangeState, pack: Pack, target: string): string[] {
 	const resolved = resolveGateTarget(state, pack, target);
 	if (!resolved) return [];
@@ -160,9 +166,27 @@ const parkedRule: RefusalRule = ({ state, target }) => {
 
 const pendingRequest: RefusalRule = ({ state, subject, ignoreRequest }) => {
 	const pending = state.requests.pending.find((r) => r.subject === subject && r.id !== ignoreRequest);
-	return pending
-		? `A request for ${displaySubject(subject)} is pending (${displayRequestId(pending.id)}): wait for its answer or end it with /livespec dismiss.`
-		: undefined;
+	if (!pending) return undefined;
+	const shown = `A request for ${displaySubject(subject)} is pending (${displayRequestId(pending.id)})`;
+	// A prose gate is answered on its gate comment or dismissed in session; `/livespec dismiss` does not reach it.
+	return isProseRequest(state, pending.id) ? `${shown}: answer it on the gate comment or dismiss it in session.` : `${shown}: wait for its answer or end it with /livespec dismiss.`;
+};
+
+/** Whether the target's gate asks a human: a `human` phase gate or any named gate. */
+const asksHuman = (target: GateTarget): boolean => target.kind === "named" || target.phase.gate === "human";
+
+/** A human gate posts a comment, so the forge must be writable (phase-gates "Gate surface"). */
+const writableForge: RefusalRule = ({ state, target }) =>
+	asksHuman(target) && state.readOnly ? "The gate needs a writable forge: the forge is read-only or not connected." : undefined;
+
+/** At most one prose gate is pending per issue or pull request. */
+const oneGatePerSurface: RefusalRule = ({ state, target, subject, ignoreRequest }) => {
+	if (!asksHuman(target)) return undefined;
+	const surface = gateSurface(state, subject.slice("gate:".length));
+	const other = proseGateOn(pendingProseGates(state).filter((g) => `gate:${g.target}` !== subject), surface, ignoreRequest);
+	if (!other) return undefined;
+	const where = surface.kind === "pull" ? `pull request #${surface.number}` : `issue #${surface.number}`;
+	return `The ${displaySubject(`gate:${other.target}`)} gate (${displayRequestId(other.requestId)}) is pending on ${where}: answer it on its gate comment or dismiss it in session first.`;
 };
 
 /** A proposer gate is not bound to HEAD: its request and validation tolerate uncommitted work (design D4). */
@@ -198,7 +222,7 @@ export function blockingStateRefusal(state: ChangeState): string | undefined {
 	return undefined;
 }
 
-const REFUSALS: RefusalRule[] = [noGate, blockingQuestion, openStuck, capReached, parkedRule, pendingRequest, dirtyTree, changedUnits, failingCheck];
+const REFUSALS: RefusalRule[] = [noGate, blockingQuestion, openStuck, capReached, parkedRule, pendingRequest, writableForge, oneGatePerSurface, dirtyTree, changedUnits, failingCheck];
 
 /**
  * Why `spec_gate <target>` must refuse, or undefined when it may proceed. Pure. `ignoreRequest` is the

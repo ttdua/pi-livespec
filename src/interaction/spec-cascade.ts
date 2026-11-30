@@ -11,8 +11,10 @@ import type { Pack } from "../engine/pack-types.ts";
 import { changedIds, requirementDigests, requirementScope } from "../engine/requirement-diff.ts";
 import { phaseFromLabels } from "../engine/snapshot.ts";
 import type { ChangeState } from "../engine/state-types.ts";
+import { selfPhases } from "../engine/gates.ts";
 import type { CachedForge } from "../forge/cache.ts";
-import { type MarkedComment, readMarkedComments, writeMarked } from "../forge/markers.ts";
+import { type MarkedComment, writeMarked } from "../forge/markers.ts";
+import { readOwnRecords } from "../ledger/records.ts";
 import type { Session } from "../hooks/session.ts";
 import { acknowledgedDigests, type CascadeInput, failedClosed, planSpecCascade, type SpecCascadePlan } from "./spec-cascade-plan.ts";
 
@@ -78,9 +80,9 @@ function onChangeBranch(t: Target, change: Change, pinned: Pinned): boolean {
 async function readCascadeInput(t: Target, pinned: Pinned): Promise<CascadeInput | undefined> {
 	const n = t.state.issue.number;
 	const git = t.session.git;
-	// `readMarkedComments` reads the forge directly. The comments cache is dropped only after a write, so a
-	// session that goes offline later still has its cached copy.
-	const [issue, { comments: marked }] = await Promise.all([t.forge.getIssue(n), readMarkedComments(t.forge, n)]);
+	// The own records are read from the forge directly, merged with the ledger (a self plan gate's baseline lives
+	// there). The comments cache is dropped only after a write, so a session that goes offline later still has its cached copy.
+	const [issue, { records: marked }] = await Promise.all([t.forge.getIssue(n), readOwnRecords(t.forge, t.session.ledger, n, { selfPhases: selfPhases(t.pack) })]);
 	const change = parseChange(issue.body);
 	if (!onChangeBranch(t, change, pinned)) return undefined;
 	const lock = deriveLocks(change, marked);

@@ -3,8 +3,9 @@ import { parseChange } from "../../src/core/change.ts";
 import { gateDigest } from "../../src/engine/locks.ts";
 import { writeSurface } from "../../src/forge/markers.ts";
 import type { Comment } from "../../src/forge/types.ts";
-import { shipStaleness, writerVoices } from "../../src/ship/freshness.ts";
+import { humanVoices, proseShipBaseline, shipStaleness, writerVoices } from "../../src/ship/freshness.ts";
 import { FIXTURE_BODY, stateFor } from "../helpers/change-state.ts";
+import { projectedGate } from "../helpers/gate-entries.ts";
 
 const comment = (id: string, createdAt: string, updatedAt = createdAt, author = "human", body = "hi"): Comment => ({ id, author, body, createdAt, updatedAt, version: "v" as Comment["version"] });
 const MARKED = "<!-- livespec:gate:x -->\n```yaml\na: 1\n```";
@@ -97,5 +98,55 @@ describe("I1 the PR line written by change_ship", () => {
 	test("another edit of the issue is still stale", () => {
 		const edited = withPr.replace("## Proposal", "## Proposal\nextra");
 		expect(shipStaleness(state(edited, gateDigest(withoutPr)), gateComment, [])).toMatchObject({ kind: "digest" });
+	});
+});
+
+describe("own prose gate comment is not a human voice", () => {
+	test("even after a settlement edit", async () => {
+		const pending = "<!-- livespec:gate:ship.a1b2c3d -->\n## 🚦 Ship gate — waiting for you";
+		const settled = "<!-- livespec:gate:ship.a1b2c3d -->\n## ✅ Ship gate — approved\nAnswered by alice via github";
+		const edited = comment("p1", "2026-01-03T00:00:00Z", "2026-01-09T00:00:00Z", "me", settled);
+		expect(humanVoices([comment("p0", "t", "t", "me", pending), edited], "me")).toEqual([]);
+	});
+});
+
+describe("requestDigest on projected gate records", () => {
+	const gate = { outcome: "approved" as const, superseded: false, at: "", waivers: [], notes: "", request: "r1", commentId: "g1" };
+	test("the digest comes from the projected request record", () => {
+		const records = projectedGate("ship", { request: { gate_digest: gateDigest(FIXTURE_BODY) } });
+		const request = records[0]?.id as string;
+		expect(shipStaleness(stateFor("ship", { lock: { locked: undefined, frozen: [], staleUnits: [], gates: { ship: { ...gate, request } } }, marked: records }), GATE, [])).toBeUndefined();
+	});
+
+	test("a stale digest on a projected request is reported", () => {
+		const records = projectedGate("ship", { request: { gate_digest: "0".repeat(64) } });
+		const request = records[0]?.id as string;
+		const state = stateFor("ship", { lock: { locked: undefined, frozen: [], staleUnits: [], gates: { ship: { ...gate, request } } }, marked: records });
+		expect(shipStaleness(state, GATE, [])?.kind).toBe("digest");
+	});
+});
+
+describe("prose ship gate baseline (design D9c)", () => {
+	const proseState = (replies: string[] = []) => {
+		// The answer time in the data (`at`) is earlier than the write time of the entry, which is the baseline.
+		const records = projectedGate("ship", { request: { gate_digest: gateDigest(FIXTURE_BODY) }, result: { at: "2026-01-01T00:00:00Z", comment: "c1", replies } });
+		const gate = records.find((m) => m.kind === "gate");
+		if (gate) gate.createdAt = "2026-01-05T00:00:00Z";
+		const lockGate = { outcome: "approved" as const, superseded: false, at: "", waivers: [], notes: "", request: records[0]?.id as string, commentId: gate?.ref as string };
+		return stateFor("ship", { lock: { locked: undefined, frozen: [], staleUnits: [], gates: { ship: lockGate } }, marked: records });
+	};
+	test("the baseline is the result's at; the gate comment and recorded replies are excluded", () => {
+		const base = proseShipBaseline(proseState(["c9"]));
+		expect(base?.gateComment.createdAt).toBe("2026-01-05T00:00:00Z");
+		expect([...(base?.exclude ?? [])].sort()).toEqual(["c1", "c9"]);
+	});
+	test("nothing else: fresh; a human comment after the result: stale", () => {
+		const state = proseState();
+		const base = proseShipBaseline(state)?.gateComment;
+		expect(shipStaleness(state, base, [])).toBeUndefined();
+		expect(shipStaleness(state, base, [comment("x", "2026-01-06T00:00:00Z")])).toMatchObject({ kind: "comment" });
+	});
+	test("a legacy gate has no prose baseline", () => {
+		expect(proseShipBaseline(shipState())).toBeUndefined();
 	});
 });

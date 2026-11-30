@@ -13,6 +13,7 @@ import { nextStep } from "../engine/next-step.ts";
 import type { Pack } from "../engine/pack-types.ts";
 import { OPEN_CHANGES_CAP, type OpenChange, resolveChange } from "../engine/resolve-change.ts";
 import { readChangeSnapshot } from "../engine/snapshot.ts";
+import { selfPhases } from "../engine/gates.ts";
 import { shipFor, shipStateFor } from "../ship/context.ts";
 import { latestLaneClose } from "../subagents/state.ts";
 import { readUnfamiliar } from "../subagents/unfamiliar.ts";
@@ -146,7 +147,7 @@ async function changeState(session: Session, pack: Pack, n: number, warning: str
 	const comments = session.comments;
 	if (forge === undefined || comments === undefined) throw new Error(FORGE_NOT_CONNECTED);
 	const caps = { iterations: pack.loops.change_iterations, unitAttempts: pack.loops.unit_attempts, reviewRounds: pack.loops.review_rounds, discoveredDeps: pack.loops.discovered_deps, childQuestions: pack.loops.child_questions };
-	const snapshot = await readChangeSnapshot({ forge, ledger: session.ledger, fetch, isReadOnly: () => forge.isReadOnly(), git: session.git, comments, caps }, n);
+	const snapshot = await readChangeSnapshot({ forge, ledger: session.ledger, fetch, isReadOnly: () => forge.isReadOnly(), git: session.git, comments, caps, selfPhases: selfPhases(pack) }, n);
 	const ship = await shipFor(session, snapshot);
 	const { checks, unrun } = await evaluateChecks(pack, snapshot, { root: session.cwd, git: session.git, ...(ship === undefined ? {} : { ship }) });
 	const warnings = warning === undefined ? snapshot.warnings : [warning, ...snapshot.warnings];

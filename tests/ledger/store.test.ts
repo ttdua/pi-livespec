@@ -197,6 +197,24 @@ describe("ledger append", () => {
 		expect(tipOf(root)).toBe(before);
 	});
 
+	it("a guarded append whose swap is lost to a competing gate-answer is refused, not retried into a second answer", async () => {
+		const root = await repoWithCommit();
+		const answer = (by: string) => ({ kind: "gate-answer" as const, id: "define.r1", data: { request: { id: "r1" }, answer: { by } } });
+		const alreadyAnswered = (entries: LedgerEntry[]) => entries.some((e) => e.kind === "gate-answer");
+		let raced = false;
+		const racing: GitExec = async (args, o) => {
+			if (args[0] === "update-ref" && !raced) {
+				raced = true;
+				await appendEntry(exec, root, 59, answer("bob"));
+			}
+			return defaultGitExec(args, o);
+		};
+		await expect(appendEntry(racing, root, 59, { ...answer("alice"), refuseIf: alreadyAnswered })).rejects.toMatchObject({ code: "refused" });
+		const answers = (await readLedger(exec, root, 59)).entries.filter((e) => e.kind === "gate-answer");
+		expect(answers).toHaveLength(1);
+		expect(answers[0]?.data).toMatchObject({ answer: { by: "bob" } });
+	});
+
 	it("refuses an issue number that is not a positive integer before any git call", async () => {
 		let calls = 0;
 		const counting: GitExec = (args, o) => {
@@ -428,5 +446,13 @@ describe("unit file encoding", () => {
 		const read = await readLedger(exec, root, 59);
 		expect(read.warnings).toEqual([]);
 		expect(read.entries).toEqual([first, second]);
+	});
+});
+
+describe("gate ledger kinds", () => {
+	it("a gate-request append creates gates.jsonl", async () => {
+		const root = await repoWithCommit();
+		await appendEntry(exec, root, 59, { kind: "gate-request", id: "define.r1", data: { request: {} } });
+		expect(show(root, "gates.jsonl").split("\n").filter(Boolean)).toHaveLength(1);
 	});
 });

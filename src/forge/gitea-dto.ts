@@ -35,6 +35,11 @@ export interface CommentDto {
 	created_at?: string;
 	updated_at?: string;
 }
+export interface ReactionDto {
+	content?: string;
+	user?: UserDto;
+	created_at?: string;
+}
 export interface ReviewDto {
 	id?: number;
 	state?: string;
@@ -141,6 +146,10 @@ export function isCommentDto(value: unknown): value is CommentDto {
 		optional(value.created_at, "string") &&
 		hasLogin(value.user)
 	);
+}
+
+export function isReactionDto(value: unknown): value is ReactionDto {
+	return isObject(value) && required(value.content, "string") && required(value.created_at, "string") && hasLogin(value.user);
 }
 
 export function isReviewDto(value: unknown): value is ReviewDto {

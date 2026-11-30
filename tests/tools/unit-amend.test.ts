@@ -1,5 +1,6 @@
 import { isLedgerKind } from "../../src/core/record-kinds.ts";
 import { validBriefing } from "../helpers/briefing.ts";
+import { projectedGate } from "../helpers/gate-entries.ts";
 import { appendSeed } from "../helpers/ledger.ts";
 import { afterEach, describe, expect, test } from "vitest";
 import { pickByLabel } from "../helpers/menu.ts";
@@ -531,6 +532,14 @@ describe("Amendment with a briefing", () => {
 		expect(answer?.data).toMatchObject({ request: { briefing: { summary: briefing.summary, author: "agent" } } });
 	});
 
+	test("amendment may still recommend changes", async () => {
+		const h = await planned({ config: FORGE_CHAIN });
+		const out = await h.amend({ ...edit, briefing: { ...briefing, recommended: "changes" } });
+		expect(out.isError, textOf(out)).toBe(false);
+		const [request] = await ofKind(h, "request");
+		expect(request?.data).toMatchObject({ briefing: { recommended: "changes" } });
+	});
+
 	test("unit_amend without a briefing", async () => {
 		const h = await planned({ config: FORGE_CHAIN });
 		askingRule("difficulty");
@@ -575,6 +584,10 @@ describe("historyUnitIds", () => {
 			decision("difficulty.U6", { subject: "U6", source: "human" }),
 		];
 		expect(historyUnitIds(marked)).toEqual(["U5", "U6"]);
+	});
+
+	test("reads the locked units of a projected plan gate", () => {
+		expect(historyUnitIds(projectedGate("plan", { result: { locked: { U1: "d1", U7: "d7" } } }))).toEqual(["U1", "U7"]);
 	});
 });
 

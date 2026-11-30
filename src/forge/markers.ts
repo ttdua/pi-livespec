@@ -22,6 +22,24 @@ export interface MarkedComment {
 	from?: string;
 	/** Ref of the forge record a ledger entry was appended after; kept so the entry version can be recomputed. */
 	after?: string;
+	/** The ledger kind a projected gate record was stored as (`request`/`answer`/`gate` kinds only); set by the gate projection alone. */
+	stored?: "gate-request" | "gate-answer" | "gate-result";
+	/** The `entryVersion` of the ledger entry a projected record came from, kept because the projection reshapes `data`. */
+	version?: string;
+	/** The ledger `seq` of the entry a projected gate record came from; the first `gate-answer` by it wins. */
+	seq?: number;
+	/** Where a projected `gate-request` says its gate comment lives (surface and comment id); set by the gate projection alone. */
+	gate?: { surface: { kind: "issue" | "pull"; number: number }; comment: string };
+}
+
+/** Title state of a prose gate comment. */
+export type GateTitleState = "pending" | "approved" | "changes" | "superseded";
+
+export interface ParsedGateComment {
+	target: string;
+	head7: string;
+	state: GateTitleState;
+	items: string[];
 }
 
 export interface MarkedReadResult {
@@ -47,6 +65,16 @@ const KIND_TOKEN = new RegExp(`^${KIND_PATTERN}$`);
 const ID_TOKEN = new RegExp(`^${ID_PATTERN}$`);
 
 const MARKER_LINE = new RegExp(`^<!-- livespec:(${KIND_PATTERN}):(${ID_PATTERN}) -->$`);
+/** Id of a prose gate comment: `<target>.<head7>`; anything else under `gate` is a legacy yaml record. */
+const PROSE_GATE_ID = /^[a-z0-9-]+\.[0-9a-f]{7}$/;
+const TITLE_STATES: [string, GateTitleState][] = [
+	["🚦", "pending"],
+	["✅", "approved"],
+	["✏️", "changes"],
+	["⚪", "superseded"],
+];
+const ITEM_ROW = /^\|\s*([A-Z]+\d+)\s*\|/;
+const ITEM_LIST = /^- \*\*([A-Z]+\d+)\*\*/;
 const YAML_BLOCK = /^```yaml\n([\s\S]*?)^```\s*$/m;
 
 /** Surface marker: markdown only, never a record. */
@@ -106,7 +134,26 @@ export function parseSurface(body: string): string | null {
 
 /** Own: written by `login` and carries a livespec marker or a surface marker. Other voices are human, or own only through a finding marker. */
 export function isOwnMarked(body: string, author: string, login: string): boolean {
-	return author === login && (parseMarked(body) !== null || parseSurface(body) !== null);
+	return author === login && (parseMarked(body) !== null || parseSurface(body) !== null || parseGateComment(body) !== null);
+}
+
+/** Parses a prose gate comment (`<!-- livespec:gate:<target>.<head7> -->` then a `## ` title line). Null for anything else. */
+export function parseGateComment(body: string): ParsedGateComment | null {
+	const lines = body.split("\n");
+	const marker = MARKER_LINE.exec(lines[0].trimEnd());
+	if (!marker || marker[1] !== "gate" || !PROSE_GATE_ID.test(marker[2])) return null;
+
+	const [target, head7] = marker[2].split(".");
+	const title = lines.slice(1).find((l) => l.startsWith("## "));
+	const state = title && TITLE_STATES.find(([emoji]) => title.startsWith(`## ${emoji}`))?.[1];
+	if (!state) return null;
+
+	const items = new Set<string>();
+	for (const line of lines) {
+		const id = (ITEM_ROW.exec(line) ?? ITEM_LIST.exec(line))?.[1];
+		if (id) items.add(id);
+	}
+	return { target, head7, state, items: [...items] };
 }
 
 /** Parses a comment body. Returns null when the body has no valid marker or yaml block. */
@@ -115,6 +162,7 @@ export function parseMarked(body: string): { kind: string; id: string; data: unk
 	const firstLine = (newline === -1 ? body : body.slice(0, newline)).trimEnd();
 	const marker = MARKER_LINE.exec(firstLine);
 	if (!marker || marker[1] === "surface" || newline === -1) return null;
+	if (marker[1] === "gate" && PROSE_GATE_ID.test(marker[2])) return null;
 
 	const block = YAML_BLOCK.exec(body.slice(newline + 1));
 	if (!block) return null;
@@ -145,7 +193,15 @@ export function filterMarked(comments: Comment[], login: string): MarkedReadResu
 
 	for (const comment of comments) {
 		const parsed = parseMarked(comment.body);
-		if (!parsed) continue;
+		if (!parsed) {
+			const gate = parseGateComment(comment.body);
+			if (gate && comment.author !== login) {
+				result.warnings.push(
+					`ignored marked comment ${comment.id} (gate:${gate.target}.${gate.head7}) written by ${comment.author}`,
+				);
+			}
+			continue;
+		}
 
 		if (comment.author !== login) {
 			result.warnings.push(
