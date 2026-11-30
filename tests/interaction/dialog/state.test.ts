@@ -194,7 +194,7 @@ describe("submit and canSubmit", () => {
 
 describe("cancel and editor", () => {
 	test("cancel with no editor", () => {
-		expect(run(gate(), [{ type: "cancel" }]).done).toBe("forge");
+		expect(run(gate(), [{ type: "cancel" }]).done).toBe("pending");
 		expect(run(buildModel(request({ subject: "amend:1" })), [{ type: "cancel" }]).done).toBe("cancelled");
 	});
 
@@ -283,7 +283,7 @@ describe("purity", () => {
 		];
 		let s: DialogState = deepFreeze({ ...initialState(m), overrides: deepFreeze({ U1: { tags: ["a"] } }) });
 		for (const a of actions) s = deepFreeze(reduce(m, s, a));
-		expect(s.done).toBe("forge");
+		expect(s.done).toBe("pending");
 	});
 });
 

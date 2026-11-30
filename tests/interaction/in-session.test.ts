@@ -595,7 +595,7 @@ describe("answer on the forge", () => {
 	test("select path lists it after the recommended entry and returns pending", async () => {
 		const ui = scriptedUI([FORGE]);
 		const result = await createInSessionApprover(ui, login).request(withRecommended());
-		expect(result).toEqual({ status: "pending", requestId: "gate-define.abc" });
+		expect(result).toEqual({ status: "pending", requestId: "gate-define.abc", readForge: true });
 		const options = (ui.calls[0] as { options: string[] }).options;
 		expect(options.indexOf(FORGE)).toBe(1);
 		expect(options[0]).toContain("(Recommended)");
@@ -627,7 +627,7 @@ describe("answer on the forge", () => {
 	test("dialog: pick forge → pending, no Review tab", async () => {
 		const ui = { ...scriptedUI([]), dialog: scriptedDialog(["1"]) };
 		const result = await createInSessionApprover(ui, login).request(gateRequest());
-		expect(result).toEqual({ status: "pending", requestId: "gate-define.abc" });
+		expect(result).toEqual({ status: "pending", requestId: "gate-define.abc", readForge: true });
 	});
 	test("dialog: Esc on a gate → pending", async () => {
 		const ui = { ...scriptedUI([]), dialog: scriptedDialog([KEY.escape]) };
@@ -643,6 +643,6 @@ describe("answer on the forge", () => {
 		const ui = scriptedUI([FORGE]);
 		const adapter = createInSessionApprover(ui, login);
 		const result = await runChain(["in-session"], { "in-session": adapter }, gateRequest(), { onDeferred: async () => {} });
-		expect(result).toEqual({ status: "pending", requestId: "gate-define.abc" });
+		expect(result).toEqual({ status: "pending", requestId: "gate-define.abc", readForge: true });
 	});
 });

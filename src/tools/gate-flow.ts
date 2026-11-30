@@ -68,8 +68,9 @@ async function askInSession(w: WriteContext, state: ChangeState, request: Approv
 	const adapter = approverFor(w.session, ctx, state.issue.number).adapters["in-session"];
 	if (adapter === undefined || !adapter.available()) return undefined;
 	const result = await adapter.request(request);
-	// A gate is never deferred; "Answer on the forge" and `Esc` give `pending`.
-	if (result.status !== "answered") return forgeAnswerNow(w, state, request.record.id);
+	// A gate is never deferred. Only the explicit "Answer on the forge" pick reads the forge at once; `Esc` leaves the gate pending untouched.
+	if (result.status === "pending") return "readForge" in result ? forgeAnswerNow(w, state, request.record.id) : { status: "pending", requestId: request.record.id };
+	if (result.status !== "answered") return { status: "pending", requestId: request.record.id };
 	return completeInSession(w, state, request, result);
 }
 

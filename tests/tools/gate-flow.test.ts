@@ -121,6 +121,28 @@ describe("dispatchGate", () => {
 		expect(await phaseOf(h)).toEqual(["livespec:phase/define"]);
 	});
 
+	test("Esc leaves the gate pending and reads no forge answer, even with a 👍 on it", async () => {
+		const { h } = await gateWith(undefined as unknown as string, (g) => reactOnGate(g, "define", { at: new Date(Date.now() - 10_000).toISOString() }).then(() => undefined));
+		const out = await h.call("spec_gate", { target: "define", briefing: BRIEFING });
+		expect(out.isError, textOf(out)).toBe(false);
+		expect(textOf(out)).toContain("pending on the forge");
+		expect(await gateLedger(h, "gate-answer")).toEqual([]);
+		expect(await phaseOf(h)).toEqual(["livespec:phase/define"]);
+	});
+
+	test("Forge pick on a gate whose HEAD moved supersedes it instead of applying the 👍", async () => {
+		const { h } = await gateWith(FORGE_PICK, async (g) => {
+			await reactOnGate(g, "define");
+			await writeIn(g.root, "src/moved.ts", "x\n");
+			commitAll(g.root, "moved");
+		});
+		const out = await h.call("spec_gate", { target: "define", briefing: BRIEFING });
+		expect(out.isError, textOf(out)).toBe(false);
+		expect((await gateLedger(h, "gate-result"))[0]).toMatchObject({ superseded: true });
+		expect(await gateTitle(h, "define")).toBe("## ⚪ Define gate — superseded");
+		expect(await phaseOf(h)).toEqual(["livespec:phase/define"]);
+	});
+
 	test("In-session answer settles the comment", async () => {
 		const { h } = await gateWith("approve");
 		const out = await h.call("spec_gate", { target: "define", briefing: BRIEFING });

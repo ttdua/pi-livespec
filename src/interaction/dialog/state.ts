@@ -16,7 +16,7 @@ export type DialogState = {
 	overrides: Readonly<Record<string, { difficulty?: Difficulty; tags?: string[] }>>;
 	editor?: EditorName;
 	error?: string;
-	done?: "submitted" | "cancelled" | "deferred" | "forge";
+	done?: "submitted" | "cancelled" | "deferred" | "forge" | "pending";
 };
 
 export type DialogAction =
@@ -145,10 +145,10 @@ function openUnits(model: DialogModel, state: DialogState): DialogState {
 	return goTo({ ...state, unitsOpen: true }, 1);
 }
 
-/** `Esc` closes an open editor; otherwise it cancels, and on a prose gate that leaves the gate to the forge. */
+/** `Esc` closes an open editor; otherwise it cancels, and on a prose gate that leaves the gate pending (no forge read). */
 function cancel(model: DialogModel, state: DialogState): DialogState {
 	if (state.editor !== undefined) return { ...state, editor: undefined };
-	return { ...state, done: model.entries.some((e) => e.action.kind === "forge") ? "forge" : "cancelled" };
+	return { ...state, done: model.entries.some((e) => e.action.kind === "forge") ? "pending" : "cancelled" };
 }
 
 export function reduce(model: DialogModel, state: DialogState, action: DialogAction): DialogState {

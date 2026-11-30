@@ -259,9 +259,9 @@ describe("answer on the forge", () => {
 		press("1");
 		expect(done).toHaveBeenCalledWith({ kind: "forge" });
 	});
-	test("Esc on a gate leaves it to the forge", () => {
+	test("Esc on a gate leaves it pending without asking for a forge read", () => {
 		const { done, press } = mount(request({ subject: "gate:define" }));
 		press(KEY.escape);
-		expect(done).toHaveBeenCalledWith({ kind: "forge" });
+		expect(done).toHaveBeenCalledWith({ kind: "pending" });
 	});
 });

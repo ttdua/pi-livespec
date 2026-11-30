@@ -174,11 +174,12 @@ export async function pollProseGates(t: PollTarget): Promise<string[]> {
 	return warnings;
 }
 
-/** Reads the forge answer of pending prose gate `requestId` once, without the quiet period ("Answer on the forge"). */
+/** Reads the forge answer of pending prose gate `requestId` once, without the quiet period ("Answer on the forge"), after the supersede preflight. */
 export async function readProseGateNow(t: PollTarget, requestId: string): Promise<GateRead> {
 	const fresh = await readFresh(t);
 	const gate = (await pendingGates(t, fresh)).find((g) => g.record.id === requestId);
-	return gate === undefined ? { warnings: [] } : readAnswer(t, fresh, gate, 0);
+	// The same preflight as every reaction read: a gate whose phase, HEAD or body moved is superseded, not answered.
+	return gate === undefined ? { warnings: [] } : pollGate(t, fresh, gate, 0);
 }
 
 /** Whether request `requestId` is still pending in a fresh read (no answer or result recorded meanwhile). */

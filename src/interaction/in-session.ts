@@ -20,7 +20,7 @@ import type {
 } from "./approver.ts";
 import { gateChoices } from "./describe-actions.ts";
 import { createDialog } from "./dialog/host.ts";
-import { CANCELLED, type Cancelled, ON_FORGE, type OnForge, type Verdict } from "./flow-result.ts";
+import { CANCELLED, type Cancelled, LEFT_PENDING, type LeftPending, ON_FORGE, type OnForge, type Verdict } from "./flow-result.ts";
 import { ENTRY_LABELS, FORGE_DESCRIPTION, FORGE_LABEL, forgeIndex, insertAt, isProseGate, type MenuEntry, menuEntries, titleWithBriefing } from "./menu.ts";
 
 const DIFFICULTIES: Difficulty[] = ["low", "medium", "high"];
@@ -134,9 +134,9 @@ function gateAction(id: string): GateAction {
  * Gate and amendment requests: approve, request changes, dismiss, or one of the request's options (e.g.
  * `waive`). Plain approve is not offered while waivable checks fail.
  */
-async function gateFlow(ui: ApproverUI, r: ApprovalRequest): Promise<Verdict | Cancelled | OnForge> {
+async function gateFlow(ui: ApproverUI, r: ApprovalRequest): Promise<Verdict | Cancelled | OnForge | LeftPending> {
 	const result = await gateSteps(ui, r);
-	return result === CANCELLED && isProseGate(r) ? ON_FORGE : result;
+	return result === CANCELLED && isProseGate(r) ? LEFT_PENDING : result;
 }
 
 /** The gate menu entries, with the forge entry after the recommended one on a prose gate. */
@@ -151,7 +151,7 @@ function gateMenu(r: ApprovalRequest, choices: { id: string; label: string; desc
 }
 
 /** Runs the gate's prompts; a cancel anywhere is `CANCELLED`, "dismiss" and (off a prose gate) an empty change note are a dismissed verdict. */
-async function gateSteps(ui: ApproverUI, r: ApprovalRequest): Promise<Verdict | Cancelled | OnForge> {
+async function gateSteps(ui: ApproverUI, r: ApprovalRequest): Promise<Verdict | Cancelled | OnForge | LeftPending> {
 	const choices = gateChoices(r);
 	const selected = await choose<GateAction>(ui, titleWithBriefing(r, recommendedLabel(r, choices)), gateMenu(r, choices));
 	if (selected === CANCELLED) return CANCELLED;
@@ -218,7 +218,7 @@ async function choiceFlow(ui: ApproverUI, r: ApprovalRequest): Promise<Verdict |
 	return id === CANCELLED ? CANCELLED : { outcome: "approved", notes: "", choice: id };
 }
 
-function flowFor(r: ApprovalRequest): (ui: ApproverUI, r: ApprovalRequest) => Promise<Verdict | Deferred | Cancelled | OnForge> {
+function flowFor(r: ApprovalRequest): (ui: ApproverUI, r: ApprovalRequest) => Promise<Verdict | Deferred | Cancelled | OnForge | LeftPending> {
 	if (r.kind === "question") return questionFlow;
 	if (r.kind === "stuck" || r.subject.startsWith("decide:")) return choiceFlow;
 	return gateFlow;
@@ -228,10 +228,11 @@ function flowFor(r: ApprovalRequest): (ui: ApproverUI, r: ApprovalRequest) => Pr
  * One dialog for `r` where the host draws it (design D2). An explicit cancel is `CANCELLED`; a dialog
  * that resolves `undefined` drew nothing, so the `select` chain asks the same request instead.
  */
-async function askHuman(ui: ApproverUI, r: ApprovalRequest): Promise<Verdict | Deferred | Cancelled | OnForge> {
+async function askHuman(ui: ApproverUI, r: ApprovalRequest): Promise<Verdict | Deferred | Cancelled | OnForge | LeftPending> {
 	const out = ui.dialog === undefined ? undefined : await ui.dialog(createDialog(r));
 	if (out === undefined) return flowFor(r)(ui, r);
 	if (out.kind === "forge") return ON_FORGE;
+	if (out.kind === "pending") return LEFT_PENDING;
 	return out.kind === "result" ? out.result : CANCELLED;
 }
 
@@ -242,7 +243,8 @@ export function createInSessionApprover(ui: ApproverUI, login: () => Promise<str
 		available: () => ui.hasUI,
 		async request(r) {
 			const result = await askHuman(ui, r);
-			if (result === ON_FORGE) return { status: "pending", requestId: r.id };
+			if (result === ON_FORGE) return { status: "pending", requestId: r.id, readForge: true };
+			if (result === LEFT_PENDING) return { status: "pending", requestId: r.id };
 			if (result !== CANCELLED && "status" in result) return result;
 			const verdict = result === CANCELLED ? DISMISSED : result;
 			return { status: "answered", ...verdict, by: await login(), at: new Date().toISOString(), adapter: "in-session" };
