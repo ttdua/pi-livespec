@@ -36,6 +36,11 @@ export type GateCommentInput = {
 
 /** The `gate` result comment, id `<phase|gate>.<request id | self-<base36 ms>>`. */
 export function gateComment(id: string, g: GateCommentInput): string {
+	return writeMarked("gate", `${g.target}.${id}`, gateResultFields(g));
+}
+
+/** The data of a gate result, as the `gate` comment and the `gate-result` ledger entry hold it. */
+export function gateResultFields(g: GateCommentInput): Record<string, unknown> {
 	const a = g.answer;
 	const data: Record<string, unknown> = {};
 	if (g.request !== undefined) data.request = g.request;
@@ -50,7 +55,7 @@ export function gateComment(id: string, g: GateCommentInput): string {
 	if (g.findings !== undefined && g.findings.length > 0) data.findings = g.findings;
 	if (g.requirements !== undefined) data.requirements = g.requirements;
 	if (g.requirementScope !== undefined) data.requirement_scope = g.requirementScope;
-	return writeMarked("gate", `${g.target}.${id}`, data);
+	return data;
 }
 
 function gateSnapshotOf(request: RequestRecord): GateSnapshot {

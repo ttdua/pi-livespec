@@ -1,6 +1,6 @@
 import { BRIEFING, validBriefing, WAIVE_BRIEFING } from "../helpers/briefing.ts";
 import { HUMAN_PLAN_FLOW } from "../helpers/flow.ts";
-import { appendSeed } from "../helpers/ledger.ts";
+import { appendSeed, ledgerKindComments } from "../helpers/ledger.ts";
 import { readFileSync } from "node:fs";
 import { pickById } from "../helpers/menu.ts";
 import { readOwnRecords } from "../../src/ledger/records.ts";
@@ -179,6 +179,21 @@ describe("spec_gate", () => {
 		expect(gate[0]?.id).toMatch(/^shape\.self-[0-9a-z]+$/);
 		expect(gateData(gate[0])).toMatchObject({ phase: "shape", outcome: "approved", by: "livespec", adapter: "livespec", head_sha: h.git("rev-parse", "HEAD"), waivers: [] });
 		expect(await phaseLabels(h)).toEqual(["livespec:phase/define"]);
+	});
+
+	test("Self gate appends only a gate-result and posts no comment", async () => {
+		const h = await change("shape");
+		const before = (await h.world.forge.listComments(h.n)).length;
+		const out = await h.call("spec_gate", { target: "shape", briefing: BRIEFING });
+		expect(out.isError, textOf(out)).toBe(false);
+		expect((await h.world.forge.listComments(h.n)).length).toBe(before);
+		const entries = (await h.session.ledger.read(h.n)).entries.filter((e) => e.kind === "gate-result");
+		expect(entries).toHaveLength(1);
+		expect(entries[0]?.id).toMatch(/^shape\.self-[0-9a-z]+$/);
+		const data = entries[0]?.data as Record<string, unknown>;
+		expect(data).toMatchObject({ phase: "shape", outcome: "approved", by: "livespec", adapter: "livespec" });
+		expect(data).not.toHaveProperty("comment");
+		expect(await ledgerKindComments(h)).toEqual([]);
 	});
 
 	test("Bad behavior shape on another target", async () => {

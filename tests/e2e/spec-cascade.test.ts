@@ -10,6 +10,7 @@ import { runNextCommand } from "../../src/commands/next.ts";
 import { parseChange } from "../../src/core/change.ts";
 import { unitDigest } from "../../src/core/digest.ts";
 import { resetGatesForTests } from "../../src/engine/gates.ts";
+import { readOwnRecords } from "../../src/ledger/records.ts";
 import { decisionComment } from "../../src/decide/records.ts";
 import { registerCheck } from "../../src/engine/registry.ts";
 import { ENTRY_LABELS } from "../../src/interaction/menu.ts";
@@ -489,7 +490,9 @@ describe("unit-planning re-approval", () => {
 		expect(await phaseOf(h)).toEqual(PLAN);
 		await seedClassification(h);
 		ok(await h.call("spec_gate", { target: "plan", briefing: BRIEFING }), "spec_gate plan");
-		const plan = (await own(h)).filter((m) => m.kind === "gate" && dataOf(m).phase === "plan").at(-1);
+		// A self gate is a ledger entry, so the merged own records are read, not the forge comments alone.
+		const merged = (await readOwnRecords(h.world.forge, h.session.ledger, h.n, { login: BOT_LOGIN })).records;
+		const plan = merged.filter((m) => m.kind === "gate" && dataOf(m).phase === "plan").at(-1);
 		expect(dataOf(plan)).toMatchObject({ outcome: "approved", requirement_scope: ["rate-limit"], requirements: { [CAP]: expect.any(String), [BURST]: expect.any(String), [WINDOW]: expect.any(String) } });
 		await next(h);
 

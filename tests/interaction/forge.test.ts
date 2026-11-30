@@ -1,9 +1,16 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
+import { defaultGitExec } from "../../src/engine/git-exec.ts";
+import type { ChangeState } from "../../src/engine/state-types.ts";
+import { createLedger } from "../../src/ledger/index.ts";
+import { readOwnRecords } from "../../src/ledger/records.ts";
+import { stateFor } from "../helpers/change-state.ts";
+import { makeRepo } from "../helpers/repo.ts";
+import { cleanupDirs } from "../tools/helpers.ts";
 import { filterMarked, parseMarked } from "../../src/forge/markers.ts";
 import type { Comment, Forge } from "../../src/forge/types.ts";
 import type { ApprovalRequest, RequestKind, RequestMode, RequestOption, RequestSnapshot, Subject } from "../../src/interaction/approver.ts";
 import { runChain } from "../../src/interaction/chain.ts";
-import { commandAuthors, createForgeApprover, DuplicateRequestError, matchCommands, type Permission, readPermissions } from "../../src/interaction/forge.ts";
+import { commandAuthors, createForgeApprover, DuplicateRequestError, matchCommands, postGate, type Permission, readPermissions } from "../../src/interaction/forge.ts";
 import { contractFields } from "../helpers/briefing.ts";
 import { answerComment, type PendingRequest, prepareRequest, readRequests, requestComment } from "../../src/interaction/requests.ts";
 import { emptyLedger } from "../helpers/ledger.ts";
@@ -421,5 +428,87 @@ describe("class commands", () => {
 		const out = matchCommands([q], thread, new Map([["alice", "write" as Permission]]), { marked: filterMarked(thread, BOT_LOGIN).comments });
 		expect(out.matches[0]?.answer).toMatchObject({ answer: "per-user" });
 		expect(out.matches[0]?.answer).not.toHaveProperty("questionClass");
+	});
+});
+
+describe("postGate", () => {
+	async function gateSetup() {
+		const root = await makeRepo();
+		const world = new MemoryWorld();
+		const n = await world.seedIssue({ title: "per-ip-cap", body: "body", labels: DEFINE_LABELS });
+		const ledger = createLedger(defaultGitExec, root);
+		return { root, world, n, ledger };
+	}
+
+	type Setup = Awaited<ReturnType<typeof gateSetup>>;
+
+	/** The change state the snapshot would read now: records, requests and own gate comments. */
+	async function stateOf(g: Setup, overrides: Partial<ChangeState> = {}): Promise<ChangeState> {
+		const read = await readOwnRecords(g.world.forge, g.ledger, g.n, { login: BOT_LOGIN });
+		const base = stateFor("define", { marked: read.records, requests: readRequests(read.records), gateComments: read.gateComments });
+		return { ...base, issue: { ...base.issue, number: g.n }, ...overrides };
+	}
+
+	afterEach(async () => {
+		await cleanupDirs();
+	});
+
+	test("posts one gate comment and one gate-request, no request comment", async () => {
+		const g = await gateSetup();
+		const request = approval({ subject: "gate:define" });
+		const posted = await postGate(g.world.forge, g.ledger, await stateOf(g), request);
+		expect(posted.surface).toEqual({ kind: "issue", number: g.n });
+		const comments = await g.world.forge.listComments(g.n);
+		expect(comments).toHaveLength(1);
+		expect(comments[0]?.id).toBe(posted.commentId);
+		expect(comments[0]?.body.startsWith("<!-- livespec:gate:define.fffffff -->\n## 🚦 Define gate — waiting for you")).toBe(true);
+		const entries = (await g.ledger.read(g.n)).entries.filter((e) => e.kind === "gate-request");
+		expect(entries).toHaveLength(1);
+		expect(entries[0]).toMatchObject({ id: `define.${request.id}`, data: { request: request.record, surface: posted.surface, comment: posted.commentId } });
+		const read = await readOwnRecords(g.world.forge, g.ledger, g.n, { login: BOT_LOGIN });
+		expect(readRequests(read.records).pending.map((r) => r.id)).toEqual([request.id]);
+		expect(read.records.some((r) => r.kind === "request" && r.source === "forge")).toBe(false);
+	});
+
+	test("an orphan gate comment is settled superseded before the new one is posted", async () => {
+		const g = await gateSetup();
+		const orphan = await g.world.forge.createComment(g.n, "<!-- livespec:gate:define.1234567 -->\n## 🚦 Define gate — waiting for you\nbody");
+		const posted = await postGate(g.world.forge, g.ledger, await stateOf(g), approval({ subject: "gate:define" }));
+		const body = await g.world.commentBodyOf(orphan.id);
+		expect(body.split("\n").slice(0, 2)).toEqual(["<!-- livespec:gate:define.1234567 -->", "## ⚪ Define gate — superseded"]);
+		expect(body).toContain("Superseded: no request record");
+		expect(posted.commentId).not.toBe(orphan.id);
+		expect((await g.world.forge.listComments(g.n)).map((c) => c.id)).toEqual([orphan.id, posted.commentId]);
+	});
+
+	test("a gate comment of another target is not touched", async () => {
+		const g = await gateSetup();
+		const other = await g.world.forge.createComment(g.n, "<!-- livespec:gate:plan.1234567 -->\n## 🚦 Plan gate — waiting for you\nbody");
+		await postGate(g.world.forge, g.ledger, await stateOf(g), approval({ subject: "gate:define" }));
+		expect(await g.world.commentBodyOf(other.id)).toContain("🚦 Plan gate");
+	});
+
+	test("a pending prose gate on the surface refuses and names it", async () => {
+		const g = await gateSetup();
+		const first = approval({ subject: "gate:new-dependency", now: new Date("2026-01-01T00:00:00.000Z") });
+		await postGate(g.world.forge, g.ledger, await stateOf(g), first);
+		const before = (await g.world.forge.listComments(g.n)).length;
+		const refusal = postGate(g.world.forge, g.ledger, await stateOf(g), approval({ subject: "gate:define", now: new Date("2026-01-01T00:00:05.000Z") }));
+		await expect(refusal).rejects.toBeInstanceOf(DuplicateRequestError);
+		await expect(refusal).rejects.toThrow(first.id);
+		await expect(refusal).rejects.toThrow(/gate comment/);
+		expect((await g.world.forge.listComments(g.n)).length).toBe(before);
+		expect((await g.ledger.read(g.n)).entries.filter((e) => e.kind === "gate-request")).toHaveLength(1);
+	});
+
+	test("a ship gate goes on the open pull request", async () => {
+		const g = await gateSetup();
+		const pull = await g.world.seedPullRequest({ head: "livespec/per-ip-cap" });
+		const state = await stateOf(g, { pr: { number: pull, state: "open", merged: false, draft: false } });
+		const posted = await postGate(g.world.forge, g.ledger, state, approval({ subject: "gate:ship" }));
+		expect(posted.surface).toEqual({ kind: "pull", number: pull });
+		expect(await g.world.forge.listComments(g.n)).toEqual([]);
+		expect((await g.world.forge.listComments(pull)).map((c) => c.id)).toEqual([posted.commentId]);
+		expect((await g.ledger.read(g.n)).entries[0]).toMatchObject({ kind: "gate-request", data: { surface: { kind: "pull", number: pull } } });
 	});
 });

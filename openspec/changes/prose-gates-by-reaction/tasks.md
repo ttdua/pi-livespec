@@ -63,11 +63,11 @@ Blocked by: 3
 
 Blocked by: 4, 6
 
-- [ ] 8.1 `gateSurface(state, target)` (new `src/interaction/gate-surface.ts`): pull request for `review`/`ship` with an open `PR` line, else the change issue
-- [ ] 8.2 `postGate` in the forge adapter (`src/interaction/forge.ts`): post the gate comment on the surface, then append `gate-request`; settle an orphan 🚦 own gate comment ⚪ first; refuse a second pending prose gate on the same surface; invalidate the surface's comments cache entry (`afterForgeWrite` in `src/tools/guard.ts` takes the surface number too)
-- [ ] 8.3 Gate refusals (`src/engine/gates.ts`): forge not writable, other prose gate pending on the surface; the pending-request refusal text names the gate comment for prose gates instead of `/livespec dismiss`
-- [ ] 8.4 Self gates append only `gate-result` (`src/tools/spec-gate.ts` `selfGateComment` → `selfGateEntry`)
-- [ ] 8.5 Tests in `tests/tools/spec-gate.test.ts`, `tests/interaction/forge.test.ts` and new `tests/interaction/gate-surface.test.ts` for phase-gates "Ship gate on the pull request", "Define gate on the issue", "Second gate refused", "Proposer refused by a pending gate", "Forge read-only", "Pending question does not block a gate", "Self gate"; approver-adapters "Pending gate request", "Duplicate request refused", "Question request unchanged", "Orphan gate comment"
+- [x] 8.1 `gateSurface(state, target)` (new `src/interaction/gate-surface.ts`): pull request for `review`/`ship` with an open `PR` line, else the change issue
+- [x] 8.2 `postGate` in the forge adapter (`src/interaction/forge.ts`): post the gate comment on the surface, then append `gate-request`; settle an orphan 🚦 own gate comment ⚪ first; refuse a second pending prose gate on the same surface; invalidate the surface's comments cache entry (`afterForgeWrite` in `src/tools/guard.ts` takes the surface number too)
+- [x] 8.3 Gate refusals (`src/engine/gates.ts`): forge not writable, other prose gate pending on the surface; the pending-request refusal text names the gate comment for prose gates instead of `/livespec dismiss`
+- [x] 8.4 Self gates append only `gate-result` (`src/tools/spec-gate.ts` `selfGateComment` → `selfGateEntry`)
+- [x] 8.5 Tests in `tests/tools/spec-gate.test.ts`, `tests/interaction/forge.test.ts` and new `tests/interaction/gate-surface.test.ts` for phase-gates "Ship gate on the pull request", "Define gate on the issue", "Second gate refused", "Proposer refused by a pending gate", "Forge read-only", "Pending question does not block a gate", "Self gate"; approver-adapters "Pending gate request", "Duplicate request refused", "Question request unchanged", "Orphan gate comment"
 
 ## 9. Completing and settling prose gates
 

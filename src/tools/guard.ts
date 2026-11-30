@@ -138,9 +138,13 @@ function requireKnownLedger(session: Session): { ok: true } | Refusal {
 	return { ok: false, message: `the ledger of #${n} could not be fetched; reconnect and retry` };
 }
 
-/** Drops the comments cache of `issue` and rebuilds the card; every forge-writing tool calls it after a successful write. */
-export async function afterForgeWrite(session: Session, issue: number): Promise<void> {
+/**
+ * Drops the comments cache of `issue` (and of `surface`, a pull request a gate comment was written on) and rebuilds the
+ * card; every forge-writing tool calls it after a successful write.
+ */
+export async function afterForgeWrite(session: Session, issue: number, surface?: number): Promise<void> {
 	await session.comments?.invalidate(issue);
+	if (surface !== undefined && surface !== issue) await session.comments?.invalidate(surface);
 	await session.refresh();
 }
 
