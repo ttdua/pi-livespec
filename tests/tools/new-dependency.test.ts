@@ -129,6 +129,16 @@ describe("new_dependency: the request", () => {
 		expect(data.options.every((o) => (o.description ?? "") !== "" && !o.label.includes("(default)"))).toBe(true);
 	});
 
+	test("Briefing recommending dismiss is refused", async () => {
+		const h = await harness();
+		const before = (await all(h)).length;
+		const out = await h.call("new_dependency", params({ briefing: { summary: "s", recommended: "dismiss", rationale: "r" } }));
+		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain("recommended");
+		expect(await ofKind(h, "request")).toEqual([]);
+		expect((await all(h)).length).toBe(before);
+	});
+
 	test("Briefing recommending an option the request does not offer", async () => {
 		const h = await harness();
 		const before = (await all(h)).length;

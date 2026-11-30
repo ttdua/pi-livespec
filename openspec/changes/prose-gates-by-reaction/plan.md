@@ -46,7 +46,7 @@
 | `GateSurface` (`src/interaction/gate-surface.ts`) | new | `type GateSurface = { kind: "issue" \| "pull"; number: number }` | no |
 | `GateRequestData` (ledger `gate-request` data) | new | `{ request: RequestRecord; surface: GateSurface; comment: string }` | no |
 | `GateAnswerData` (ledger `gate-answer` data) | new | `AnswerData & { replies?: { id: string; author: string; items: string[] }[]; reactors?: string[] }` | no |
-| `GateResultData` (ledger `gate-result` data) | new | the `GateCommentInput` fields as written by `gateComment` today (`request?`, `phase`\|`gate`, `outcome`, `choice?`, `notes`, `by`, `at`, `adapter`, `head_sha`, `waivers`, `superseded?`, `locked?`, `agent_skills?`, `findings?`, `requirements?`, `requirement_scope?`) plus `comment?: string`, `replies?: string[]`, `items?: string[]` | no |
+| `GateResultData` (ledger `gate-result` data) | new | the `GateCommentInput` fields as written by `gateComment` today (`request?`, `phase`\|`gate`, `outcome`, `choice?`, `notes`, `by`, `at`, `adapter`, `head_sha`, `waivers`, `superseded?`, `locked?`, `agent_skills?`, `findings?`, `requirements?`, `requirement_scope?`) plus `comment?: string`, `replies?: string[]`, `items?: string[]`, plus internal `reason?: string` (superseded reason) | no |
 | `GateTitleState` | new | `"pending" \| "approved" \| "changes" \| "superseded"` | no |
 | `ParsedGateComment` / `parseGateComment` (`src/forge/markers.ts`) | new | `parseGateComment(body: string): { target: string; head7: string; state: GateTitleState; items: string[] } \| null` | no |
 | `renderGateComment` (`src/interaction/gate-text.ts`) | new | `renderGateComment(r: ApprovalRequest, links: { diff?: string; base?: string }): string` | no |

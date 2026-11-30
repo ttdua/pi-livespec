@@ -114,6 +114,14 @@ describe("initiative_propose: the request", () => {
 		expect((await all(h)).length).toBe(before);
 	});
 
+	test("Briefing recommending dismiss is refused", async () => {
+		const h = await shape({ config: FORGE_CHAIN });
+		const out = await h.call("initiative_propose", { ...twoEntries, briefing: { summary: "s", recommended: "dismiss", rationale: "r" } });
+		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain("recommended");
+		expect(await ofKind(h, "request")).toEqual([]);
+	});
+
 	test("Invalid proposer briefing refused before any request", async () => {
 		const h = await shape({ config: FORGE_CHAIN });
 		const out = await h.call("initiative_propose", { ...twoEntries, briefing: { summary: "s", recommended: "A", rationale: "r" } });

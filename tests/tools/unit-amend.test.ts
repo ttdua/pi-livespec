@@ -532,6 +532,14 @@ describe("Amendment with a briefing", () => {
 		expect(answer?.data).toMatchObject({ request: { briefing: { summary: briefing.summary, author: "agent" } } });
 	});
 
+	test("amendment may still recommend changes", async () => {
+		const h = await planned({ config: FORGE_CHAIN });
+		const out = await h.amend({ ...edit, briefing: { ...briefing, recommended: "changes" } });
+		expect(out.isError, textOf(out)).toBe(false);
+		const [request] = await ofKind(h, "request");
+		expect(request?.data).toMatchObject({ briefing: { recommended: "changes" } });
+	});
+
 	test("unit_amend without a briefing", async () => {
 		const h = await planned({ config: FORGE_CHAIN });
 		askingRule("difficulty");
