@@ -55,9 +55,9 @@ Blocked by: 3
 
 Blocked by: 3
 
-- [ ] 7.1 In-session adapter (`src/interaction/in-session.ts`, `src/interaction/menu.ts`, `src/interaction/dialog/*`): for a `gate:` request, add the "Answer on the forge" entry after the recommended one, return `pending` for it and for `Esc`/cancel; other requests unchanged
-- [ ] 7.2 `Approver` contract allows `Pending` from the in-session adapter (`src/interaction/approver.ts`, `src/interaction/chain.ts`)
-- [ ] 7.3 Tests in `tests/interaction/in-session.test.ts`, `tests/interaction/dialog/*`, `tests/interaction/chain.test.ts` for approver-adapters "Esc on a gate leaves it pending", "Cancelled gate dialog", "Relayed approval refused", "Answer on the forge skips Review", and the existing In-session adapter and Dialog exits scenarios
+- [x] 7.1 In-session adapter (`src/interaction/in-session.ts`, `src/interaction/menu.ts`, `src/interaction/dialog/*`): for a `gate:` request, add the "Answer on the forge" entry after the recommended one, return `pending` for it and for `Esc`/cancel; other requests unchanged
+- [x] 7.2 `Approver` contract allows `Pending` from the in-session adapter (`src/interaction/approver.ts`, `src/interaction/chain.ts`)
+- [x] 7.3 Tests in `tests/interaction/in-session.test.ts`, `tests/interaction/dialog/*`, `tests/interaction/chain.test.ts` for approver-adapters "Esc on a gate leaves it pending", "Cancelled gate dialog", "Relayed approval refused", "Answer on the forge skips Review", and the existing In-session adapter and Dialog exits scenarios
 
 ## 8. Posting a prose gate
 
