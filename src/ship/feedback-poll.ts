@@ -7,6 +7,7 @@ import { advancePhase } from "../engine/advance.ts";
 import type { Pack } from "../engine/pack-types.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import type { CachedForge } from "../forge/cache.ts";
+import { selfPhases } from "../engine/gates.ts";
 import type { MarkedComment } from "../forge/markers.ts";
 import type { Session } from "../hooks/session.ts";
 import { readOwnRecords } from "../ledger/records.ts";
@@ -95,7 +96,7 @@ async function pollChange(t: Target): Promise<FeedbackPollResult> {
 	const linked = await linkedPullRequest(t.forge, t.state, { login, base: await baseOf(t.session), need: "open" });
 	if ("refused" in linked) return { failed: t.session.record(STEP, linked.refused) };
 	// Read the issue's own records fresh: another session may have posted a feedback round since the last refresh.
-	const { records: marked, gateComments } = await readOwnRecords(t.forge, t.session.ledger, t.state.issue.number, { login, surfaceComments: (n) => t.forge.listComments(n) });
+	const { records: marked, gateComments } = await readOwnRecords(t.forge, t.session.ledger, t.state.issue.number, { login, surfaceComments: (n) => t.forge.listComments(n), selfPhases: selfPhases(t.pack) });
 	const interrupted = interruptedRound(marked);
 	if (interrupted !== undefined) {
 		const refused = await staleAndMove(t, marked, interrupted, latestRun(marked)?.feedbackKeys?.length ?? 0);

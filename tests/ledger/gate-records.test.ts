@@ -24,6 +24,14 @@ describe("projectGateEntry", () => {
 		expect(projectGateEntry(gateEntry("gate-result", "define.self-x", data), [], none).record).toMatchObject({ kind: "gate", stored: "gate-result" });
 	});
 
+	test("a self result counts only for a phase whose gate is self", () => {
+		const e = gateEntry("gate-result", "define.self-x", result({ by: "livespec", comment: undefined, adapter: "livespec" }));
+		expect(projectGateEntry(e, [], none, new Set(["define"])).record).toMatchObject({ kind: "gate" });
+		const refused = projectGateEntry(e, [], none, new Set(["plan"]));
+		expect(refused.record).toBeUndefined();
+		expect(refused.warning).toMatch(/define.*not a self gate/);
+	});
+
 	test("a human result counts when its comment is settled to the matching state", () => {
 		const e = gateEntry("gate-result", "define.gate-define.1", result());
 		expect(projectGateEntry(e, [gateRef("c1", "approved")], none).record).toMatchObject({ kind: "gate", id: "define.gate-define.1", data: { outcome: "approved" } });

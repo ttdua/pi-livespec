@@ -106,6 +106,11 @@ function failingChecks(state: ChangeState, target: GateTarget): CheckResult[] {
 }
 
 /** Names of the target's failing checks that a human may waive at the gate, unique, in result order. */
+/** The phases whose pack gate is `self`: the only ones a self `gate-result` may close. */
+export function selfPhases(pack: Pack): ReadonlySet<string> {
+	return new Set(pack.phases.filter((p) => p.gate === "self").map((p) => p.id));
+}
+
 export function failingWaivable(state: ChangeState, pack: Pack, target: string): string[] {
 	const resolved = resolveGateTarget(state, pack, target);
 	if (!resolved) return [];

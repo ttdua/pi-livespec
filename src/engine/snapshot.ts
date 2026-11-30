@@ -35,7 +35,7 @@ import type { ChangeState, PhaseState, SectionName } from "./state-types.ts";
 export type Caps = { iterations: number | undefined; unitAttempts: number | undefined; reviewRounds: number | undefined; discoveredDeps?: number | undefined; childQuestions?: number | undefined };
 
 /** `fetch`: run the first ledger fetch of the session before reading (ledger-store "Ledger fetched before use"). */
-export type SnapshotDeps = { forge: Forge; ledger: Ledger; fetch: boolean; isReadOnly(): boolean; git: Git; comments: CommentsCache; caps?: { iterations?: number; unitAttempts?: number; reviewRounds?: number; discoveredDeps?: number; childQuestions?: number } };
+export type SnapshotDeps = { forge: Forge; ledger: Ledger; fetch: boolean; isReadOnly(): boolean; git: Git; comments: CommentsCache; selfPhases?: ReadonlySet<string>; caps?: { iterations?: number; unitAttempts?: number; reviewRounds?: number; discoveredDeps?: number; childQuestions?: number } };
 
 const PHASE_PREFIX = phaseLabel("");
 const BODY_SECTIONS = ["Proposal", "Design", "Units"] as const;
@@ -138,7 +138,7 @@ async function readCommentFacts(d: SnapshotDeps, issue: Issue, change: Change): 
 		surfaces.set(n, comments);
 		return comments;
 	};
-	const own = await readOwnRecords(d.forge, d.ledger, issue.number, { comments: read.comments, surfaceComments });
+	const own = await readOwnRecords(d.forge, d.ledger, issue.number, { comments: read.comments, surfaceComments, ...(d.selfPhases === undefined ? {} : { selfPhases: d.selfPhases }) });
 	return {
 		...deriveCommentFacts(own.records, change, { iterations: d.caps?.iterations, unitAttempts: d.caps?.unitAttempts, reviewRounds: d.caps?.reviewRounds, discoveredDeps: d.caps?.discoveredDeps, childQuestions: d.caps?.childQuestions }),
 		stale: read.stale || own.stale,

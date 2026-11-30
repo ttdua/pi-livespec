@@ -21,6 +21,8 @@ export type OwnRecordsOptions = {
 	login?: string;
 	/** Lists the comments of issue or pull request `n`; without it only the change issue's comments are read. */
 	surfaceComments?: (n: number) => Promise<Comment[]>;
+	/** The pack's `self` gate phases: a self `gate-result` for any other phase is ignored (design D2). */
+	selfPhases?: ReadonlySet<string>;
 };
 
 export const UNKNOWN_LOGIN_WARNING = "the forge is unreachable and the current login is unknown: own marked comments are not read";
@@ -35,7 +37,7 @@ export async function readOwnRecords(forge: Forge, ledger: Ledger, n: number, o:
 	const gates = await readGateSurfaces(own, read.entries, n, o);
 	const warnings: string[] = [];
 	const project = (e: LedgerEntry): MarkedComment | undefined => {
-		const projected = projectGateEntry(e, gates.refs, unknownFor(e, read.entries, gates.unknown));
+		const projected = projectGateEntry(e, gates.refs, unknownFor(e, read.entries, gates.unknown), o.selfPhases);
 		if (projected.warning !== undefined) warnings.push(projected.warning);
 		return isGateKind(e.kind) ? projected.record : ledgerAsRecord(e);
 	};

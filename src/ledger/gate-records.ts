@@ -80,9 +80,15 @@ function unrecoverable(e: LedgerEntry, d: Record<string, unknown>): Projected {
 	return { record: record(e, "gate", e.id, { ...d, superseded: true }), warning: `gate comment ${named} of ${targetOf(d)} is missing` };
 }
 
-function projectResult(e: LedgerEntry, d: Record<string, unknown>, gateComments: GateCommentRef[], unknownSurfaces: ReadonlySet<number>): Projected {
+/** A self result (`by: livespec`, no comment) counts only for a phase whose pack gate is `self`; `selfPhases` undefined = not checked. */
+function projectSelf(e: LedgerEntry, d: Record<string, unknown>, selfPhases: ReadonlySet<string> | undefined): Projected {
+	if (selfPhases === undefined || selfPhases.has(targetOf(d))) return { record: record(e, "gate", e.id, d) };
+	return { warning: `a self gate result for ${targetOf(d)} is ignored: ${targetOf(d)} is not a self gate` };
+}
+
+function projectResult(e: LedgerEntry, d: Record<string, unknown>, gateComments: GateCommentRef[], unknownSurfaces: ReadonlySet<number>, selfPhases: ReadonlySet<string> | undefined): Projected {
 	if (typeof d.outcome !== "string") return {};
-	if (d.by === SELF && d.comment === undefined) return { record: record(e, "gate", e.id, d) };
+	if (d.by === SELF && d.comment === undefined) return projectSelf(e, d, selfPhases);
 	const comment = typeof d.comment === "string" ? gateComments.find((c) => c.id === d.comment) : undefined;
 	if (comment === undefined) return unknownSurfaces.size > 0 ? {} : unrecoverable(e, d);
 	return comment.state === wantedState(d) ? { record: record(e, "gate", e.id, d) } : {};
@@ -92,12 +98,13 @@ function projectResult(e: LedgerEntry, d: Record<string, unknown>, gateComments:
  * One gate ledger entry as the legacy record readers expect it: `gate-request` as `request` (id = request id),
  * `gate-answer` as `answer`, and a backed `gate-result` as `gate`. An unsettled human result gives no record;
  * a result whose comment is missing gives a superseded one and a warning; a result that may only live on an unread
- * surface (`unknownSurfaces`) gives nothing and no warning, as it is neither counted nor superseded.
+ * surface (`unknownSurfaces`) gives nothing and no warning, as it is neither counted nor superseded. A self result for a
+ * phase outside `selfPhases` (the pack's self gates; undefined = unchecked) gives no record and a warning.
  */
-export function projectGateEntry(e: LedgerEntry, gateComments: GateCommentRef[], unknownSurfaces: ReadonlySet<number>): Projected {
+export function projectGateEntry(e: LedgerEntry, gateComments: GateCommentRef[], unknownSurfaces: ReadonlySet<number>, selfPhases?: ReadonlySet<string>): Projected {
 	const d = e.data;
 	if (!isObject(d)) return {};
 	if (e.kind === "gate-request") return isObject(d.request) && typeof d.request.id === "string" ? { record: record(e, "request", d.request.id, d.request) } : {};
 	if (e.kind === "gate-answer") return isObject(d.request) && typeof d.request.id === "string" ? { record: record(e, "answer", d.request.id, d) } : {};
-	return e.kind === "gate-result" ? projectResult(e, d, gateComments, unknownSurfaces) : {};
+	return e.kind === "gate-result" ? projectResult(e, d, gateComments, unknownSurfaces, selfPhases) : {};
 }

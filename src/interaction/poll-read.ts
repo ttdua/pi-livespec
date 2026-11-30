@@ -2,6 +2,7 @@
 // comments cache, merged with the ledger. Shared by the command poll, the prose gate poll and the forge pick.
 
 import type { Pack } from "../engine/pack-types.ts";
+import { selfPhases } from "../engine/gates.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import type { CachedForge } from "../forge/cache.ts";
 import type { MarkedComment } from "../forge/markers.ts";
@@ -35,7 +36,7 @@ export async function readFresh(t: PollTarget): Promise<Fresh> {
 		surfaces.set(pull, listed);
 		return listed;
 	};
-	const own = await readOwnRecords(t.forge, t.session.ledger, n, { comments, login, surfaceComments });
+	const own = await readOwnRecords(t.forge, t.session.ledger, n, { comments, login, surfaceComments, selfPhases: selfPhases(t.pack) });
 	return { comments, marked: own.records, gateComments: own.gateComments, surfaces };
 }
 
