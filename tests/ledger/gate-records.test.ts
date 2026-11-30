@@ -64,3 +64,14 @@ describe("projectGateEntry", () => {
 		expect(projectGateEntry(gateEntry("gate-result", "define.r", "junk"), [], none)).toEqual({});
 	});
 });
+
+describe("gate-request decoding at the ledger boundary", () => {
+	test.each([
+		["unknown surface kind", { kind: "repo", number: 7 }],
+		["fractional number", { kind: "issue", number: 7.5 }],
+		["string number", { kind: "pull", number: "7" }],
+	])("a gate-request with a %s reads as no request", (_n, surface) => {
+		const e = gateEntry("gate-request", "define.gate-define.1", { request: REQUEST, surface, comment: "c1" });
+		expect(projectGateEntry(e, [], none)).toEqual({});
+	});
+});

@@ -96,7 +96,7 @@ async function pollChange(t: Target): Promise<FeedbackPollResult> {
 	const linked = await linkedPullRequest(t.forge, t.state, { login, base: await baseOf(t.session), need: "open" });
 	if ("refused" in linked) return { failed: t.session.record(STEP, linked.refused) };
 	// Read the issue's own records fresh: another session may have posted a feedback round since the last refresh.
-	const { records: marked, gateComments } = await readOwnRecords(t.forge, t.session.ledger, t.state.issue.number, { login, surfaceComments: (n) => t.forge.listComments(n), selfPhases: selfPhases(t.pack) });
+	const { records: marked } = await readOwnRecords(t.forge, t.session.ledger, t.state.issue.number, { login, surfaceComments: (n) => t.forge.listComments(n), selfPhases: selfPhases(t.pack) });
 	const interrupted = interruptedRound(marked);
 	if (interrupted !== undefined) {
 		const refused = await staleAndMove(t, marked, interrupted, latestRun(marked)?.feedbackKeys?.length ?? 0);
@@ -104,7 +104,7 @@ async function pollChange(t: Target): Promise<FeedbackPollResult> {
 		return refused === undefined ? { ingested: 0 } : { failed: refused };
 	}
 	if (unrouted(marked)) return SKIPPED;
-	const { items, checks } = await collectFeedback(t.forge, t.pr, t.pushedHead, login, ingestedKeys(marked), (author) => t.forge.getPermission(author), gateChatter(marked, gateComments, t.pr));
+	const { items, checks } = await collectFeedback(t.forge, t.pr, t.pushedHead, login, ingestedKeys(marked), (author) => t.forge.getPermission(author), gateChatter(marked, (await t.session.ledger.read(t.state.issue.number)).entries, t.pr));
 	if (t.state.phase.kind === "ok" && t.state.phase.id === BUILD_PHASE) return buildRound({ ...t, state: { ...t.state, marked } }, items, checks);
 	if (items.length === 0) return { ingested: 0 };
 	const refused = await postRound(t, marked, items);

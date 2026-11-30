@@ -6,7 +6,7 @@ import type { ChangeState } from "../engine/state-types.ts";
 import { parseGateComment } from "../forge/markers.ts";
 import type { Comment, Forge } from "../forge/types.ts";
 import type { Ledger } from "../ledger/index.ts";
-import type { GateRequestData } from "../ledger/gate-records.ts";
+import { type GateRequestData, gateRequests } from "../ledger/gate-records.ts";
 import { lastForgeRef } from "../ledger/merge.ts";
 import { readOwnRecords } from "../ledger/records.ts";
 import type { ApprovalRequest, Approver } from "./approver.ts";
@@ -87,8 +87,7 @@ async function settleOrphan(forge: Forge, c: Comment): Promise<void> {
 /** The comment ids the ledger's `gate-request` entries name. */
 async function requestedComments(ledger: Ledger, n: number): Promise<Set<string>> {
 	const { entries } = await ledger.read(n);
-	const ids = entries.flatMap((e) => (e.kind === "gate-request" && typeof (e.data as GateRequestData | null)?.comment === "string" ? [(e.data as GateRequestData).comment] : []));
-	return new Set(ids);
+	return new Set(gateRequests(entries).map((r) => r.comment));
 }
 
 /**

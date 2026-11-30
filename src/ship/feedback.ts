@@ -7,7 +7,7 @@ import { untrusted } from "../hooks/phase-card.ts";
 import { prMarker } from "../review/effects.ts";
 import { CHECK_PREFIX } from "../review/route.ts";
 import type { Finding } from "../subagents/roles.ts";
-import { type GateChatter, isGateChatter, NO_CHATTER } from "./gate-chatter.ts";
+import { chatterIds, type GateChatter, NO_CHATTER } from "./gate-chatter.ts";
 import { writerLookup } from "./writers.ts";
 
 export type FeedbackItem = { key: string; finding: Finding };
@@ -93,8 +93,9 @@ export async function collectFeedback(
 	const [reviewComments, comments, reviews, checks] = await Promise.all([forge.listReviewComments(pr), forge.listComments(pr), forge.listReviews(pr), forge.getChecks(pushedHead)]);
 	// A failed permission read rejects, so the poll fails and the callers refuse; it never counts as no access.
 	const isWriter = writerLookup(permission);
+	const chat = chatterIds(comments, chatter);
 	const withBody = reviews.filter((r) => r.state !== "approved" && r.body.trim() !== "");
-	const [byComment, byConversation, byReview] = [await humanWriters(reviewComments, login, isWriter), await humanWriters(comments.filter((c) => !isGateChatter(c, chatter)), login, isWriter), await humanWriters(withBody, login, isWriter)];
+	const [byComment, byConversation, byReview] = [await humanWriters(reviewComments, login, isWriter), await humanWriters(comments.filter((c) => !chat.has(c.id)), login, isWriter), await humanWriters(withBody, login, isWriter)];
 	const max = Math.min(MAX_TEXT, Math.max(MIN_TEXT, Math.floor(TEXT_BUDGET / Math.max(1, byComment.length + byConversation.length + byReview.length))));
 	const items = [
 		...byComment.map((c) => reviewCommentFeedback(pr, max, c)),

@@ -48,6 +48,17 @@ export type Projected = { record?: MarkedComment; warning?: string };
 const SELF = "livespec";
 export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** `gate-request` data decoded at the ledger boundary: a request with a string id, a `issue`|`pull` surface with an integer number, a comment id. Undefined for anything else. */
+export function decodeGateRequest(data: unknown): GateRequestData | undefined {
+	if (!isObject(data) || !isObject(data.request) || typeof data.request.id !== "string" || typeof data.comment !== "string") return undefined;
+	const s = data.surface;
+	if (!isObject(s) || (s.kind !== "issue" && s.kind !== "pull") || typeof s.number !== "number" || !Number.isInteger(s.number)) return undefined;
+	return { request: data.request as unknown as RequestRecord, surface: { kind: s.kind, number: s.number }, comment: data.comment };
+}
+
+/** The decoded `gate-request` entries of a ledger read, in ledger order. */
+export const gateRequests = (entries: LedgerEntry[]): GateRequestData[] => entries.flatMap((e) => (e.kind === "gate-request" ? (decodeGateRequest(e.data) ?? []) : []));
+
 /** True for the three ledger kinds this module projects. */
 export const isGateKind = (kind: string): kind is NonNullable<MarkedComment["stored"]> => kind === "gate-request" || kind === "gate-answer" || kind === "gate-result";
 
@@ -105,7 +116,10 @@ function projectResult(e: LedgerEntry, d: Record<string, unknown>, gateComments:
 export function projectGateEntry(e: LedgerEntry, gateComments: GateCommentRef[], unknownSurfaces: ReadonlySet<number>, selfPhases?: ReadonlySet<string>): Projected {
 	const d = e.data;
 	if (!isObject(d)) return {};
-	if (e.kind === "gate-request") return isObject(d.request) && typeof d.request.id === "string" ? { record: record(e, "request", d.request.id, d.request) } : {};
+	if (e.kind === "gate-request") {
+		const decoded = decodeGateRequest(d);
+		return decoded === undefined ? {} : { record: record(e, "request", decoded.request.id, decoded.request) };
+	}
 	if (e.kind === "gate-answer") return isObject(d.request) && typeof d.request.id === "string" ? { record: record(e, "answer", d.request.id, d) } : {};
 	return e.kind === "gate-result" ? projectResult(e, d, gateComments, unknownSurfaces, selfPhases) : {};
 }

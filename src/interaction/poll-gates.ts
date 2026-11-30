@@ -8,7 +8,7 @@ import { gateDigest } from "../engine/locks.ts";
 import { phaseFromLabels } from "../engine/snapshot.ts";
 import { parseGateComment } from "../forge/markers.ts";
 import type { Comment, Issue, Reaction } from "../forge/types.ts";
-import { type GateRequestData, isObject } from "../ledger/gate-records.ts";
+import { type GateRequestData, gateRequests } from "../ledger/gate-records.ts";
 import type { Answered, RequestRecord } from "./approver.ts";
 import { type Completion, completeAnswer, supersedeAnswer } from "./complete.ts";
 import { readPermissions } from "./forge-permissions.ts";
@@ -37,10 +37,7 @@ export type GateRead = { completion?: Completion; answer?: Answered; warnings: s
 async function postedGates(t: PollTarget): Promise<Map<string, GateRequestData>> {
 	const { entries } = await t.session.ledger.read(t.state.issue.number);
 	const out = new Map<string, GateRequestData>();
-	for (const e of entries) {
-		const d = e.data;
-		if (e.kind === "gate-request" && isObject(d) && isObject(d.request) && typeof d.request.id === "string") out.set(d.request.id, d as GateRequestData);
-	}
+	for (const r of gateRequests(entries)) out.set(r.request.id, r);
 	return out;
 }
 

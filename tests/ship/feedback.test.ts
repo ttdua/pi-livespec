@@ -190,20 +190,33 @@ describe("own prose gate comment is not feedback", () => {
 });
 
 describe("collectFeedback gate chatter (design D10)", () => {
-	const chatterComment = (id: string, createdAt: string): Comment => ({ ...comment(id, "alice", "F1: please rename"), createdAt });
-	test("a writer comment written while a gate is pending is not ingested", async () => {
-		const items = await collect(world({ comments: [chatterComment("9", T2)] }), [], { replies: new Set(), pendingSince: Date.parse(T1) });
-		expect(items).toEqual([]);
+	const PENDING = "<!-- livespec:gate:ship.a1b2c3d -->\n## 🚦 Ship gate — waiting for you";
+	const gateComment = (id: string, body = PENDING): Comment => ({ ...comment(id, BOT, body), createdAt: T1 });
+	const reply = (id: string, createdAt = T1): Comment => ({ ...comment(id, "alice", "F1: please rename"), createdAt });
+	const chatter = (over: Partial<GateChatter> = {}): GateChatter => ({ replies: new Set(), requested: new Set(["g1"]), ...over });
+	test("a writer comment listed after a pending requested gate comment is not ingested", async () => {
+		expect(await collect(world({ comments: [gateComment("g1"), reply("9")] }), [], chatter())).toEqual([]);
+	});
+	test("position decides, not the timestamp: a same-timestamp reply after the gate is chatter", async () => {
+		expect(await collect(world({ comments: [gateComment("g1"), reply("9", T1)] }), [], chatter())).toEqual([]);
 	});
 	test("a comment recorded as a gate reply is not ingested after settlement", async () => {
-		expect(await collect(world({ comments: [chatterComment("9", T2)] }), [], { replies: new Set(["9"]) })).toEqual([]);
+		expect(await collect(world({ comments: [reply("9", T2)] }), [], chatter({ replies: new Set(["9"]), requested: new Set() }))).toEqual([]);
 	});
-	test("a comment before the pending gate still counts", async () => {
-		const items = await collect(world({ comments: [chatterComment("9", T1)] }), [], { replies: new Set(), pendingSince: Date.parse(T2) });
+	test("a comment listed before the pending gate still counts", async () => {
+		const items = await collect(world({ comments: [reply("9"), gateComment("g1")] }), [], chatter());
 		expect(items).toHaveLength(1);
 	});
+	test("an orphan gate comment (no gate-request names it) does not hide feedback", async () => {
+		const items = await collect(world({ comments: [gateComment("g7"), reply("9")] }), [], chatter());
+		expect(items).toHaveLength(1);
+	});
+	test("a settled gate comment hides nothing", async () => {
+		const settled = "<!-- livespec:gate:ship.a1b2c3d -->\n## ✅ Ship gate — approved";
+		expect(await collect(world({ comments: [gateComment("g1", settled), reply("9")] }), [], chatter())).toHaveLength(1);
+	});
 	test("a review comment during the gate is still feedback", async () => {
-		const items = await collect(world({ reviewComments: [reviewComment("7", "alice", "rename")] }), [], { replies: new Set(), pendingSince: Date.parse(T1) });
+		const items = await collect(world({ reviewComments: [reviewComment("7", "alice", "rename")] }), [], chatter());
 		expect(items).toHaveLength(1);
 	});
 });

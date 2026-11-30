@@ -6,7 +6,7 @@ import { filterMarked, type MarkedComment, parseGateComment } from "../forge/mar
 import type { Comment, Forge } from "../forge/types.ts";
 import type { GateSurface } from "../interaction/gate-surface.ts";
 import type { LedgerEntry } from "./entry.ts";
-import { type GateCommentRef, isGateKind, isObject, projectGateEntry } from "./gate-records.ts";
+import { type GateCommentRef, gateRequests, isGateKind, isObject, projectGateEntry } from "./gate-records.ts";
 import type { FetchState, Ledger } from "./index.ts";
 import { ledgerAsRecord, mergeRecords } from "./merge.ts";
 
@@ -106,14 +106,13 @@ function gateRefs(comments: Comment[], login: string, surface: GateSurface): Gat
 
 
 function requestSurfaces(entries: LedgerEntry[]): GateSurface[] {
-	return entries.flatMap((e) => (e.kind === "gate-request" && isObject(e.data) && isObject(e.data.surface) ? [e.data.surface as GateSurface] : []));
+	return gateRequests(entries).map((r) => r.surface);
 }
 
 /** The unread surfaces that matter to `e`: the one its request was posted on, when it could not be read. */
 function unknownFor(e: LedgerEntry, entries: LedgerEntry[], unknown: ReadonlySet<number>): ReadonlySet<number> {
 	if (unknown.size === 0 || e.kind !== "gate-result" || !isObject(e.data)) return NONE;
-	const request = entries.find((r) => r.kind === "gate-request" && isObject(r.data) && isObject(r.data.request) && r.data.request.id === (e.data as Record<string, unknown>).request);
-	const surface = request !== undefined && isObject(request.data) && isObject(request.data.surface) ? (request.data.surface as GateSurface) : undefined;
+	const surface = gateRequests(entries).find((r) => r.request.id === (e.data as Record<string, unknown>).request)?.surface;
 	return surface !== undefined && unknown.has(surface.number) ? new Set([surface.number]) : NONE;
 }
 
