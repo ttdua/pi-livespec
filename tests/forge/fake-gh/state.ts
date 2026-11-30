@@ -114,6 +114,8 @@ export interface FakeGhData {
 	nextCommentId: number;
 	issues: Record<string, IssueRec>;
 	comments: Record<string, CommentRec>;
+	/** Reactions by comment id. */
+	reactions: Record<string, { content: string; author: string; createdAt: string }[]>;
 	pulls: Record<string, PullRec>;
 	labels: string[];
 	/** Create-label API calls by name; seeding does not count. */
@@ -140,6 +142,7 @@ export function emptyData(repo: string, login: string): FakeGhData {
 		nextCommentId: 1,
 		issues: {},
 		comments: {},
+		reactions: {},
 		pulls: {},
 		labels: [],
 		labelCreates: {},

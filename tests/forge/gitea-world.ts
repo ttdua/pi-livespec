@@ -2,7 +2,7 @@
 // talks to it over real HTTP.
 
 import { GiteaForge } from "../../src/forge/gitea.ts";
-import type { Forge, ReviewComment } from "../../src/forge/types.ts";
+import type { Forge, Reaction, ReviewComment } from "../../src/forge/types.ts";
 import { FAKE_TOKEN, FakeGitea } from "./fake-gitea.ts";
 import {
 	type ContractWorld,
@@ -46,6 +46,10 @@ export class GiteaWorld implements ContractWorld {
 
 	async postComment(n: number, author: string, body: string): Promise<string> {
 		return String(this.fake.seedComment(n, author, body));
+	}
+
+	async seedReaction(commentId: string, reaction: Reaction): Promise<void> {
+		this.fake.seedReaction(Number(commentId), reaction);
 	}
 
 	async commentBodyOf(id: string): Promise<string> {

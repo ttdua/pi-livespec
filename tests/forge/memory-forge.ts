@@ -13,6 +13,7 @@ import type {
 	IssueQuery,
 	PullRequest,
 	Review,
+	Reaction,
 	ReviewComment,
 	Version,
 	WriteResult,
@@ -109,6 +110,11 @@ export class MemoryWorld implements ContractWorld {
 
 	async postComment(n: number, author: string, body: string): Promise<string> {
 		return this.state.addComment(n, author, body).id;
+	}
+
+	async seedReaction(commentId: string, reaction: Reaction): Promise<void> {
+		this.state.comment(commentId);
+		this.state.reactions.set(commentId, [...(this.state.reactions.get(commentId) ?? []), { ...reaction }]);
 	}
 
 	async commentBodyOf(id: string): Promise<string> {
@@ -223,6 +229,7 @@ export class MemoryWorld implements ContractWorld {
 class MemoryState {
 	readonly issues = new Map<number, IssueRecord>();
 	readonly comments = new Map<string, CommentRecord>();
+	readonly reactions = new Map<string, Reaction[]>();
 	readonly pulls = new Map<number, PullRecord>();
 	readonly statuses = new Map<string, SeedStatus[]>();
 	readonly labels = new Set<string>();
@@ -403,6 +410,12 @@ class MemoryForge implements Forge {
 		this.guard("listComments");
 		if (!this.s.pulls.has(n)) this.s.issue(n);
 		return [...this.s.comments.values()].filter((c) => c.issue === n).map(commentView);
+	}
+
+	async listReactions(commentId: string): Promise<Reaction[]> {
+		this.guard("listReactions");
+		this.s.comment(commentId);
+		return (this.s.reactions.get(commentId) ?? []).map((r) => ({ ...r }));
 	}
 
 	async createComment(n: number, body: string): Promise<Comment> {
