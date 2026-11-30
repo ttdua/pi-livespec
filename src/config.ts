@@ -41,7 +41,9 @@ export interface VerifyConfig {
 }
 
 export interface InteractionConfig {
-	adapter: AdapterName[];
+	adapter?: AdapterName[];
+	/** Minutes a 👍 or 👎 must age before a poll counts it; unset uses the next layer, then the default. */
+	gateQuietMinutes?: number;
 }
 
 export interface UserConfig {
@@ -66,6 +68,7 @@ export const DEFAULT_LEDGER_RETAIN = true;
 export const DEFAULT_VERIFY_TIMEOUT_S = 600;
 export const DEFAULT_LANES = 3;
 export const DEFAULT_PACKET_BUDGET_TOKENS = 24000;
+export const DEFAULT_GATE_QUIET_MINUTES = 2;
 const USER_KEYS = ["agentSkills", "interaction", "lanes", "packetBudgetTokens", "isolation"];
 const DEFAULT_CHAIN: readonly AdapterName[] = ["in-session"];
 const ADAPTERS: readonly string[] = ADAPTER_NAMES;
@@ -154,7 +157,12 @@ function readChannel(file: string, doc: Doc, warnings: string[]): { set: boolean
 	return { set: true };
 }
 
-/** The `interaction` section: `adapter` must be a list of adapter names; unknown names are dropped. */
+const INTERACTION_KEYS = ["adapter", "gateQuietMinutes"];
+
+/**
+ * The `interaction` section: `adapter` must be a list of adapter names (unknown names are dropped), and
+ * `gateQuietMinutes` a non-negative integer. Undefined when neither is set validly.
+ */
 function readInteraction(file: string, doc: Doc, warnings: string[]): InteractionConfig | undefined {
 	const section = doc.interaction;
 	if (section === undefined) return undefined;
@@ -164,8 +172,26 @@ function readInteraction(file: string, doc: Doc, warnings: string[]): Interactio
 	}
 	const entry = section as Doc;
 	for (const key of Object.keys(entry)) {
-		if (key !== "adapter") warnings.push(`${file}: unknown key "interaction.${key}"`);
+		if (!INTERACTION_KEYS.includes(key)) warnings.push(`${file}: unknown key "interaction.${key}"`);
 	}
+	const out: InteractionConfig = {};
+	const adapter = readAdapterList(file, entry, warnings);
+	if (adapter !== undefined) out.adapter = adapter;
+	const quiet = readQuietMinutes(file, entry, warnings);
+	if (quiet !== undefined) out.gateQuietMinutes = quiet;
+	return Object.keys(out).length === 0 ? undefined : out;
+}
+
+/** `interaction.gateQuietMinutes`: a non-negative integer; any other value warns and is left unset (the default applies). */
+function readQuietMinutes(file: string, entry: Doc, warnings: string[]): number | undefined {
+	const value = entry.gateQuietMinutes;
+	if (value === undefined) return undefined;
+	if (typeof value === "number" && Number.isInteger(value) && value >= 0) return value;
+	warnings.push(`${file}: invalid interaction.gateQuietMinutes "${describeValue(value)}" (expected a non-negative integer of minutes); using ${DEFAULT_GATE_QUIET_MINUTES}`);
+	return undefined;
+}
+
+function readAdapterList(file: string, entry: Doc, warnings: string[]): AdapterName[] | undefined {
 	if (entry.adapter === undefined) return undefined;
 	if (!Array.isArray(entry.adapter)) {
 		warnings.push(`${file}: "interaction.adapter" must be a list of adapter names (in-session, forge); ignored`);
@@ -176,7 +202,7 @@ function readInteraction(file: string, doc: Doc, warnings: string[]): Interactio
 		if (typeof name === "string" && ADAPTERS.includes(name)) adapter.push(name as AdapterName);
 		else warnings.push(`${file}: unknown adapter "${describeValue(name)}" in interaction.adapter (expected in-session or forge); dropped`);
 	}
-	return { adapter };
+	return adapter;
 }
 
 /** The `verify` section: `setup` is a shell command, `timeout` a positive integer of seconds (default 600). */
@@ -324,6 +350,11 @@ export async function loadConfig(root: string, home: string): Promise<LoadedConf
 		user: buildUser(userPath, userFile.doc, warnings),
 		warnings,
 	};
+}
+
+/** The gate quiet period in minutes: project, then user config, then the default 2. */
+export function gateQuietMinutes(config: LoadedConfig): number {
+	return config.project?.interaction?.gateQuietMinutes ?? config.user.interaction?.gateQuietMinutes ?? DEFAULT_GATE_QUIET_MINUTES;
 }
 
 export type ChainSource = "project" | "user" | "default";
