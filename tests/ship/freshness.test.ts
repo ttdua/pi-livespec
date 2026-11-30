@@ -3,7 +3,7 @@ import { parseChange } from "../../src/core/change.ts";
 import { gateDigest } from "../../src/engine/locks.ts";
 import { writeSurface } from "../../src/forge/markers.ts";
 import type { Comment } from "../../src/forge/types.ts";
-import { shipStaleness, writerVoices } from "../../src/ship/freshness.ts";
+import { humanVoices, shipStaleness, writerVoices } from "../../src/ship/freshness.ts";
 import { FIXTURE_BODY, stateFor } from "../helpers/change-state.ts";
 
 const comment = (id: string, createdAt: string, updatedAt = createdAt, author = "human", body = "hi"): Comment => ({ id, author, body, createdAt, updatedAt, version: "v" as Comment["version"] });
@@ -97,5 +97,14 @@ describe("I1 the PR line written by change_ship", () => {
 	test("another edit of the issue is still stale", () => {
 		const edited = withPr.replace("## Proposal", "## Proposal\nextra");
 		expect(shipStaleness(state(edited, gateDigest(withoutPr)), gateComment, [])).toMatchObject({ kind: "digest" });
+	});
+});
+
+describe("own prose gate comment is not a human voice", () => {
+	test("even after a settlement edit", async () => {
+		const pending = "<!-- livespec:gate:ship.a1b2c3d -->\n## 🚦 Ship gate — waiting for you";
+		const settled = "<!-- livespec:gate:ship.a1b2c3d -->\n## ✅ Ship gate — approved\nAnswered by alice via github";
+		const edited = comment("p1", "2026-01-03T00:00:00Z", "2026-01-09T00:00:00Z", "me", settled);
+		expect(humanVoices([comment("p0", "t", "t", "me", pending), edited], "me")).toEqual([]);
 	});
 });

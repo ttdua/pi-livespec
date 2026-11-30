@@ -178,3 +178,12 @@ describe("collectFeedback text limits", () => {
 		expect(items[0]?.finding.evidence).not.toContain("truncated");
 	});
 });
+
+describe("own prose gate comment is not feedback", () => {
+	test("the own pull request gate comment is not ingested", async () => {
+		const body = "<!-- livespec:gate:ship.a1b2c3d -->\n## 🚦 Ship gate — waiting for you\n\n| F1 | x |";
+		const items = await collect(world({ comments: [comment("g1", BOT, body), comment("h1", "alice", "please fix")] }));
+		expect(JSON.stringify(items)).not.toContain("Ship gate");
+		expect(JSON.stringify(items)).toContain("please fix");
+	});
+});

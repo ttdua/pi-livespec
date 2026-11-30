@@ -60,3 +60,9 @@ describe("fileFor", () => {
 		expect(() => fileFor("receipt", { unit: "../x" })).toThrow();
 	});
 });
+
+describe("gate kinds", () => {
+	it("live in gates.jsonl", () => {
+		for (const k of ["gate-request", "gate-answer", "gate-result"] as const) expect(fileFor(k, {})).toBe("gates.jsonl");
+	});
+});

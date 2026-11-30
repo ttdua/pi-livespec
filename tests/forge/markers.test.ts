@@ -3,6 +3,8 @@ import { ForgeError } from "../../src/forge/errors.ts";
 import {
 	assertOwnMarkedComment,
 	filterMarked,
+	isOwnMarked,
+	parseGateComment,
 	parseMarked,
 	parseSurface,
 	readMarkedComments,
@@ -196,5 +198,50 @@ describe("surface markers", () => {
 
 	it("parseMarked of a surface body is null", () => {
 		expect(parseMarked(writeSurface("status", "x"))).toBeNull();
+	});
+});
+
+describe("prose gate comment", () => {
+	const PROSE = "<!-- livespec:gate:define.a1b2c3d -->\n## 🚦 Define gate — waiting for you";
+	const YAML = "\n```yaml\na: 1\n```";
+
+	it("is not a record, with or without a yaml block", () => {
+		expect(parseMarked(PROSE)).toBeNull();
+		expect(parseMarked(PROSE + YAML)).toBeNull();
+	});
+
+	it("parses target, head7, state and items", () => {
+		expect(parseGateComment(PROSE)).toEqual({ target: "define", head7: "a1b2c3d", state: "pending", items: [] });
+		expect(parseGateComment(PROSE.replace("🚦 Define gate — waiting for you", "✏️ Define gate — changes requested"))?.state).toBe("changes");
+		expect(parseGateComment(PROSE.replace("🚦", "✅"))?.state).toBe("approved");
+		expect(parseGateComment(PROSE.replace("🚦", "⚪"))?.state).toBe("superseded");
+	});
+
+	it("takes items only from table rows and bold list items", () => {
+		const body = `${PROSE}\n\n| F1 | x |\n- **C1** text\nsee C2 and F3 here`;
+		expect(parseGateComment(body)?.items).toEqual(["F1", "C1"]);
+	});
+
+	it("a legacy gate record stays a record and is not a prose gate", () => {
+		const body = "<!-- livespec:gate:plan.req1 -->\n```yaml\na: 1\n```";
+		expect(parseMarked(body)).toEqual({ kind: "gate", id: "plan.req1", data: { a: 1 } });
+		expect(parseGateComment(body)).toBeNull();
+	});
+
+	it("filterMarked warns for a foreign one and drops an own one", () => {
+		const foreign = filterMarked([comment("g1", "mallory", PROSE)], "naicoi");
+		expect(foreign.comments).toEqual([]);
+		expect(foreign.warnings).toHaveLength(1);
+		expect(filterMarked([comment("g2", "naicoi", PROSE)], "naicoi")).toEqual({ comments: [], warnings: [] });
+	});
+
+	it("isOwnMarked is true for an own prose gate comment only", () => {
+		expect(isOwnMarked(PROSE, "naicoi", "naicoi")).toBe(true);
+		expect(isOwnMarked(PROSE, "mallory", "naicoi")).toBe(false);
+	});
+
+	it("gate ledger kinds cannot be written or registered", () => {
+		expect(() => writeMarked("gate-result", "x", {})).toThrow();
+		expect(() => registerKind("gate-answer")).toThrow();
 	});
 });
