@@ -135,7 +135,7 @@ You talk to the agent as usual. livespec adds three things the agent and you bot
 
 - **The phase card.** Every turn the agent sees the change, the phase, counters, failing checks and **one next step**. Ask "what's next?" or run `/livespec next` to see the same sentence yourself.
 - **livespec tools.** The agent calls tools such as `change_new`, `spec_gate` or `unit_finish`. You never need to type tool calls; ask in plain language ("start a change for X", "request the define gate", "ship it"). When a next step says *a human runs X*, livespec expects **you** to tell the agent to do it.
-- **Requests that wait for you.** Gates, questions, stuck reports and some decisions wait for a human answer. Gates appear as a comment on the issue (or the pull request, for review and ship): answer with 👍, or a reply then 👍/👎. Questions, stuck reports and legacy requests are answered with a `/livespec …` comment. With the default `in-session` adapter, each request also appears as a pi dialog during the tool call.
+- **Requests that wait for you.** Gates, questions, stuck reports and some decisions wait for a human answer. Gates appear as a comment on the issue (or the pull request, for review and ship): answer with 👍, or a reply then 👍/👎. Questions, stuck reports, amendments, decide/rule asks and legacy gate requests are answered with a `/livespec …` comment. With the default `in-session` adapter, each request also appears as a pi dialog during the tool call.
 
 **Rule of thumb:** when the agent stops and the card says "Wait for the human's answer to …", it is your turn. Everything else the agent can do on its own.
 
@@ -251,7 +251,7 @@ Every human decision follows the same lifecycle: the agent asks, **you** answer,
 
 | Adapter | When it is used | What you see | How you answer |
 |---|---|---|---|
-| `in-session` (default) | pi has a UI (`hasUI`) | one dialog per request in the pi TUI; select prompts in RPC hosts and other modes | pick an option and submit it on **Review**; Esc counts as **dismiss** |
+| `in-session` (default) | pi has a UI (`hasUI`) | one dialog per request in the pi TUI; select prompts in RPC hosts and other modes | pick an option and submit it on **Review**; Esc counts as **dismiss**, except on a prose gate, where it leaves the gate pending (answer on the forge) |
 | `forge` | the forge is connected and writable | a gate comment on the change issue or pull request (answer with a reaction), or a `request` comment (answer with a `/livespec …` command) | for gates, react with 👍 or reply then 👍/👎 on the gate comment |
 
 Choose the order in `interaction.adapter` (for example `[in-session, forge]`: dialogs while you are at the keyboard, the issue otherwise, and in print mode). `/livespec doctor` shows which adapter would answer now.
@@ -261,9 +261,10 @@ Choose the order in `interaction.adapter` (for example `[in-session, forge]`: di
 The dialog title is the request summary (the facts), then the briefing (see [The briefing](#the-briefing-and-the-recommendation)). Each menu entry reads `<label> — <description>`; the recommended entry comes first and ends with ` (Recommended)`. For a gate the menu offers:
 
 1. **approve** (hidden while a waivable check fails; use `waive` then);
-2. **request changes**, then type what must change;
-3. **dismiss**;
-4. any extra options, for example `waive`, with their descriptions.
+2. **Answer on the forge** — 👍 or 👎 on the gate comment, then come back (prose gates only; placed right after the recommended entry, first when none is recommended);
+3. **request changes**, then type what must change;
+4. **dismiss**;
+5. any extra options, for example `waive`, with their descriptions.
 
 A question offers its 2 to 4 candidate answers, **write my own answer** and **answer later (non-blocking)**. Picking a candidate answers with its label as the text.
 
@@ -280,7 +281,7 @@ In RPC hosts and other modes the same answers come from select prompts: after ap
 - `←` / `→` change Difficulty; `e` edit tags (Adjust units).
 - `PgUp` / `PgDn` scroll the facts and briefing.
 - `Enter` pick (Decision), next tab (Adjust units), submit (Review); in an open editor, save it.
-- `Esc` cancel the request (`dismissed`); with an editor open, close only the editor.
+- `Esc` cancel the request (`dismissed`); on a prose gate it leaves the gate pending for the forge instead. With an editor open, close only the editor.
 
 ### The briefing and the recommendation
 

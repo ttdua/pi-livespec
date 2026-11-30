@@ -137,7 +137,7 @@ Bạn trò chuyện với agent như bình thường. livespec thêm ba thứ m�
 
 - **Phase card.** Mỗi lượt, agent thấy change, phase, các bộ đếm, các check đang fail và **đúng một bước tiếp theo**. Hỏi "bước tiếp theo là gì?" hoặc chạy `/livespec next` để tự xem cùng câu đó.
 - **Tool của livespec.** Agent gọi các tool như `change_new`, `spec_gate` hay `unit_finish`. Bạn không cần tự gõ lời gọi tool; chỉ cần nói bằng ngôn ngữ thường ("tạo change cho X", "request define gate", "ship đi"). Khi bước tiếp theo ghi *a human runs X*, livespec chờ **bạn** bảo agent làm việc đó.
-- **Yêu cầu chờ bạn.** Gate, câu hỏi, stuck report và một số quyết định chờ con người trả lời. Gate hiện thành một comment trên issue (hoặc trên pull request, với review và ship): trả lời bằng 👍, hoặc reply rồi 👍/👎. Câu hỏi, stuck report và request cũ được trả lời bằng comment `/livespec …`. Với adapter mặc định `in-session`, mỗi request còn hiện thành một dialog của pi ngay trong lời gọi tool.
+- **Yêu cầu chờ bạn.** Gate, câu hỏi, stuck report và một số quyết định chờ con người trả lời. Gate hiện thành một comment trên issue (hoặc trên pull request, với review và ship): trả lời bằng 👍, hoặc reply rồi 👍/👎. Câu hỏi, stuck report, amendment, decide/rule ask và legacy gate request được trả lời bằng comment `/livespec …`. Với adapter mặc định `in-session`, mỗi request còn hiện thành một dialog của pi ngay trong lời gọi tool.
 
 **Quy tắc nhanh:** khi agent dừng và card ghi "Wait for the human's answer to …", đó là lượt của bạn. Mọi việc khác agent tự làm được.
 
@@ -253,7 +253,7 @@ Mọi quyết định của con người đi theo cùng một vòng đời: agen
 
 | Adapter | Dùng khi | Bạn thấy gì | Cách trả lời |
 |---|---|---|---|
-| `in-session` (mặc định) | pi có UI (`hasUI`) | một dialog cho mỗi request trong pi TUI; select prompt ở RPC host và các mode khác | chọn một option rồi gửi ở **Review**; Esc được tính là **dismiss** |
+| `in-session` (mặc định) | pi có UI (`hasUI`) | một dialog cho mỗi request trong pi TUI; select prompt ở RPC host và các mode khác | chọn một option rồi gửi ở **Review**; Esc được tính là **dismiss**, trừ prose gate: Esc để gate chờ, trả lời trên forge |
 | `forge` | forge đã kết nối và ghi được | comment gate trên change issue hoặc pull request (trả lời bằng reaction), hoặc comment `request` (trả lời bằng lệnh `/livespec …`) | với gate, bấm 👍 hoặc reply rồi 👍/👎 trên comment gate |
 
 Chọn thứ tự trong `interaction.adapter` (ví dụ `[in-session, forge]`: dialog khi bạn đang ngồi ở bàn phím, issue khi không, và khi ở print mode). `/livespec doctor` cho biết adapter nào sẽ trả lời lúc này.
@@ -263,9 +263,10 @@ Chọn thứ tự trong `interaction.adapter` (ví dụ `[in-session, forge]`: d
 Tiêu đề dialog là tóm tắt request (các fact), rồi đến briefing (xem [Briefing và đề xuất](#briefing-và-đề-xuất)). Mỗi entry của menu có dạng `<label> — <description>`; entry được đề xuất đứng đầu và kết thúc bằng ` (Recommended)`. Với gate, menu gồm:
 
 1. **approve** (bị ẩn khi có waivable check đang fail; lúc đó dùng `waive`);
-2. **request changes**, rồi gõ những gì cần đổi;
-3. **dismiss**;
-4. các option bổ sung, ví dụ `waive`, kèm mô tả.
+2. **Answer on the forge** — 👍 hoặc 👎 trên comment gate, rồi quay lại (chỉ prose gate; đặt ngay sau entry được đề xuất, đứng đầu khi không có entry nào được đề xuất);
+3. **request changes**, rồi gõ những gì cần đổi;
+4. **dismiss**;
+5. các option bổ sung, ví dụ `waive`, kèm mô tả.
 
 Câu hỏi hiển thị 2 đến 4 đáp án ứng viên, **write my own answer** và **answer later (non-blocking)**. Chọn một ứng viên là trả lời bằng label của nó.
 
@@ -282,7 +283,7 @@ Trong pi TUI, request là một dialog với các tab **Decision** và **Review*
 - `←` / `→` đổi Difficulty; `e` sửa tags (Adjust units).
 - `PgUp` / `PgDn` cuộn fact và briefing.
 - `Enter` chọn (Decision), sang tab kế (Adjust units), gửi (Review); khi editor đang mở, lưu nó.
-- `Esc` hủy request (`dismissed`); khi editor đang mở, chỉ đóng editor.
+- `Esc` hủy request (`dismissed`); trên prose gate, Esc để gate chờ trên forge thay vì hủy. Khi editor đang mở, chỉ đóng editor.
 
 ### Briefing và đề xuất
 
