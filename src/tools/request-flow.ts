@@ -65,7 +65,7 @@ export async function dispatchRequest(
 		await afterForgeWrite(w.session, n);
 		return result;
 	}
-	const completion = await completeAnswer(sessionCompletionCtx(w.session, w.forge, w.pack, n, state.marked), request.record, result);
+	const completion = await completeAnswer(sessionCompletionCtx(w.session, w.forge, w.pack, n, state.marked, state.gateComments), request.record, result);
 	await afterForgeWrite(w.session, n);
 	return { status: "completed", answer: result, completion };
 }

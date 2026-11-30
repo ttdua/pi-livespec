@@ -7,12 +7,14 @@ import type { Git } from "../engine/git.ts";
 import type { Pack } from "../engine/pack-types.ts";
 import type { ChangeState, PhaseState } from "../engine/state-types.ts";
 import { phaseFromLabels } from "../engine/snapshot.ts";
-import { type MarkedComment, parseMarked } from "../forge/markers.ts";
+import { type MarkedComment, parseMarked, writeMarked } from "../forge/markers.ts";
 import type { Forge, Issue } from "../forge/types.ts";
 import type { AppendInput } from "../ledger/entry.ts";
+import type { GateCommentRef } from "../ledger/gate-records.ts";
 import type { Ledger } from "../ledger/index.ts";
 import { ledgerAsRecord, lastForgeRef } from "../ledger/merge.ts";
 import type { ShipContext, ShipInput } from "../ship/context.ts";
+import type { GateSurface } from "./gate-surface.ts";
 import type { AnswerData } from "./requests.ts";
 
 /** What completion needs; `root` is the repository root the checks read specs from. */
@@ -28,13 +30,22 @@ export type CompletionCtx = {
 	shipFor?: (state: ShipInput & Pick<ChangeState, "phase">) => Promise<ShipContext | { refused: string } | undefined>;
 	agentSkills?: string;
 	now: () => Date;
+	/** Own prose gate comments on every surface read with `marked`. */
+	gateComments: GateCommentRef[];
+	/** The surface a prose gate request's comment is on; undefined for a legacy request. */
+	surfaceOf(requestId: string): GateSurface | undefined;
+	/** Drops the comments cache entry of issue or pull request `n` after a write on it. */
+	invalidate?: (n: number) => Promise<void>;
 };
 
 /** One completion run: the context plus the own marked comments, kept current as the run writes. */
 export type Run = { ctx: CompletionCtx; marked: MarkedComment[] };
 
-/** The result of an apply module, written last by the dispatcher: a forge comment body or a ledger entry. */
-export type ResultRecord = { comment: string } | { entry: AppendInput };
+/**
+ * The result of an apply module, written last by the dispatcher: a forge comment body, a ledger entry, or a gate
+ * result (`id` = `<target>.<request id>`) that the record writer stores as a `gate` comment or a `gate-result` entry.
+ */
+export type ResultRecord = { comment: string } | { entry: AppendInput } | { gate: { id: string; data: Record<string, unknown> } };
 
 export type ApplyFn = (run: Run, record: AnswerData) => Promise<ResultRecord>;
 
@@ -56,9 +67,11 @@ export async function appendRecord(run: Run, input: AppendInput): Promise<void> 
 	run.marked.push(ledgerAsRecord(entry));
 }
 
-/** Writes an apply module's result: the comment is posted, the entry appended. */
+/** Writes an apply module's result as own records: the comment is posted, the entry appended, a gate result posted as a `gate` comment. */
 export function writeResult(run: Run, result: ResultRecord): Promise<void> {
-	return "comment" in result ? postComment(run, result.comment) : appendRecord(run, result.entry);
+	if ("comment" in result) return postComment(run, result.comment);
+	if ("gate" in result) return postComment(run, writeMarked("gate", result.gate.id, result.gate.data));
+	return appendRecord(run, result.entry);
 }
 
 /** True when an own marked comment of `kind` with `id` exists (and, when given, carries `request`). */

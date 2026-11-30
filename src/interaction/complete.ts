@@ -8,12 +8,13 @@ import { untrusted } from "../hooks/phase-card.ts";
 import type { Answered, RequestRecord } from "./approver.ts";
 import { applyAmend } from "./complete-amend.ts";
 import { applyDecide } from "./complete-decide.ts";
-import { type ApplyFn, type CompletionCtx, postComment, type Run, startRun, writeResult } from "./complete-effects.ts";
+import { type ApplyFn, type CompletionCtx, type Run, startRun } from "./complete-effects.ts";
 import { applyGate } from "./complete-gate.ts";
 import { applyQuestion } from "./complete-question.ts";
 import { applyStuck } from "./complete-stuck.ts";
 import { validateAnswer } from "./complete-validate.ts";
-import { type AnswerData, answerComment, readRequests } from "./requests.ts";
+import { ledgerWriter, settleGate, writerFor, writtenResult } from "./complete-writers.ts";
+import { type AnswerData, readRequests } from "./requests.ts";
 
 export type { CompletionCtx } from "./complete-effects.ts";
 export { validateAnswer } from "./complete-validate.ts";
@@ -82,14 +83,19 @@ export async function recordAnswer(run: Run, req: RequestRecord, ans: Answered):
 	const verdict = await validateAnswer(run.ctx, req, ans);
 	const record: AnswerData = { request: req, answer: ans, verdict: verdict.verdict };
 	if (verdict.verdict === "superseded") Object.assign(record, { reason: verdict.reason, reason_wrapped: true });
-	await postComment(run, answerComment(req.id, record));
+	await writerFor(run, req.id).answer(run, record);
 	return record;
 }
 
-/** Runs the effects of a recorded answer, then writes its result record last. */
+/**
+ * Runs the effects of a recorded answer, then writes its result record last. A prose gate whose result is
+ * already written (its settlement failed) is only settled.
+ */
 export async function applyAnswer(run: Run, record: AnswerData): Promise<Completion> {
-	const result = await applyFor(record.request.subject)(run, record);
-	await writeResult(run, result);
+	const writer = writerFor(run, record.request.id);
+	const written = writer === ledgerWriter ? await writtenResult(run, record.request.id) : undefined;
+	if (written !== undefined) await settleGate(run, written);
+	else await writer.result(run, await applyFor(record.request.subject)(run, record));
 	return summary(record);
 }
 

@@ -35,7 +35,7 @@ async function stateNow(ctx: CompletionCtx, issue: Issue): Promise<ChangeState> 
 		change,
 		sections: sectionPresence(issue.body, change),
 		...facts,
-		gateComments: [],
+		gateComments: ctx.gateComments,
 		git: git.git,
 		stale: false,
 		readOnly: false,

@@ -9,6 +9,7 @@ import type { CachedForge } from "../forge/cache.ts";
 import type { MarkedComment } from "../forge/markers.ts";
 import type { Comment } from "../forge/types.ts";
 import type { Session } from "../hooks/session.ts";
+import type { GateCommentRef } from "../ledger/gate-records.ts";
 import { readOwnRecords } from "../ledger/records.ts";
 import { type CompletionCtx, completeAnswer, finishApplying } from "./complete.ts";
 import { matchCommands } from "./forge-match.ts";
@@ -30,7 +31,7 @@ function pollTarget(session: Session): Target | undefined {
 	return { session, forge, pack: session.pack.pack, state: card.state };
 }
 
-type Fresh = { comments: Comment[]; marked: MarkedComment[] };
+type Fresh = { comments: Comment[]; marked: MarkedComment[]; gateComments: GateCommentRef[] };
 
 /** Drops the comments cache, reads the issue's comments from the forge and merges the own ones with the ledger. */
 async function readFresh(t: Target): Promise<Fresh> {
@@ -42,35 +43,36 @@ async function readFresh(t: Target): Promise<Fresh> {
 		return t.forge.listComments(pull);
 	};
 	const own = await readOwnRecords(t.forge, t.session.ledger, n, { comments, login, surfaceComments });
-	return { comments, marked: own.records };
+	return { comments, marked: own.records, gateComments: own.gateComments };
 }
 
-function completionCtx(t: Target, marked: MarkedComment[]): CompletionCtx {
-	return sessionCompletionCtx(t.session, t.forge, t.pack, t.state.issue.number, marked);
+function completionCtx(t: Target, fresh: Pick<Fresh, "marked" | "gateComments">): CompletionCtx {
+	return sessionCompletionCtx(t.session, t.forge, t.pack, t.state.issue.number, fresh.marked, fresh.gateComments);
 }
 
 async function finishAll(t: Target): Promise<void> {
-	const { marked } = await readFresh(t);
-	if (readRequests(marked).applying.length === 0) return;
-	const finished = await finishApplying(completionCtx(t, marked));
+	const fresh = await readFresh(t);
+	if (readRequests(fresh.marked).applying.length === 0) return;
+	const finished = await finishApplying(completionCtx(t, fresh));
 	for (const e of finished.errors) t.session.record(STEP, e);
 }
 
 /** Matches commands to pending requests and completes each match; returns the ignored-command warnings. */
 async function answerPending(t: Target): Promise<string[]> {
-	const { comments, marked } = await readFresh(t);
+	const fresh = await readFresh(t);
+	const { comments, marked } = fresh;
 	const pending = readRequests(marked).pending;
 	if (pending.length === 0) return [];
 	const { perms, warnings } = await readPermissions(t.forge, commandAuthors(comments, pending));
 	const result = matchCommands(pending, comments, perms, { marked });
-	let current = marked;
+	let current: Fresh = fresh;
 	for (const match of result.matches) {
 		try {
 			await completeAnswer(completionCtx(t, current), match.request.data, match.answer);
 		} catch (error) {
 			t.session.record(STEP, error);
 		}
-		current = (await readFresh(t)).marked;
+		current = await readFresh(t);
 	}
 	return [...warnings, ...result.warnings];
 }

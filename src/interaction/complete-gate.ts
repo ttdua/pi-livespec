@@ -1,12 +1,11 @@
 // Applying a gate answer (design D7): overrides on an approved plan gate, a
-// `stale` comment on changes requested, then the `gate` result comment, which
-// the dispatcher writes last. The phase advance is derived by `nextStep`.
+// `stale` comment on changes requested, then the gate result, which the
+// dispatcher's record writer writes last. The phase advance is derived by `nextStep`.
 
 import { parseChange } from "../core/change.ts";
 import { unitDigest } from "../core/digest.ts";
 import { gateEffects } from "../engine/gates.ts";
 import { validApproval } from "../engine/locks.ts";
-import { writeMarked } from "../forge/markers.ts";
 import type { AdapterName, Answered, GateSnapshot, RequestRecord } from "./approver.ts";
 import { type ApplyFn, phasesAfter, postOnce, readIssue, type Run } from "./complete-effects.ts";
 import { applyOverrides } from "./complete-overrides.ts";
@@ -33,11 +32,6 @@ export type GateCommentInput = {
 	requirements?: Record<string, string>;
 	requirementScope?: string[];
 };
-
-/** The `gate` result comment, id `<phase|gate>.<request id | self-<base36 ms>>`. */
-export function gateComment(id: string, g: GateCommentInput): string {
-	return writeMarked("gate", `${g.target}.${id}`, gateResultFields(g));
-}
 
 /** The data of a gate result, as the `gate` comment and the `gate-result` ledger entry hold it. */
 export function gateResultFields(g: GateCommentInput): Record<string, unknown> {
@@ -108,5 +102,6 @@ export const applyGate: ApplyFn = async (run, record: AnswerData) => {
 		if (snapshot.requirements !== undefined) input.requirements = snapshot.requirements;
 		if (snapshot.requirement_scope !== undefined) input.requirementScope = snapshot.requirement_scope;
 	}
-	return { comment: gateComment(request.id, input) };
+	// The record writer stores it: an own `gate` comment for a legacy request, a `gate-result` entry for a prose gate.
+	return { gate: { id: `${target}.${request.id}`, data: gateResultFields(input) } };
 };
