@@ -13,6 +13,7 @@ import type { Answered, RequestRecord } from "./approver.ts";
 import { type Completion, completeAnswer, supersedeAnswer } from "./complete.ts";
 import { readPermissions } from "./forge-permissions.ts";
 import { type GateWaiting, readGateAnswer, replyCandidates } from "./gate-answer.ts";
+import { PROSE_GATE_WARNING } from "./forge-match.ts";
 import { isProseRequest } from "./gate-surface.ts";
 import { recommendedChoice } from "./gate-text.ts";
 import { completionCtx, type Fresh, listFresh, type PollTarget, readFresh } from "./poll-read.ts";
@@ -169,6 +170,24 @@ async function pollGate(t: PollTarget, fresh: Fresh, gate: PendingGate, quietMs:
 	return readAnswer(t, fresh, gate, quietMs, backing.comment, backing.comments);
 }
 
+// --- commands on a pull request gate ------------------------------------------------------
+
+const COMMAND_PREFIX = "/livespec ";
+
+/**
+ * Warnings for `/livespec …` commands posted on the pull request of a pending prose gate, after its gate comment: commands
+ * never answer a prose gate (the poll matches the issue's comments only), so the human is told to react instead.
+ */
+export function pullCommandWarnings(fresh: Fresh, gates: { posted: GateRequestData }[]): string[] {
+	return gates.flatMap(({ posted }) => {
+		const comments = fresh.surfaces.get(posted.surface.number);
+		if (posted.surface.kind !== "pull" || comments === undefined) return [];
+		const at = comments.findIndex((c) => c.id === posted.comment);
+		const commands = at === -1 ? [] : comments.slice(at + 1).filter((c) => c.body.trimStart().startsWith(COMMAND_PREFIX) && !c.author.endsWith("[bot]"));
+		return commands.map((c) => `ignored /livespec comment ${c.id} by ${c.author}: ${PROSE_GATE_WARNING}`);
+	});
+}
+
 // --- entry points ----------------------------------------------------------------------
 
 /** The gate quiet period of the session's config, in milliseconds. */
@@ -181,7 +200,9 @@ export const quietMsOf = (t: PollTarget): number => gateQuietMinutes(t.session.c
 export async function pollProseGates(t: PollTarget): Promise<string[]> {
 	let fresh = await readFresh(t);
 	const warnings: string[] = [];
-	for (const gate of await pendingGates(t, fresh)) {
+	const gates = await pendingGates(t, fresh);
+	warnings.push(...pullCommandWarnings(fresh, gates));
+	for (const gate of gates) {
 		try {
 			const read = await pollGate(t, fresh, gate, quietMsOf(t));
 			warnings.push(...read.warnings);

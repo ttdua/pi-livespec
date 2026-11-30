@@ -567,3 +567,20 @@ describe("prose gate poll on the pull request", () => {
 		expect((await h.world.commentBodyOf(h.posted.commentId)).split("\n")[1]).toBe("## ⚪ Ship gate — superseded");
 	});
 });
+
+describe("commands on a pull request prose gate", () => {
+	test("a /livespec command on the pull request of a pending gate gets the reaction warning", async () => {
+		const h = await toolHarness({ branch: CHANGE_BRANCH });
+		const n = await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(h.head), labels: DEFINE_LABELS });
+		const pull = await h.world.seedPullRequest({ head: CHANGE_BRANCH });
+		const gate = await h.world.forge.createComment(pull, "<!-- livespec:gate:define.fffffff -->\n## 🚦 Define gate — waiting for you");
+		const request = { id: "gate-define.1", kind: "gate", subject: "gate:define", mode: "blocking", head_sha: h.head, snapshot: { target: "define", failingWaivable: [] }, summary: "s" };
+		await h.session.ledger.append(n, { kind: "gate-request", id: `define.${request.id}`, data: { request, surface: { kind: "pull", number: pull }, comment: gate.id } });
+		await h.world.setPermission("alice", "write");
+		const command = await h.world.postComment(pull, "alice", "/livespec approve");
+		await h.session.refresh();
+		await pollApprovals(h.session);
+		expect(h.session.commandWarnings.join("\n")).toContain(`ignored /livespec comment ${command} by alice: answer with 👍 or 👎 on the gate comment`);
+		expect(await gateLedger({ ...h, n }, "gate-answer")).toEqual([]);
+	});
+});
