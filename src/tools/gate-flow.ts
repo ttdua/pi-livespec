@@ -59,8 +59,10 @@ async function forgeAnswerNow(w: WriteContext, state: ChangeState, requestId: st
 async function completeInSession(w: WriteContext, state: ChangeState, request: ApprovalRequest, answer: Answered): Promise<Dispatched> {
 	const t = target(w, state);
 	const { pending, fresh } = await stillPending(t, request.record.id);
-	if (!pending) return { status: "answered-elsewhere", message: `The ${request.subject} gate was already answered on the forge; the in-session answer was not recorded.` };
-	return { status: "completed", answer, completion: await completeAnswer(completionCtx(t, fresh), request.record, answer) };
+	const elsewhere: Dispatched = { status: "answered-elsewhere", message: `The ${request.subject} gate was already answered on the forge; the in-session answer was not recorded.` };
+	if (!pending) return elsewhere;
+	const completion = await completeAnswer(completionCtx(t, fresh), request.record, answer);
+	return completion.lost === true ? elsewhere : { status: "completed", answer, completion };
 }
 
 /** The refusal of a gate bound for a pull request that is not the change's own open one (same conditions as the other pull request writers); undefined for the issue or a valid pull request. */

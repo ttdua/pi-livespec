@@ -23,7 +23,7 @@ export { validateAnswer } from "./complete-validate.ts";
  * `result` is display text; every part that comes from the forge or the human (by, reason, choice, notes,
  * answer, changed requirement) is wrapped as untrusted.
  */
-export type Completion = { status: "completed" | "superseded"; result: string };
+export type Completion = { status: "completed" | "superseded"; result: string; lost?: true };
 
 const APPLY_BY_PREFIX: [prefix: string, apply: ApplyFn][] = [
 	["gate:", applyGate],
@@ -78,6 +78,9 @@ function summary(record: AnswerData): Completion {
 	return { status: "completed", result: [head, ...humanLines(answer)].join("\n") };
 }
 
+/** The summary of the answer that won, marked `lost`: this session's answer was not recorded. */
+const lostTo = (winner: AnswerData): Completion => ({ ...summary(winner), lost: true });
+
 /** A recorded answer and whether this run recorded it; a lost one belongs to another session, which applies it. */
 export type Recorded = { record: AnswerData; won: boolean };
 
@@ -116,7 +119,7 @@ export async function supersedeAnswer(ctx: CompletionCtx, req: RequestRecord, an
 	const recorded = recordedAnswer(run, req.id);
 	if (recorded !== undefined) return applyAnswer(run, recorded);
 	const { record, won } = await recordFirst(run, { request: req, answer: ans, verdict: "superseded", reason, reason_wrapped: true });
-	return won ? applyAnswer(run, record) : summary(record);
+	return won ? applyAnswer(run, record) : lostTo(record);
 }
 
 /** Completes one answer; an answer already recorded for the request is finished without validation. */
@@ -125,7 +128,7 @@ export async function completeAnswer(ctx: CompletionCtx, req: RequestRecord, ans
 	const known = recordedAnswer(run, req.id);
 	if (known !== undefined) return applyAnswer(run, known);
 	const { record, won } = await recordAnswer(run, req, ans);
-	return won ? applyAnswer(run, record) : summary(record);
+	return won ? applyAnswer(run, record) : lostTo(record);
 }
 
 export type FinishResult = { finished: Completion[]; errors: string[] };

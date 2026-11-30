@@ -26,6 +26,8 @@ export interface MarkedComment {
 	stored?: "gate-request" | "gate-answer" | "gate-result";
 	/** The `entryVersion` of the ledger entry a projected record came from, kept because the projection reshapes `data`. */
 	version?: string;
+	/** The ledger `seq` of the entry a projected gate record came from; the first `gate-answer` by it wins. */
+	seq?: number;
 	/** Where a projected `gate-request` says its gate comment lives (surface and comment id); set by the gate projection alone. */
 	gate?: { surface: { kind: "issue" | "pull"; number: number }; comment: string };
 }

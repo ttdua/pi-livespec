@@ -503,7 +503,7 @@ describe("prose gate poll", () => {
 		await h.world.deleteCommentBehindBack(gate.comment);
 		await h.session.comments?.invalidate(h.n);
 		await pollNow(h);
-		expect(h.session.commandWarnings.join("\n")).toContain("gate comment of define is missing");
+		expect(h.session.commandWarnings.join("\n")).toContain("gate comment of define is missing or no longer a gate comment");
 		const [answer] = await gateLedger(h, "gate-answer");
 		expect(answer).toMatchObject({ verdict: "superseded" });
 		expect(await phaseLabelsOf(h, h.n)).toEqual(["livespec:phase/define"]);
@@ -521,6 +521,22 @@ describe("prose gate poll", () => {
 		await pollNow(h);
 		expect((await gateLedger(h, "gate-answer"))[0]).toMatchObject({ verdict: "superseded" });
 		expect(await phaseLabelsOf(h, h.n)).toEqual(["livespec:phase/define"]);
+	});
+
+	test("a gate comment already settled is invalid: superseded by livespec, its reactions never read", async () => {
+		let reactionReads = 0;
+		const h = await proseDefine({ forge: (world) => new Proxy(world.forge, { get: (target, prop, receiver) => (prop === "listReactions" && reactionReads++, Reflect.get(target, prop, receiver)) }) });
+		const gate = await latestGateRequest(h, "define");
+		const body = await h.world.commentBodyOf(gate.comment);
+		await h.world.editCommentBehindBack(gate.comment, body.replace("## 🚦 Define gate — waiting for you", "## ✅ Define gate — approved"));
+		await h.world.seedReaction(gate.comment, { content: "+1", author: "alice", createdAt: "2000-01-01T00:00:00.000Z" });
+		await h.session.comments?.invalidate(h.n);
+		reactionReads = 0;
+		await pollNow(h);
+		expect(reactionReads).toBe(0);
+		expect((await gateLedger(h, "gate-answer"))[0]).toMatchObject({ verdict: "superseded", answer: { by: "livespec", outcome: "dismissed" } });
+		expect(await phaseLabelsOf(h, h.n)).toEqual(["livespec:phase/define"]);
+		expect(h.session.commandWarnings.join("\n")).toContain("missing or no longer a gate comment");
 	});
 
 	test("an unreadable surface waits with a warning and records nothing", async () => {

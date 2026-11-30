@@ -607,6 +607,7 @@ The agent cannot write `.pi/livespec/`; edit it yourself. Local caches (`~/.pi/a
 | `spec_gate` refuses naming `interaction.adapter` | no adapter is available: in print mode add `forge` to the chain |
 | My 👍 did nothing | the reaction is not from an account with write access, it is still inside the quiet period (wait; reacting again can remove your vote), the gate was superseded (a new commit or a phase move; ask the agent to request it again), or it came after the gate settled (the title shows ✅, ✏️ or ⚪). The card shows the reason |
 | My `/livespec approve` did nothing | it was posted before the request, by an account without write access, was ambiguous, or `approve` was used while a waivable check fails (`choose waive`). The card shows the reason |
+| Two gates or two answers conflict | do not answer or request the same gate from two machines at the same time; livespec only guards sessions that share a clone. Settle it by requesting the gate again |
 | Approval recorded as `superseded` | `HEAD`, the issue body or the tree changed after the request. Ask the agent to request the gate again |
 | Forge writes blocked / read-only | doctor shows the account state. Log in with `gh`/`tea`, or switch with `/livespec account <name>` |
 | Unit `BLOCKED` | attempts exhausted; answer the stuck report |

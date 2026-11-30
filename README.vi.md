@@ -609,6 +609,7 @@ Agent không thể ghi vào `.pi/livespec/`; bạn tự sửa. Cache cục bộ 
 | `spec_gate` từ chối và nêu `interaction.adapter` | không có adapter nào khả dụng: ở print mode hãy thêm `forge` vào chain |
 | 👍 của tôi không có tác dụng | reaction không đến từ tài khoản có quyền write, vẫn nằm trong quiet period (cứ chờ; bấm lại có thể xóa phiếu của bạn), gate đã bị superseded (commit mới hoặc phase đã đổi; bảo agent request lại), hoặc bấm sau khi gate đã settle (title hiện ✅, ✏️ hoặc ⚪). Card hiển thị lý do |
 | `/livespec approve` của tôi không có tác dụng | comment được đăng trước request, bởi tài khoản không có quyền write, bị mơ hồ, hoặc dùng `approve` khi có waivable check fail (`choose waive`). Card hiển thị lý do |
+| Hai gate hoặc hai câu trả lời xung đột | đừng trả lời hay request cùng một gate từ hai máy cùng lúc; livespec chỉ bảo vệ các session dùng chung một clone. Request gate lại để xử lý |
 | Approval bị ghi là `superseded` | `HEAD`, body issue hoặc tree đã thay đổi sau request. Bảo agent request gate lại |
 | Ghi forge bị chặn / chế độ read-only | doctor cho biết trạng thái tài khoản. Đăng nhập bằng `gh`/`tea`, hoặc đổi bằng `/livespec account <name>` |
 | Unit bị `BLOCKED` | đã hết số lần thử; hãy trả lời stuck report |

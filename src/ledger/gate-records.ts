@@ -59,6 +59,11 @@ export function decodeGateRequest(data: unknown): GateRequestData | undefined {
 /** The decoded `gate-request` entries of a ledger read, in ledger order. */
 export const gateRequests = (entries: LedgerEntry[]): GateRequestData[] => entries.flatMap((e) => (e.kind === "gate-request" ? (decodeGateRequest(e.data) ?? []) : []));
 
+/** The `gate-answer` of one request that wins: the lowest ledger `seq`, the earlier one in the list on a tie. One rule for the record readers and the writers. */
+export function firstGateAnswer<T extends { seq?: number }>(a: T | undefined, b: T): T {
+	return a === undefined || (b.seq ?? Infinity) < (a.seq ?? Infinity) ? b : a;
+}
+
 /** True for the three ledger kinds this module projects. */
 export const isGateKind = (kind: string): kind is NonNullable<MarkedComment["stored"]> => kind === "gate-request" || kind === "gate-answer" || kind === "gate-result";
 
@@ -73,6 +78,7 @@ function record(e: LedgerEntry, kind: string, id: string, data: unknown, gate?: 
 		createdAt: e.at,
 		stored: e.kind as NonNullable<MarkedComment["stored"]>,
 		version: entryVersion(e),
+		seq: e.seq,
 		...(gate === undefined ? {} : { gate }),
 		...(e.from === undefined ? {} : { from: e.from }),
 		...(e.after === undefined ? {} : { after: e.after }),

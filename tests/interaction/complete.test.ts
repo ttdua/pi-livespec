@@ -88,7 +88,7 @@ async function markedOf(f: Fixture): Promise<MarkedComment[]> {
 
 async function ctxOf(f: Fixture, forge: Forge = f.world.forge, ledger: Ledger = createLedger(defaultGitExec, f.root), invalidate?: (n: number) => Promise<void>): Promise<CompletionCtx> {
 	const own = await ownOf(f);
-	const ctx: CompletionCtx = { forge, ledger, git: f.git, pack: f.pack, issue: f.n, marked: own.records, root: f.root, agentSkills: AGENT_SKILLS, now: () => new Date(AT), gateComments: own.gateComments, surfaceOf: surfaceFrom(own.records, own.gateComments) };
+	const ctx: CompletionCtx = { forge, ledger, git: f.git, pack: f.pack, issue: f.n, marked: own.records, root: f.root, agentSkills: AGENT_SKILLS, now: () => new Date(AT), gateComments: own.gateComments, surfaceOf: surfaceFrom(own.records) };
 	if (invalidate !== undefined) ctx.invalidate = invalidate;
 	return ctx;
 }
@@ -1050,6 +1050,21 @@ describe("prose gate first answer wins", () => {
 		expect(outcomes.map((o) => o.result.includes(won))).toEqual([true, true]);
 		expect(outcomes.every((o) => o.status === "completed")).toBe(true);
 		expect((await gateEntries(f, "gate-result"))[0]?.data).toMatchObject({ outcome: won });
+	});
+
+	test("the ledger is fetched before the conditional answer append, and an in-session loser is told", async () => {
+		const f = await fixture("define");
+		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
+		await postProse(f, record);
+		const real = ledgerOf(f);
+		const calls: string[] = [];
+		const watched: Ledger = { ...real, sync: async (n) => (calls.push("sync"), real.sync(n)), append: async (n, input) => (calls.push(`append ${input.kind}`), real.append(n, input)) };
+		await completeAnswer(await ctxOf(f, undefined, watched), record, answer({ outcome: "approved", by: "alice" }));
+		expect(calls.indexOf("sync")).toBeGreaterThanOrEqual(0);
+		expect(calls.indexOf("sync")).toBeLessThan(calls.indexOf("append gate-answer"));
+		const lost = await completeAnswer(await ctxOf(f), record, answer({ outcome: "changes_requested", by: "bob", notes: "x" }));
+		expect(lost.result).toContain("approved");
+		expect(lost.lost).toBe(true);
 	});
 
 	test("readRequests agrees on the first answer by ledger order", async () => {

@@ -3,7 +3,7 @@
 // every other request keeps the own `answer` comment and result record of before.
 
 import type { Comment } from "../forge/types.ts";
-import { type GateAnswerData, type GateCommentRef, type GateRequestData, isObject, projectGateEntry } from "../ledger/gate-records.ts";
+import { type GateAnswerData, type GateCommentRef, type GateRequestData, firstGateAnswer, isObject, projectGateEntry } from "../ledger/gate-records.ts";
 import { type AppendInput, type LedgerEntry, LedgerError } from "../ledger/entry.ts";
 import { lastForgeRef } from "../ledger/merge.ts";
 import { parseGateComment } from "../forge/markers.ts";
@@ -53,11 +53,12 @@ function gateAnswerData(data: AnswerData): GateAnswerData {
 	return { ...data, answer, ...(replies === undefined ? {} : { replies }), ...(reactors === undefined ? {} : { reactors }) };
 }
 
-/** The gate ledger entries of request `id`: its `gate-request`, `gate-answer` and `gate-result`, when present. */
+/** The gate ledger entries of request `id`: its `gate-request`, first `gate-answer` (lowest `seq`) and `gate-result`, when present. */
 async function gateEntries(run: Run, id: string): Promise<{ request?: GateRequestData; answer?: GateAnswerData; result?: GateResultData }> {
 	const { entries } = await run.ctx.ledger.read(run.ctx.issue);
-	const data = (kind: string) => entries.find((e) => e.kind === kind && isObject(e.data) && requestIdOf(e.data) === id)?.data;
-	return { request: data("gate-request") as GateRequestData | undefined, answer: data("gate-answer") as GateAnswerData | undefined, result: data("gate-result") as GateResultData | undefined };
+	const of = (kind: string) => entries.filter((e) => e.kind === kind && isObject(e.data) && requestIdOf(e.data) === id);
+	const answer = of("gate-answer").reduce<LedgerEntry | undefined>((first, e) => firstGateAnswer(first, e), undefined);
+	return { request: of("gate-request")[0]?.data as GateRequestData | undefined, answer: answer?.data as GateAnswerData | undefined, result: of("gate-result")[0]?.data as GateResultData | undefined };
 }
 
 function requestIdOf(d: Record<string, unknown>): unknown {
@@ -79,6 +80,8 @@ function proseResult(data: Record<string, unknown>, answer: GateAnswerData | und
 /** Prose gate records: `gate-answer` and `gate-result` ledger entries, then the gate comment settled. */
 export const ledgerWriter: RecordWriter = {
 	async answer(run, data) {
+		// Best effort: another clone's answer is seen only when fetched; two machines answering at once are the user's responsibility.
+		await run.ctx.ledger.sync(run.ctx.issue).catch(() => undefined);
 		try {
 			const entry = await appendGate(run, "gate-answer", `${targetOf(data)}.${data.request.id}`, gateAnswerData(data), answeredIn(data.request.id));
 			pushProjected(run, entry, run.ctx.gateComments);

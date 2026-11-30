@@ -482,11 +482,31 @@ describe("postGate", () => {
 		expect((await g.world.forge.listComments(g.n)).map((c) => c.id)).toEqual([orphan.id, posted.commentId]);
 	});
 
-	test("a young gate comment of another target is a gate being posted: it is not touched and the new one is refused", async () => {
+	test("an own gate comment of another target that no gate-request names is an orphan: settled, then the new gate posts", async () => {
 		const g = await gateSetup();
 		const other = await g.world.forge.createComment(g.n, "<!-- livespec:gate:plan.1234567 -->\n## 🚦 Plan gate — waiting for you\nbody");
-		await expect(postGate(g.world.forge, g.ledger, await stateOf(g), approval({ subject: "gate:define" }))).rejects.toBeInstanceOf(DuplicateRequestError);
-		expect(await g.world.commentBodyOf(other.id)).toContain("🚦 Plan gate");
+		const posted = await postGate(g.world.forge, g.ledger, await stateOf(g), approval({ subject: "gate:define" }));
+		expect(await g.world.commentBodyOf(other.id)).toContain("## ⚪ Plan gate — superseded");
+		expect((await g.world.forge.listComments(g.n)).map((c) => c.id)).toEqual([other.id, posted.commentId]);
+	});
+
+	test("the ledger is fetched before the pending gate is decided", async () => {
+		const g = await gateSetup();
+		const calls: string[] = [];
+		const watched = { ...g.ledger, sync: async (n: number) => (calls.push("sync"), g.ledger.sync(n)), read: async (n: number) => (calls.push("read"), g.ledger.read(n)) };
+		await postGate(g.world.forge, watched, await stateOf(g), approval({ subject: "gate:define" }));
+		expect(calls.slice(0, 2)).toEqual(["sync", "read"]);
+	});
+
+	test("a gate already answered in the ledger no longer holds the surface, even for a stale state", async () => {
+		const g = await gateSetup();
+		const stale = await stateOf(g);
+		const first = approval({ subject: "gate:define", now: new Date("2026-01-01T00:00:00.000Z") });
+		await postGate(g.world.forge, g.ledger, stale, first);
+		const answered = { status: "answered", outcome: "approved", notes: "", by: "alice", at: "t", adapter: "forge" };
+		await g.ledger.append(g.n, { kind: "gate-answer", id: `define.${first.id}`, data: { request: first.record, answer: answered, verdict: "valid" } });
+		const second = approval({ subject: "gate:new-dependency", now: new Date("2026-01-01T00:00:05.000Z") });
+		await expect(postGate(g.world.forge, g.ledger, stale, second)).resolves.toMatchObject({ surface: { kind: "issue", number: g.n } });
 	});
 
 	test("a pending prose gate on the surface refuses and names it", async () => {
@@ -506,15 +526,26 @@ describe("postGate", () => {
 		const g = await gateSetup();
 		const stale = await stateOf(g);
 		const first = approval({ subject: "gate:define", now: new Date("2026-01-01T00:00:00.000Z") });
-		const second = approval({ subject: "gate:new-dependency", now: new Date("2026-01-01T00:00:05.000Z") });
-		// Both sessions read a state with no pending gate; the first posts, then the second posts from its stale state.
-		const posted = await postGate(g.world.forge, g.ledger, stale, first);
-		const refusal = postGate(g.world.forge, g.ledger, stale, second);
+		const second = approval({ subject: "gate:define", now: new Date("2026-01-01T00:00:05.000Z") });
+		// Session B has decided to post (ledger empty, no orphan) when session A posts and records its gate, right before B writes its comment.
+		let posted: { commentId: string } | undefined;
+		const sessionB = new Proxy(g.world.forge, {
+			get: (target, prop, receiver) =>
+				prop === "createComment"
+					? async (...args: Parameters<Forge["createComment"]>) => {
+							posted ??= await postGate(g.world.forge, g.ledger, stale, first);
+							return target.createComment(...args);
+						}
+					: Reflect.get(target, prop, receiver),
+		});
+		const refusal = postGate(sessionB, g.ledger, stale, second);
 		await expect(refusal).rejects.toBeInstanceOf(DuplicateRequestError);
-		await expect(refusal).rejects.toThrow(/another gate is pending/);
+		await expect(refusal).rejects.toThrow(first.id);
+		await expect(refusal).rejects.toThrow(/at the same time/);
 		const comments = await g.world.forge.listComments(g.n);
 		expect(comments).toHaveLength(2);
-		expect(comments[0]?.id).toBe(posted.commentId);
+		expect(comments[0]?.id).toBe(posted?.commentId);
+		expect(comments[0]?.body).toContain("🚦");
 		expect(comments[1]?.body).toContain("Superseded: another gate is pending");
 		expect((await g.ledger.read(g.n)).entries.filter((e) => e.kind === "gate-request")).toHaveLength(1);
 	});

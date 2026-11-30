@@ -54,12 +54,10 @@ const titleLine = (target: string, state: GateTitleState): string => `## ${STATE
 
 // --- findings (F rows) ----------------------------------------------------------------------
 
+/** The row groups in the order the table shows them (phase-gates "Prose gate comment"): confirmation items, behavior conclusions, subagent findings. */
 const FINDING_HEADERS = [CONFIRMATION_HEADING, BEHAVIOR_HEADING, FINDINGS_HEADING];
 
 type Payload = { rows: string[]; rest: string };
-
-/** The row groups in the order the table shows them (phase-gates "Prose gate comment"): confirmation items, behavior conclusions, subagent findings. */
-const FINDING_HEADERS_ORDER = [CONFIRMATION_HEADING, BEHAVIOR_HEADING, FINDINGS_HEADING];
 
 /** One block split into its finding items (`- ` lines with indented or plain continuation lines) and the lines that stay in `rest`. */
 type BlockParts = { items: string[]; rest: string[] };
@@ -88,7 +86,7 @@ function partsOf(block: string): BlockParts {
 
 /** Splits the gate summary into the items a human must weigh (ship confirmations, behavior conclusions, subagent findings) and the rest, which keeps the rebuttals. */
 function splitPayload(summary: string): Payload {
-	const grouped = new Map<string, string[]>(FINDING_HEADERS_ORDER.map((h) => [h, []]));
+	const grouped = new Map<string, string[]>(FINDING_HEADERS.map((h) => [h, []]));
 	const rest: string[] = [];
 	for (const block of summary.split(/\n{2,}/)) {
 		const header = FINDING_HEADERS.find((h) => block.startsWith(h));
@@ -101,7 +99,7 @@ function splitPayload(summary: string): Payload {
 		if (parts.rest.length > 0) rest.push(parts.rest.join("\n"));
 	}
 	// By group, not by appearance: a payload built in another order still lists confirmations first and findings last.
-	return { rows: FINDING_HEADERS_ORDER.flatMap((h) => grouped.get(h) ?? []), rest: rest.join("\n\n") };
+	return { rows: FINDING_HEADERS.flatMap((h) => grouped.get(h) ?? []), rest: rest.join("\n\n") };
 }
 
 function findingsTable(failing: string[], rows: string[]): string[] {

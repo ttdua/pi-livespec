@@ -18,7 +18,7 @@ export function agentSkillsOf(session: Pick<Session, "activeTree">): string | un
 }
 
 /** The surface a prose gate request's comment is on, as its `gate-request` names it; undefined for a legacy request. */
-export function surfaceFrom(marked: MarkedComment[], _gateComments?: GateCommentRef[]): (requestId: string) => GateSurface | undefined {
+export function surfaceFrom(marked: MarkedComment[]): (requestId: string) => GateSurface | undefined {
 	return (requestId) => requestedSurface(marked, requestId);
 }
 
@@ -37,7 +37,7 @@ export function sessionCompletionCtx(session: Session, forge: Forge, pack: Pack,
 		root: session.cwd,
 		now: () => new Date(),
 		gateComments,
-		surfaceOf: surfaceFrom(marked, gateComments),
+		surfaceOf: surfaceFrom(marked),
 		invalidate: async (n) => session.comments?.invalidate(n),
 	};
 	ctx.shipFor = (state) => shipFor(session, state);

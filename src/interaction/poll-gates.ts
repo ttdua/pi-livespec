@@ -158,7 +158,7 @@ async function backingOf(t: PollTarget, fresh: Fresh, gate: PendingGate): Promis
 	if (comment === undefined) return { kind: "invalid", reason: `the gate comment ${gate.posted.comment} no longer exists` };
 	const { login } = await t.forge.whoami();
 	const parsed = comment.author === login ? parseGateComment(comment.body) : null;
-	if (parsed === null || parsed.target !== gate.target) return { kind: "invalid", reason: `comment ${comment.id} is no longer an own ${gate.target} gate comment` };
+	if (parsed === null || parsed.target !== gate.target || parsed.state !== "pending") return { kind: "invalid", reason: `comment ${comment.id} is no longer a pending own ${gate.target} gate comment` };
 	return { kind: "ok", comment, comments };
 }
 
@@ -167,7 +167,7 @@ async function pollGate(t: PollTarget, fresh: Fresh, gate: PendingGate, quietMs:
 	if (reason !== undefined) return supersede(t, fresh, gate, reason);
 	const backing = await backingOf(t, fresh, gate);
 	if (backing.kind === "unread") return { warnings: [backing.warning] };
-	if (backing.kind === "invalid") return { ...(await supersede(t, fresh, gate, backing.reason)), warnings: [`gate comment of ${gate.target} is missing: ${backing.reason}; request the gate again`] };
+	if (backing.kind === "invalid") return { ...(await supersede(t, fresh, gate, backing.reason)), warnings: [`gate comment of ${gate.target} is missing or no longer a gate comment: ${backing.reason}; request the gate again`] };
 	return readAnswer(t, fresh, gate, quietMs, backing.comment, backing.comments);
 }
 
