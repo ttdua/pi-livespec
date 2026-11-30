@@ -105,7 +105,7 @@ describe("initiatives and discovered dependencies", () => {
 		// An approval cannot be given while a waivable check fails; the completion-superseded path is covered by
 		// tests/interaction/complete.test.ts and tests/tools/spec-gate.test.ts "Over the unit limit".
 		// Nine units exceed max_units 8: the human is not offered approve, and the gate does not pass.
-		const pick = { current: "approve" };
+		const pick = { current: "dismiss" };
 		const h = await plannedChange(pick, 9);
 		ok(await h.call("spec_gate", { target: "plan", briefing: WAIVE_BRIEFING }), "plan gate over the limits");
 		const offered = (h.ctx.ui.select.mock.calls[0]?.[1] ?? []) as string[];
@@ -115,6 +115,7 @@ describe("initiatives and discovered dependencies", () => {
 		expect(await phaseOf(h)).toEqual(["livespec:phase/plan"]);
 
 		// change_split moves U9 into a new change; eight units remain and the plan gate is approved.
+		pick.current = "approve";
 		ok(await h.call("change_split", { issue: h.n, units: ["U9"], into: "per-ip-cap-extra" }), "change_split");
 		expect(parseChange(await h.world.bodyOf(h.n)).units.map((u) => u.id)).toEqual(["U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8"]);
 		const split = await titled(h, "per-ip-cap-extra");

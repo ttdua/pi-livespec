@@ -9,4 +9,6 @@ import type { Verdict } from "../flow-result.ts";
 export type DialogFactory<T> = (tui: TUI, theme: Theme, keybindings: KeybindingsManager, done: (result: T) => void) => Component;
 
 /** What the dialog resolves: an answer, or an explicit cancel (distinct from `custom()` resolving `undefined`). */
-export type DialogOutcome = { kind: "result"; result: Verdict | Deferred } | { kind: "cancelled" };
+export type DialogOutcome = { kind: "result"; result: Verdict | Deferred } | { kind: "cancelled" }
+	/** A prose gate left to the forge ("Answer on the forge", or a cancel): the ask ends pending. */
+	| { kind: "forge" };

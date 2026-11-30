@@ -52,3 +52,22 @@ export function titleWithBriefing(r: ApprovalRequest, recommendedLabel?: string)
 	const title = r.briefing ? `${r.summary}\n\n${briefingLines(r.briefing, recommendedLabel).join("\n")}` : r.summary;
 	return neutralise(title);
 }
+
+/** Label of the entry that ends a prose gate's in-session ask so the human answers on the forge. */
+export const FORGE_LABEL = "Answer on the forge";
+export const FORGE_DESCRIPTION = "👍 or 👎 on the gate comment, then come back";
+
+/** A prose gate: a gate request on `gate:<target>`; amendments, questions, stuck reports and decisions are not. */
+export function isProseGate(r: ApprovalRequest): boolean {
+	return r.kind === "gate" && r.subject.startsWith("gate:");
+}
+
+/** Index of the forge entry: right after the recommended entry, first when nothing is recommended. */
+export function forgeIndex(ids: string[], recommended: string | undefined): number {
+	return recommended !== undefined && ids.includes(recommended) ? 1 : 0;
+}
+
+/** `list` with `item` inserted at `index`. */
+export function insertAt<T>(list: readonly T[], index: number, item: T): T[] {
+	return [...list.slice(0, index), item, ...list.slice(index)];
+}

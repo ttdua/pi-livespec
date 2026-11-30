@@ -39,8 +39,8 @@ const deepFreeze = <T>(o: T): T => {
 describe("move and scroll and tabs", () => {
 	test("move wraps within entries", () => {
 		const m = gate();
-		expect(run(m, [{ type: "move", delta: -1 }]).focus).toBe(2);
-		expect(run(m, [{ type: "move", delta: 1 }, { type: "move", delta: 1 }, { type: "move", delta: 1 }]).focus).toBe(0);
+		expect(run(m, [{ type: "move", delta: -1 }]).focus).toBe(3);
+		expect(run(m, [{ type: "move", delta: 1 }, { type: "move", delta: 1 }, { type: "move", delta: 1 }, { type: "move", delta: 1 }]).focus).toBe(0);
 	});
 
 	test("scroll clamps at 0", () => {
@@ -79,26 +79,26 @@ describe("openUnits", () => {
 describe("pick", () => {
 	test("pick with an index selects entry n; a gate entry moves to the next tab", () => {
 		const m = gate();
-		const s = run(m, [{ type: "pick", index: 0 }]);
-		expect(s.picked).toBe(0);
+		const s = run(m, [{ type: "pick", index: 1 }]);
+		expect(s.picked).toBe(1);
 		expect(s.tab).toBe(1);
 		expect(s.done).toBeUndefined();
 	});
 
 	test("pick without an index uses the focused row", () => {
 		const m = gate();
-		expect(run(m, [{ type: "move", delta: 1 }, { type: "pick" }]).picked).toBe(1);
+		expect(run(m, [{ type: "move", delta: 1 }, { type: "move", delta: 1 }, { type: "pick" }]).picked).toBe(2);
 	});
 
 	test("pick changes with an empty note opens the note editor", () => {
-		const s = run(gate(), [{ type: "pick", index: 1 }]);
+		const s = run(gate(), [{ type: "pick", index: 2 }]);
 		expect(s.editor).toBe("note");
 		expect(s.tab).toBe(0);
 	});
 
 	test("pick changes with a note moves on", () => {
 		const m = gate();
-		const s = run(m, [{ type: "pick", index: 1 }], { ...initialState(m), notes: "n" });
+		const s = run(m, [{ type: "pick", index: 2 }], { ...initialState(m), notes: "n" });
 		expect(s.editor).toBeUndefined();
 		expect(s.tab).toBe(1);
 	});
@@ -110,7 +110,7 @@ describe("pick", () => {
 	});
 
 	test("pick dismiss is cancelled", () => {
-		expect(run(gate(), [{ type: "pick", index: 2 }]).done).toBe("cancelled");
+		expect(run(gate(), [{ type: "pick", index: 3 }]).done).toBe("cancelled");
 	});
 
 	test("pick own opens the answer editor", () => {
@@ -137,7 +137,7 @@ describe("pick", () => {
 describe("submit and canSubmit", () => {
 	test("blank note blocks submit", () => {
 		const m = gate();
-		const s: DialogState = { ...initialState(m), picked: 1, notes: "  ", tab: 1 };
+		const s: DialogState = { ...initialState(m), picked: 2, notes: "  ", tab: 1 };
 		expect(canSubmit(m, s)).toMatchObject({ ok: false });
 		const after = reduce(m, s, { type: "submit" });
 		expect(after.done).toBeUndefined();
@@ -194,7 +194,8 @@ describe("submit and canSubmit", () => {
 
 describe("cancel and editor", () => {
 	test("cancel with no editor", () => {
-		expect(run(gate(), [{ type: "cancel" }]).done).toBe("cancelled");
+		expect(run(gate(), [{ type: "cancel" }]).done).toBe("forge");
+		expect(run(buildModel(request({ subject: "amend:1" })), [{ type: "cancel" }]).done).toBe("cancelled");
 	});
 
 	test("Esc in the note editor", () => {
@@ -271,7 +272,7 @@ describe("purity", () => {
 		const actions: DialogAction[] = [
 			{ type: "move", delta: 1 },
 			{ type: "scroll", delta: 2 },
-			{ type: "pick", index: 0 },
+			{ type: "pick", index: 1 },
 			{ type: "nextTab" },
 			{ type: "cycleDifficulty", delta: 1 },
 			{ type: "openEditor", editor: "tags" },
@@ -282,6 +283,16 @@ describe("purity", () => {
 		];
 		let s: DialogState = deepFreeze({ ...initialState(m), overrides: deepFreeze({ U1: { tags: ["a"] } }) });
 		for (const a of actions) s = deepFreeze(reduce(m, s, a));
-		expect(s.done).toBe("cancelled");
+		expect(s.done).toBe("forge");
+	});
+});
+
+describe("answer on the forge", () => {
+	test("pick forge is done without the review tab", () => {
+		const m = buildModel(request());
+		const index = m.entries.findIndex((e) => e.action.kind === "forge");
+		const s = run(m, [{ type: "pick", index }]);
+		expect(s.done).toBe("forge");
+		expect(s.tab).toBe(0);
 	});
 });

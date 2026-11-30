@@ -55,15 +55,15 @@ describe("buildModel", () => {
 		const m = buildModel(request());
 		expect(m.kind).toBe("gate");
 		expect(m.tabs).toEqual(["decision", "review"]);
-		expect(m.entries.map((e) => e.action.kind)).toEqual(["approve", "changes", "dismiss"]);
-		expect(m.entries[0]).toMatchObject({ label: "approve", description: "Accept the spec; the change moves to plan.", recommended: false });
+		expect(m.entries.map((e) => e.action.kind)).toEqual(["forge", "approve", "changes", "dismiss"]);
+		expect(m.entries[1]).toMatchObject({ label: "approve", description: "Accept the spec; the change moves to plan.", recommended: false });
 		expect(m.notes).toBe(true);
 	});
 
 	test("recommended entry first and marked", () => {
 		const briefing: Briefing = { summary: "S", recommended: "changes", rationale: "r", author: "agent" };
 		const m = buildModel(request({ briefing }));
-		expect(m.entries.map((e) => e.action.kind)).toEqual(["changes", "approve", "dismiss"]);
+		expect(m.entries.map((e) => e.action.kind)).toEqual(["changes", "forge", "approve", "dismiss"]);
 		expect(m.entries[0]?.recommended).toBe(true);
 		expect(m.briefing?.heading).toBe("Agent recommendation (agent-authored, advisory)");
 		expect(m.briefing?.lines).toContain("Recommended: request changes");
@@ -93,7 +93,7 @@ describe("buildModel", () => {
 
 	test("failing waivable check: no approve, one waive entry, a status row", () => {
 		const m = buildModel(failing());
-		expect(m.entries.map((e) => e.action)).toEqual([{ kind: "changes" }, { kind: "dismiss" }, { kind: "option", id: "waive" }]);
+		expect(m.entries.map((e) => e.action)).toEqual([{ kind: "forge" }, { kind: "changes" }, { kind: "dismiss" }, { kind: "option", id: "waive" }]);
 		expect(m.entries.some((e) => e.action.kind === "approve")).toBe(false);
 		expect(m.entries.filter((e) => e.action.kind === "option")).toHaveLength(1);
 		expect(m.status).toEqual([{ symbol: "!", text: expect.stringContaining("size-limits") }]);
@@ -263,5 +263,22 @@ describe("toResult", () => {
 		const r = stuck();
 		const m = buildModel(r);
 		expect(toResult(m, picked(m, "B"))).toEqual({ outcome: "approved", notes: "", choice: "B" });
+	});
+});
+
+describe("answer on the forge entry", () => {
+	const proseGate = (over: Partial<ApprovalRequest> = {}) => request({ subject: "gate:define", ...over });
+	test("gate: listed after the recommended entry", () => {
+		const m = buildModel(proseGate({ briefing: { summary: "S", recommended: "changes", author: "agent" } }));
+		expect(m.entries.map((e) => e.action.kind)).toEqual(["changes", "forge", "approve", "dismiss"]);
+		expect(m.entries[1]).toMatchObject({ label: "Answer on the forge", description: "👍 or 👎 on the gate comment, then come back", recommended: false });
+	});
+	test("gate without recommendation: forge entry first", () => {
+		expect(buildModel(proseGate()).entries.map((e) => e.action.kind)).toEqual(["forge", "approve", "changes", "dismiss"]);
+	});
+	test("amend, stuck and decide requests have no forge entry", () => {
+		for (const r of [proseGate({ subject: "amend:1" }), stuck(), proseGate({ subject: "decide:x", options: OPTIONS })]) {
+			expect(buildModel(r).entries.some((e) => e.action.kind === "forge")).toBe(false);
+		}
 	});
 });

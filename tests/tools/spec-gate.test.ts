@@ -286,7 +286,7 @@ describe("spec_gate", () => {
 	});
 
 	test("Relayed approval refused", async () => {
-		const h = await change("plan", { ui: human(undefined), files: HUMAN_PLAN_FLOW });
+		const h = await change("plan", { ui: human("dismiss"), files: HUMAN_PLAN_FLOW });
 		await seedClassification(h);
 		const out = await h.call("spec_gate", { target: "plan", briefing: BRIEFING });
 		expect(out.isError).toBe(false);
@@ -295,7 +295,7 @@ describe("spec_gate", () => {
 	});
 
 	test("extra outcome parameter is ignored", async () => {
-		const h = await change("define", { ui: human(undefined) });
+		const h = await change("define", { ui: human("dismiss") });
 		const tool = h.pi.tools.get("spec_gate");
 		expect(Object.keys((tool?.parameters as { properties: object }).properties)).toEqual(["target", "briefing", "behavior"]);
 		const out = await h.call("spec_gate", { target: "define", briefing: BRIEFING, outcome: "approved", choice: "waive", answer: "yes" });
@@ -352,7 +352,7 @@ describe("spec_gate", () => {
 	});
 
 	test("over the unit limit, in session approve is not offered", async () => {
-		const h = await change("plan", { ui: human("approve"), edit: nineUnits, files: HUMAN_PLAN_FLOW });
+		const h = await change("plan", { ui: human("dismiss"), edit: nineUnits, files: HUMAN_PLAN_FLOW });
 		await seedClassification(h);
 		await h.call("spec_gate", { target: "plan", briefing: WAIVE_BRIEFING });
 		const options = h.ctx.ui.select.mock.calls[0]?.[1] ?? [];
