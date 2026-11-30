@@ -454,6 +454,16 @@ describe("prose gate poll", () => {
 		expect((await h.world.forge.listComments(h.n)).length).toBe(before);
 	});
 
+	test("the quiet period text names the time of a writer's vote, not a non-writer's earlier one", async () => {
+		const h = await proseDefine();
+		const gate = await latestGateRequest(h, "define");
+		vi.useFakeTimers({ toFake: ["Date"], now: new Date("2030-01-01T10:00:30.000Z") });
+		await h.world.seedReaction(gate.comment, { content: "+1", author: "stranger", createdAt: "2030-01-01T09:00:00.000Z" });
+		await h.world.seedReaction(gate.comment, { content: "+1", author: "alice", createdAt: "2030-01-01T10:00:00.000Z" });
+		await pollNow(h);
+		expect(h.session.commandWarnings.join("\n")).toContain("(at about 10:02 UTC)");
+	});
+
 	test("a reply alone stays pending and the card says it waits for a reaction", async () => {
 		const h = await proseDefine();
 		await h.world.postComment(h.n, "alice", "tighten C1");

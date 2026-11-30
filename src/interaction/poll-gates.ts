@@ -110,7 +110,7 @@ function deciders(gate: Comment, comments: Comment[], reactions: Reaction[]): st
 	return [...new Set([...reactors, ...replyCandidates(gate, comments).map((c) => c.author)])];
 }
 
-/** When the earliest writer vote, still inside the quiet period, starts to count. */
+/** When the earliest writer vote (`reactions` holds writers' only), still inside the quiet period, starts to count. */
 function settlesAt(reactions: Reaction[], quietMs: number): string {
 	const first = Math.min(...reactions.filter((r) => VOTES.has(r.content)).map((r) => Date.parse(r.createdAt)));
 	return Number.isFinite(first) ? ` (at about ${new Date(first + quietMs).toISOString().slice(11, 16)} UTC)` : "";
@@ -138,7 +138,8 @@ async function readAnswer(t: PollTarget, fresh: Fresh, gate: PendingGate, quietM
 	const { perms, warnings } = await readPermissions(t.forge, deciders(comment, comments, reactions));
 	const items = parseGateComment(comment.body)?.items ?? [];
 	const read = readGateAnswer({ gate: comment, comments, reactions, permissions: perms, recommended: recommendedChoice(gate.record), items, now: new Date(), quietMs });
-	if (!("answer" in read)) return { warnings: read.waiting === undefined ? warnings : [...warnings, waitingText(gate.target, read.waiting, reactions, quietMs)] };
+	const counted = reactions.filter((r) => perms.get(r.author) === "write" || perms.get(r.author) === "admin");
+	if (!("answer" in read)) return { warnings: read.waiting === undefined ? warnings : [...warnings, waitingText(gate.target, read.waiting, counted, quietMs)] };
 	return { completion: await completeAnswer(completionCtx(t, fresh), gate.record, read.answer), answer: read.answer, warnings };
 }
 
