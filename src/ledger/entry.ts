@@ -45,6 +45,9 @@ const JSONL_FILES: Partial<Record<LedgerKind, string>> = {
 	decision: "decisions.jsonl",
 	dispatch: "dispatch.jsonl",
 	"finding-summary": "findings.jsonl",
+	"gate-request": "gates.jsonl",
+	"gate-answer": "gates.jsonl",
+	"gate-result": "gates.jsonl",
 };
 
 /** A fresh unique entry id `<id>~<8 lowercase hex>`. */

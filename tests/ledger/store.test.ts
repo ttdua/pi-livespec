@@ -430,3 +430,11 @@ describe("unit file encoding", () => {
 		expect(read.entries).toEqual([first, second]);
 	});
 });
+
+describe("gate ledger kinds", () => {
+	it("a gate-request append creates gates.jsonl", async () => {
+		const root = await repoWithCommit();
+		await appendEntry(exec, root, 59, { kind: "gate-request", id: "define.r1", data: { request: {} } });
+		expect(show(root, "gates.jsonl").split("\n").filter(Boolean)).toHaveLength(1);
+	});
+});
