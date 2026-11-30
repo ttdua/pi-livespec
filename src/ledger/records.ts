@@ -6,7 +6,7 @@ import { filterMarked, type MarkedComment, parseGateComment } from "../forge/mar
 import type { Comment, Forge } from "../forge/types.ts";
 import type { GateSurface } from "../interaction/gate-surface.ts";
 import type { LedgerEntry } from "./entry.ts";
-import { type GateCommentRef, isGateKind, projectGateEntry } from "./gate-records.ts";
+import { type GateCommentRef, isGateKind, isObject, projectGateEntry } from "./gate-records.ts";
 import type { FetchState, Ledger } from "./index.ts";
 import { ledgerAsRecord, mergeRecords } from "./merge.ts";
 
@@ -102,7 +102,6 @@ function gateRefs(comments: Comment[], login: string, surface: GateSurface): Gat
 	});
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 function requestSurfaces(entries: LedgerEntry[]): GateSurface[] {
 	return entries.flatMap((e) => (e.kind === "gate-request" && isObject(e.data) && isObject(e.data.surface) ? [e.data.surface as GateSurface] : []));

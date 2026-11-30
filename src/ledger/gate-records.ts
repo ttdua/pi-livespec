@@ -46,7 +46,7 @@ export type GateCommentRef = { id: string; surface: GateSurface; state: GateTitl
 export type Projected = { record?: MarkedComment; warning?: string };
 
 const SELF = "livespec";
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** True for the three ledger kinds this module projects. */
 export const isGateKind = (kind: string): kind is NonNullable<MarkedComment["stored"]> => kind === "gate-request" || kind === "gate-answer" || kind === "gate-result";

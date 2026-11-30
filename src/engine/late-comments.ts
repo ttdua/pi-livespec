@@ -18,7 +18,7 @@ function resultAt(marked: MarkedComment[], id: string): string | undefined {
 function lateAfter(gate: GateCommentRef, at: string, comments: Comment[], next: GateCommentRef | undefined): Comment[] {
 	const end = next === undefined ? -1 : comments.findIndex((c) => c.id === next.id);
 	const bounded = end === -1 ? comments : comments.slice(0, end);
-	return bounded.filter((c) => c.id !== gate.id && !isMarker(c.body) && c.createdAt > at);
+	return bounded.filter((c) => c.id !== gate.id && !isMarker(c.body) && Date.parse(c.createdAt) > Date.parse(at));
 }
 
 /**
@@ -31,7 +31,7 @@ export function lateCommentWarnings(marked: MarkedComment[], gateComments: GateC
 		const at = gate.state === "pending" ? undefined : resultAt(marked, gate.id);
 		const comments = surfaces.get(gate.surface.number);
 		if (at === undefined || comments === undefined) continue;
-		const later = gateComments.filter((g) => g.surface.number === gate.surface.number && g.createdAt > gate.createdAt).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+		const later = gateComments.filter((g) => g.surface.number === gate.surface.number && Date.parse(g.createdAt) > Date.parse(gate.createdAt)).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
 		for (const c of lateAfter(gate, at, comments, later)) warnings.push(`comment ${c.id} came after the ${gate.target} gate settled and was not applied`);
 	}
 	return warnings;

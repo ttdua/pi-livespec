@@ -519,5 +519,18 @@ describe("ledger records", () => {
 			expect(state.gateComments).toMatchObject([{ id: gate, surface: { kind: "pull", number: pull }, state: "approved" }]);
 			expect(state.lock.gates.ship).toMatchObject({ outcome: "approved", superseded: false });
 		});
+
+		test("a settlement edit of the pull request gate comment is seen by the next read", async () => {
+			const n = await world.seedIssue({ title: "t", body: withBase(FIXTURE_BODY, base), labels: ["livespec", "livespec:phase/ship"] });
+			const pull = await world.seedPullRequest({ head: "livespec/per-ip-cap" });
+			const pending = "<!-- livespec:gate:ship.a1b2c3d -->\n## 🚦 Ship gate — waiting for you";
+			const gate = await world.forge.createComment(pull, pending);
+			const request = { ...REQUEST, id: "gate-ship.1", subject: "gate:ship" };
+			await createLedger(defaultGitExec, root).append(n, { kind: "gate-request", id: "ship.gate-ship.1", data: { request, surface: { kind: "pull", number: pull }, comment: gate.id } });
+			const shared = deps();
+			expect((await readChangeSnapshot(shared, n)).gateComments).toMatchObject([{ id: gate.id, state: "pending" }]);
+			await world.forge.updateComment(gate.id, SETTLED.replaceAll("define", "ship").replace("Define", "Ship"), gate.version);
+			expect((await readChangeSnapshot(shared, n)).gateComments).toMatchObject([{ id: gate.id, state: "approved" }]);
+		});
 	});
 });

@@ -133,9 +133,10 @@ async function readCommentFacts(d: SnapshotDeps, issue: Issue, change: Change): 
 	const read = await d.comments.list(d.forge, issue);
 	const surfaces = new Map<number, Comment[]>([[issue.number, read.comments]]);
 	const surfaceComments = async (n: number): Promise<Comment[]> => {
-		const pull = await d.comments.listPull(d.forge, n);
-		surfaces.set(n, pull.comments);
-		return pull.comments;
+		// A pull request has no comment-sensitive version, so its comments are always read fresh.
+		const comments = await d.forge.listComments(n);
+		surfaces.set(n, comments);
+		return comments;
 	};
 	const own = await readOwnRecords(d.forge, d.ledger, issue.number, { comments: read.comments, surfaceComments });
 	return {

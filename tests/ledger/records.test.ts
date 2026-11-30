@@ -82,6 +82,16 @@ describe("readOwnRecords gate projection", () => {
 		expect(read.warnings).toContain(`gate comment ${g.comment.id} of ship is missing`);
 	});
 
+	test("a gate comment by another login is superseded with a warning", async () => {
+		const g = await pullGate(SETTLED);
+		const foreign = await g.world.postComment(g.pull, "someone-else", SETTLED);
+		await g.ledger.append(g.n, { kind: "gate-result", id: "ship.gate-ship.2", data: { ...result(foreign), request: "gate-ship.2" } });
+		await g.ledger.append(g.n, { kind: "gate-request", id: "ship.gate-ship.2", data: { request: { ...REQUEST, id: "gate-ship.2" }, surface: { kind: "pull", number: g.pull }, comment: foreign } });
+		const read = await readOwnRecords(g.world.forge, g.ledger, g.n, { login: BOT_LOGIN, surfaceComments: (p) => g.world.forge.listComments(p) });
+		expect(read.records.filter((r) => r.kind === "gate").map((r) => (r.data as { superseded?: boolean }).superseded)).toContain(true);
+		expect(read.warnings).toContain(`gate comment ${foreign} of ship is missing`);
+	});
+
 	test("login is returned, and no pull request is read without a gate-request naming one", async () => {
 		const root = await makeRepo();
 		const world = new MemoryWorld();

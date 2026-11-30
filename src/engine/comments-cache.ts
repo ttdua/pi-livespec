@@ -67,12 +67,6 @@ export class CommentsCache {
 		return this.listSurface(forge, issue);
 	}
 
-	/** Comments of a pull request, keyed by its number and `version` (a pull request has no `updatedAt`). */
-	async listPull(forge: Forge, n: number): Promise<CommentsRead> {
-		const pull = await forge.getPullRequest(n);
-		return this.listSurface(forge, { number: n, updatedAt: pull.version });
-	}
-
 	private async listSurface(forge: Forge, issue: Pick<Issue, "number" | "updatedAt" | "stale">): Promise<CommentsRead> {
 		const cached = await this.read(issue.number);
 		if (cached && issue.stale) return { comments: cached.comments, stale: true };
