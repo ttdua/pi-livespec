@@ -101,9 +101,9 @@ describe("readGateAnswer", () => {
 	});
 
 	it("two replies keep creation order and union items", () => {
-		const a = answerOf(read({ comments: withGate(comment("c1", "w", "F1: fine"), comment("c2", "w2", "please add a test")), reactions: [react("+1", "w")] }));
-		expect(a.notes).toBe("F1: fine\n\nplease add a test");
-		expect(a.replies.flatMap((r) => r.items)).toEqual(["F1"]);
+		const a = answerOf(read({ comments: withGate(comment("c1", "w", "F1: fine"), comment("c2", "w2", "C2: please add a test")), reactions: [react("+1", "w")] }));
+		expect(a.notes).toBe("F1: fine\n\nC2: please add a test");
+		expect(a.replies.flatMap((r) => r.items)).toEqual(["F1", "C2"]);
 	});
 
 	it("recommended choice rides on 👍", () => {
@@ -144,5 +144,11 @@ describe("lateComments", () => {
 		const next = comment("n", "plugin", "<!-- livespec:gate:plan.def5678 -->", "2026-01-01T11:30:00Z");
 		const afterNext = comment("c", "w", "y", "2026-01-01T11:31:00Z");
 		expect(lateComments({ gate, resultAt: "2026-01-01T11:00:00Z", next, comments: [gate, before, late, next, afterNext] }).map((c) => c.id)).toEqual(["b"]);
+	});
+
+	it("excludes livespec-marked comments, keeps plain ones", () => {
+		const marked = comment("m", "w", "<!-- livespec:surface:status -->\nx", "2026-01-01T11:00:02Z");
+		const plain = comment("p", "ci-bot[bot]", "build ok", "2026-01-01T11:00:03Z");
+		expect(lateComments({ gate, resultAt: "2026-01-01T11:00:00Z", comments: [gate, marked, plain] }).map((c) => c.id)).toEqual(["p"]);
 	});
 });

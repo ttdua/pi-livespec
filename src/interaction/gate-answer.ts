@@ -34,9 +34,12 @@ function after(gate: Comment, comments: Comment[]): Comment[] {
 	return at === -1 ? comments.filter((c) => c.createdAt > gate.createdAt) : comments.slice(at + 1);
 }
 
+/** A livespec-marked comment (gate, surface or other bot output) — first line starts with `<!-- livespec:`. */
+const isMarked = (c: Comment): boolean => (c.body.split("\n")[0]?.trim() ?? "").startsWith("<!-- livespec:");
+
 function isReply(c: Comment, permissions: GateAnswerInput["permissions"]): boolean {
 	const first = c.body.split("\n")[0]?.trim() ?? "";
-	if (c.body.trim() === "" || first.startsWith("<!-- livespec:") || first.startsWith("/livespec ")) return false;
+	if (c.body.trim() === "" || isMarked(c) || first.startsWith("/livespec ")) return false;
 	return !c.author.endsWith("[bot]") && isWriter(permissions, c.author);
 }
 
@@ -94,9 +97,10 @@ export function readGateAnswer(i: GateAnswerInput): GateAnswerRead {
 	return { answer };
 }
 
-/** Comments created after the result and before the next gate, whoever wrote them. */
+/** Comments created after the result and before the next gate, excluding livespec-marked ones. */
 export function lateComments(i: { gate: Comment; resultAt: string; next?: Comment; comments: Comment[] }): Comment[] {
 	const nextAt = i.next ? i.comments.findIndex((c) => c.id === i.next?.id) : -1;
 	const bounded = nextAt === -1 ? i.comments : i.comments.slice(0, nextAt);
-	return bounded.filter((c) => c.id !== i.gate.id && c.createdAt > i.resultAt);
+	const resultMs = Date.parse(i.resultAt);
+	return bounded.filter((c) => c.id !== i.gate.id && Date.parse(c.createdAt) > resultMs && !isMarked(c));
 }
