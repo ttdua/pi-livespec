@@ -26,6 +26,8 @@ export interface MarkedComment {
 	stored?: "gate-request" | "gate-answer" | "gate-result";
 	/** The `entryVersion` of the ledger entry a projected record came from, kept because the projection reshapes `data`. */
 	version?: string;
+	/** Where a projected `gate-request` says its gate comment lives (surface and comment id); set by the gate projection alone. */
+	gate?: { surface: { kind: "issue" | "pull"; number: number }; comment: string };
 }
 
 /** Title state of a prose gate comment. */

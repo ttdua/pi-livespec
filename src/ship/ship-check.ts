@@ -9,6 +9,7 @@ import { untrusted } from "../hooks/phase-card.ts";
 import { staleComment } from "../interaction/stale.ts";
 import { afterForgeWrite, prepareWrite, requireChange, type WriteContext } from "../tools/guard.ts";
 import { type ShipContext, shipContext } from "./context.ts";
+import { requestedSurface } from "../interaction/gate-surface.ts";
 import { proseShipBaseline, proseShipResult, shipStaleness, writerVoices } from "./freshness.ts";
 import { baseOf, linkedPullRequest } from "./linked-pull-request.ts";
 import { settleLedger } from "./ledger-settle.ts";
@@ -67,7 +68,7 @@ async function freshnessInput(s: Ship): Promise<{ comments: Comment[]; gateComme
 	const legacyId = s.state.lock.gates[SHIP_PHASE]?.commentId ?? "";
 	const prose = proseShipResult(s.state);
 	if (prose === undefined) return { comments: issue, gateComment: issue.find((c) => c.id === legacyId), gateCommentId: legacyId };
-	const surface = s.state.gateComments.find((g) => g.id === prose.comment)?.surface;
+	const surface = (prose.request === undefined ? undefined : requestedSurface(s.state.marked, prose.request)) ?? s.state.gateComments.find((g) => g.id === prose.comment)?.surface;
 	const onPull = surface?.kind === "pull" ? await s.w.forge.listComments(surface.number) : [];
 	const all = [...issue, ...onPull];
 	const baseline = proseShipBaseline(s.state);

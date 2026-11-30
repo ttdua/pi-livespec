@@ -132,10 +132,7 @@ function waitingText(target: string, waiting: GateWaiting, reactions: Reaction[]
  * Reads the forge answer of `gate` once: reactions fresh, replies from its surface, the deciders' permissions; an
  * answer completes the gate. `quietMs` 0 is the "Answer on the forge" read.
  */
-async function readAnswer(t: PollTarget, fresh: Fresh, gate: PendingGate, quietMs: number): Promise<GateRead> {
-	const comments = await surfaceComments(t, fresh, gate);
-	const comment = comments.find((c) => c.id === gate.posted.comment);
-	if (comment === undefined) return { warnings: [] };
+async function readAnswer(t: PollTarget, fresh: Fresh, gate: PendingGate, quietMs: number, comment: Comment, comments: Comment[]): Promise<GateRead> {
 	const reactions = await t.forge.listReactions(comment.id);
 	const { perms, warnings } = await readPermissions(t.forge, deciders(comment, comments, reactions));
 	const items = parseGateComment(comment.body)?.items ?? [];
@@ -144,9 +141,32 @@ async function readAnswer(t: PollTarget, fresh: Fresh, gate: PendingGate, quietM
 	return { completion: await completeAnswer(completionCtx(t, fresh), gate.record, read.answer), answer: read.answer, warnings };
 }
 
+/** The gate comment a `gate-request` names, read from its own surface: `unread` when the surface cannot be listed, `invalid` (with why) when it is gone, not own or not a gate comment of the target. */
+type Backing = { kind: "ok"; comment: Comment; comments: Comment[] } | { kind: "unread"; warning: string } | { kind: "invalid"; reason: string };
+
+async function backingOf(t: PollTarget, fresh: Fresh, gate: PendingGate): Promise<Backing> {
+	let comments: Comment[];
+	try {
+		comments = await surfaceComments(t, fresh, gate);
+	} catch (error) {
+		t.session.record(STEP, error);
+		return { kind: "unread", warning: `the comments of #${gate.posted.surface.number} could not be read, so the ${gate.target} gate is not read yet` };
+	}
+	const comment = comments.find((c) => c.id === gate.posted.comment);
+	if (comment === undefined) return { kind: "invalid", reason: `the gate comment ${gate.posted.comment} no longer exists` };
+	const { login } = await t.forge.whoami();
+	const parsed = comment.author === login ? parseGateComment(comment.body) : null;
+	if (parsed === null || parsed.target !== gate.target) return { kind: "invalid", reason: `comment ${comment.id} is no longer an own ${gate.target} gate comment` };
+	return { kind: "ok", comment, comments };
+}
+
 async function pollGate(t: PollTarget, fresh: Fresh, gate: PendingGate, quietMs: number): Promise<GateRead> {
 	const reason = await supersedeReason(t, gate, await t.forge.getIssue(t.state.issue.number));
-	return reason === undefined ? readAnswer(t, fresh, gate, quietMs) : supersede(t, fresh, gate, reason);
+	if (reason !== undefined) return supersede(t, fresh, gate, reason);
+	const backing = await backingOf(t, fresh, gate);
+	if (backing.kind === "unread") return { warnings: [backing.warning] };
+	if (backing.kind === "invalid") return { ...(await supersede(t, fresh, gate, backing.reason)), warnings: [`gate comment of ${gate.target} is missing: ${backing.reason}; request the gate again`] };
+	return readAnswer(t, fresh, gate, quietMs, backing.comment, backing.comments);
 }
 
 // --- entry points ----------------------------------------------------------------------

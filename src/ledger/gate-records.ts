@@ -62,7 +62,7 @@ export const gateRequests = (entries: LedgerEntry[]): GateRequestData[] => entri
 /** True for the three ledger kinds this module projects. */
 export const isGateKind = (kind: string): kind is NonNullable<MarkedComment["stored"]> => kind === "gate-request" || kind === "gate-answer" || kind === "gate-result";
 
-function record(e: LedgerEntry, kind: string, id: string, data: unknown): MarkedComment {
+function record(e: LedgerEntry, kind: string, id: string, data: unknown, gate?: MarkedComment["gate"]): MarkedComment {
 	return {
 		ref: e.ref,
 		source: "ledger",
@@ -73,6 +73,7 @@ function record(e: LedgerEntry, kind: string, id: string, data: unknown): Marked
 		createdAt: e.at,
 		stored: e.kind as NonNullable<MarkedComment["stored"]>,
 		version: entryVersion(e),
+		...(gate === undefined ? {} : { gate }),
 		...(e.from === undefined ? {} : { from: e.from }),
 		...(e.after === undefined ? {} : { after: e.after }),
 	};
@@ -118,7 +119,7 @@ export function projectGateEntry(e: LedgerEntry, gateComments: GateCommentRef[],
 	if (!isObject(d)) return {};
 	if (e.kind === "gate-request") {
 		const decoded = decodeGateRequest(d);
-		return decoded === undefined ? {} : { record: record(e, "request", decoded.request.id, decoded.request) };
+		return decoded === undefined ? {} : { record: record(e, "request", decoded.request.id, decoded.request, { surface: decoded.surface, comment: decoded.comment }) };
 	}
 	if (e.kind === "gate-answer") return isObject(d.request) && typeof d.request.id === "string" ? { record: record(e, "answer", d.request.id, d) } : {};
 	return e.kind === "gate-result" ? projectResult(e, d, gateComments, unknownSurfaces, selfPhases) : {};

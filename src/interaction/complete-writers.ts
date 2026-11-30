@@ -112,7 +112,7 @@ export async function writtenResult(run: Run, id: string): Promise<GateResultDat
 }
 
 const surfaceOfResult = (run: Run, result: GateResultData): GateSurface | undefined =>
-	run.ctx.gateComments.find((c) => c.id === result.comment)?.surface ?? (result.request === undefined ? undefined : run.ctx.surfaceOf(result.request));
+	(result.request === undefined ? undefined : run.ctx.surfaceOf(result.request)) ?? run.ctx.gateComments.find((c) => c.id === result.comment)?.surface;
 
 function refOf(c: Comment, surface: GateSurface): GateCommentRef | undefined {
 	const g = parseGateComment(c.body);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { gateSurface, pendingProseGates, proseGateOn } from "../../src/interaction/gate-surface.ts";
+import { gateSurface, pendingProseGates, proseGateOn, requestedSurface } from "../../src/interaction/gate-surface.ts";
 import { gateEntry, gateRef, projectedRecords } from "../helpers/gate-entries.ts";
 import { readRequests } from "../../src/interaction/requests.ts";
 import { stateFor } from "../helpers/change-state.ts";
@@ -27,7 +27,7 @@ describe("gateSurface", () => {
 
 const REQUEST = (target: string) => ({ id: `gate-${target}.1`, kind: "gate", subject: `gate:${target}`, mode: "blocking", head_sha: "h", snapshot: { target, failingWaivable: [] }, summary: "s" });
 
-function withPending(target: string, surface = { kind: "issue" as const, number: 7 }): ChangeState {
+function withPending(target: string, surface: { kind: "issue" | "pull"; number: number } = { kind: "issue", number: 7 }): ChangeState {
 	const request = REQUEST(target);
 	const entries = [gateEntry("gate-request", `${target}.${request.id}`, { request, surface, comment: "c1" })];
 	const marked = projectedRecords(entries);
@@ -42,6 +42,14 @@ describe("pending prose gates", () => {
 		expect(proseGateOn(gates, { kind: "issue", number: 7 })?.target).toBe("define");
 		expect(proseGateOn(gates, { kind: "pull", number: 41 })).toBeUndefined();
 		expect(proseGateOn(gates, { kind: "issue", number: 7 }, "gate-define.1")).toBeUndefined();
+	});
+
+	test("the surface is the one the gate-request names, not the one of a same-target comment elsewhere", () => {
+		const s = withPending("ship", { kind: "pull", number: 41 });
+		const other = { ...s, gateComments: [gateRef("c9", "pending", { target: "ship", number: 7, kind: "issue" }), ...s.gateComments] };
+		expect(pendingProseGates(other)).toEqual([{ requestId: "gate-ship.1", target: "ship", surface: { kind: "pull", number: 41 } }]);
+		expect(requestedSurface(s.marked, "gate-ship.1")).toEqual({ kind: "pull", number: 41 });
+		expect(requestedSurface(s.marked, "nope")).toBeUndefined();
 	});
 
 	test("a legacy request comment is not a prose gate", () => {

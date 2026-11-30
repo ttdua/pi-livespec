@@ -487,6 +487,41 @@ describe("prose gate poll", () => {
 		expect(h.session.commandWarnings.join("\n")).toContain(`reply ${reply} by alice on the superseded define gate was not applied`);
 	});
 
+	test("a deleted gate comment supersedes the request, warns, and allows a new gate", async () => {
+		const h = await proseDefine();
+		const gate = await latestGateRequest(h, "define");
+		await h.world.deleteCommentBehindBack(gate.comment);
+		await h.session.comments?.invalidate(h.n);
+		await pollNow(h);
+		expect(h.session.commandWarnings.join("\n")).toContain("gate comment of define is missing");
+		const [answer] = await gateLedger(h, "gate-answer");
+		expect(answer).toMatchObject({ verdict: "superseded" });
+		expect(await phaseLabelsOf(h, h.n)).toEqual(["livespec:phase/define"]);
+		const again = await h.call("spec_gate", { target: "define", briefing: BRIEFING });
+		expect(again.isError, textOf(again)).toBe(false);
+		expect(await gateLedger(h, "gate-request")).toHaveLength(2);
+	});
+
+	test("a gate comment no longer own or no longer a gate comment is not read: no effects run from it", async () => {
+		const h = await proseDefine();
+		const gate = await latestGateRequest(h, "define");
+		await h.world.editCommentBehindBack(gate.comment, "plain text now");
+		await h.world.seedReaction(gate.comment, { content: "+1", author: "alice", createdAt: "2000-01-01T00:00:00.000Z" });
+		await h.session.comments?.invalidate(h.n);
+		await pollNow(h);
+		expect((await gateLedger(h, "gate-answer"))[0]).toMatchObject({ verdict: "superseded" });
+		expect(await phaseLabelsOf(h, h.n)).toEqual(["livespec:phase/define"]);
+	});
+
+	test("an unreadable surface waits with a warning and records nothing", async () => {
+		let failing = false;
+		const h = await proseDefine({ forge: (world) => new Proxy(world.forge, { get: (target, prop, receiver) => (prop === "listComments" && failing ? async () => { throw new Error("comments reset"); } : Reflect.get(target, prop, receiver)) }) });
+		failing = true;
+		await pollNow(h);
+		expect(await gateLedger(h, "gate-answer")).toEqual([]);
+		expect(await gateLedger(h, "gate-result")).toEqual([]);
+	});
+
 	test("listReactions transport error is recorded and the tool answers", async () => {
 		let failing = false;
 		const h = await proseDefine({ forge: (world) => new Proxy(world.forge, { get: (target, prop, receiver) => (prop === "listReactions" && failing ? async () => { throw new Error("reactions reset"); } : Reflect.get(target, prop, receiver)) }) });

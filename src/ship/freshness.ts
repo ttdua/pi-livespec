@@ -76,15 +76,15 @@ export function shipStaleness(state: ChangeState, gateComment: Comment | undefin
 export type ShipBaseline = { gateComment: Comment; exclude: ReadonlySet<string> };
 
 /** The prose ship gate's `gate-result` record (`stored` set); undefined for a legacy gate. */
-export function proseShipResult(state: ChangeState): { at: string; comment: string | undefined; replies: string[] } | undefined {
+export function proseShipResult(state: ChangeState): { at: string; comment: string | undefined; request: string | undefined; replies: string[] } | undefined {
 	const gate = state.lock.gates[SHIP_PHASE];
 	const result = state.marked.find((m) => m.kind === "gate" && m.stored === "gate-result" && m.ref === gate?.commentId);
 	if (result === undefined || !isObject(result.data)) return undefined;
-	const { comment, replies } = result.data;
+	const { comment, replies, request } = result.data;
 	// The baseline is when the result was written (the entry's `at`), not the answer time its data names.
 	const at = result.createdAt;
 	if (typeof at !== "string") return undefined;
-	return { at, comment: typeof comment === "string" ? comment : undefined, replies: Array.isArray(replies) ? replies.filter((r): r is string => typeof r === "string") : [] };
+	return { at, comment: typeof comment === "string" ? comment : undefined, request: typeof request === "string" ? request : undefined, replies: Array.isArray(replies) ? replies.filter((r): r is string => typeof r === "string") : [] };
 }
 
 /**

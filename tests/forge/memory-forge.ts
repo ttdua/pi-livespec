@@ -117,6 +117,20 @@ export class MemoryWorld implements ContractWorld {
 		this.state.reactions.set(commentId, [...(this.state.reactions.get(commentId) ?? []), { ...reaction }]);
 	}
 
+	/** Deletes a comment on the web, behind the plugin's back. */
+	async deleteCommentBehindBack(id: string): Promise<void> {
+		this.state.comment(id);
+		this.state.comments.delete(id);
+	}
+
+	/** Rewrites a comment body on the web, behind the plugin's back. */
+	async editCommentBehindBack(id: string, body: string): Promise<void> {
+		const c = this.state.comment(id);
+		c.body = body;
+		c.rev += 1;
+		c.updatedAt = this.state.tick();
+	}
+
 	async commentBodyOf(id: string): Promise<string> {
 		return this.state.comment(id).body;
 	}

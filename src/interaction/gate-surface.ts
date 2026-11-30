@@ -34,14 +34,18 @@ export function isProseRequest(state: Pick<ChangeState, "marked">, id: string): 
 	return state.marked.some((m) => m.stored === "gate-request" && m.id === id);
 }
 
-/** The pending prose gates of the change; a gate's surface is the one its own pending comment of that target sits on. */
-export function pendingProseGates(state: Pick<ChangeState, "marked" | "requests" | "gateComments" | "pr" | "issue">): ProseGate[] {
+/** Where the `gate-request` of request `id` says its gate comment lives; undefined for a legacy or unknown request. */
+export function requestedSurface(marked: Pick<ChangeState, "marked">["marked"], id: string): GateSurface | undefined {
+	return marked.find((m) => m.stored === "gate-request" && m.id === id)?.gate?.surface;
+}
+
+/** The pending prose gates of the change; a gate's surface is the one its `gate-request` names. */
+export function pendingProseGates(state: Pick<ChangeState, "marked" | "requests" | "pr" | "issue">): ProseGate[] {
 	return state.requests.pending
 		.filter((r) => isProseRequest(state, r.id) && r.subject.startsWith(GATE_PREFIX))
 		.map((r) => {
 			const target = r.subject.slice(GATE_PREFIX.length);
-			const comment = state.gateComments.find((c) => c.state === "pending" && c.target === target);
-			return { requestId: r.id, target, surface: comment?.surface ?? gateSurface(state, target) };
+			return { requestId: r.id, target, surface: requestedSurface(state.marked, r.id) ?? gateSurface(state, target) };
 		});
 }
 
