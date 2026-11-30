@@ -44,7 +44,7 @@
 | `LEDGER_KINDS` (`src/core/record-kinds.ts`) | modified | adds `"gate-request" \| "gate-answer" \| "gate-result"` | no |
 | `gates.jsonl` (ledger file) | new | JSONL of `gate-request`, `gate-answer`, `gate-result` entries | no (file format) |
 | `GateSurface` (`src/interaction/gate-surface.ts`) | new | `type GateSurface = { kind: "issue" \| "pull"; number: number }` | no |
-| `GateRequestData` (ledger `gate-request` data) | new | `{ request: RequestRecord; surface: GateSurface; comment: string }` | no |
+| `GateRequestData` (ledger `gate-request` data) | new | `{ request: RequestRecord; surface: GateSurface; comment: string }`; decoded at the ledger boundary by `decodeGateRequest` / `gateRequests` (`surface.kind` ∈ issue\|pull, `surface.number` an integer; anything else reads as no request) — final fix wave (minor: one decoder) | no |
 | `GateAnswerData` (ledger `gate-answer` data) | new | `AnswerData & { replies?: { id: string; author: string; items: string[] }[]; reactors?: string[] }` | no |
 | `GateResultData` (ledger `gate-result` data) | new | the `GateCommentInput` fields as written by `gateComment` today (`request?`, `phase`\|`gate`, `outcome`, `choice?`, `notes`, `by`, `at`, `adapter`, `head_sha`, `waivers`, `superseded?`, `locked?`, `agent_skills?`, `findings?`, `requirements?`, `requirement_scope?`) plus `comment?: string`, `replies?: string[]`, `items?: string[]`, plus internal `reason?: string` (superseded reason) | no |
 | `GateTitleState` | new | `"pending" \| "approved" \| "changes" \| "superseded"` | no |
@@ -53,20 +53,22 @@
 | `GateSettlement` / `settleGateComment` | new | `type GateSettlement = { state: Exclude<GateTitleState,"pending">; line: string }`; `settleGateComment(body: string, s: GateSettlement): string` | no |
 | `settlementOf` | new | `settlementOf(result: GateResultData, links: (id: string) => string): GateSettlement` | no |
 | `readGateAnswer` (`src/interaction/gate-answer.ts`) | new | `readGateAnswer(i: { gate: Comment; comments: Comment[]; reactions: Reaction[]; permissions: ReadonlyMap<string, Permission>; recommended: string; items: string[]; now: Date; quietMs: number }): { answer: GateForgeAnswer } \| { waiting?: "replies-without-reaction" \| "thumbs-down-without-reply" \| "both-reactions" \| "quiet-period" }` where `GateForgeAnswer = Answered & { replies: { id: string; author: string; items: string[] }[]; reactors: string[] }`; no warnings (tasks 5.1, design D3) | no |
-| `lateComments` | new | `lateComments(i: { gate: Comment; resultAt: string; next?: Comment; comments: Comment[] }): Comment[]` | no |
+| `lateComments` | new | `lateComments(i: { gate: Comment; resultAt: string; next?: Comment; comments: Comment[] }): Comment[]`; the only implementation: `engine/late-comments` calls it with `resultAt` = the `gate-result` entry's write time and `next` = the next own gate comment by position — final fix wave (I6) | no |
 | `GateCommentRef` | new | `{ id: string; surface: GateSurface; state: GateTitleState; target: string; head7: string; createdAt: string; version: Version }` | no |
-| `projectGateEntry` (`src/ledger/gate-records.ts`) | new | `projectGateEntry(e: LedgerEntry, gateComments: GateCommentRef[], unknownSurfaces: ReadonlySet<number>): { record?: MarkedComment; warning?: string }` — `gate-request`→`request`, `gate-answer`→`answer`, backed `gate-result`→`gate`; called by `mergeRecords` per entry in place of `ledgerAsRecord` | no |
+| `projectGateEntry` (`src/ledger/gate-records.ts`) | new | `projectGateEntry(e: LedgerEntry, gateComments: GateCommentRef[], unknownSurfaces: ReadonlySet<number>, selfPhases?: ReadonlySet<string>): { record?: MarkedComment; warning?: string }` — `gate-request`→`request`, `gate-answer`→`answer`, backed `gate-result`→`gate`; called by `mergeRecords` per entry in place of `ledgerAsRecord` | no | A self result for a phase outside `selfPhases` projects as no record plus a warning; every projected record carries `version` (= `entryVersion` of its entry) and a `gate-request` record carries `gate: { surface, comment }` — final fix wave (C1, I8, I1) |
 | `mergeRecords` (`src/ledger/merge.ts`) | modified | `mergeRecords(comments, entries, project?: (e: LedgerEntry) => MarkedComment \| undefined): MarkedComment[]` — slot unchanged, record from `project` (dropped when undefined) | no |
 | `MarkedComment.stored` | modified | optional `stored?: "gate-request" \| "gate-answer" \| "gate-result"` on projected records | no |
 | `readOwnRecords` options / `OwnRecords` | modified | options add `surfaceComments?: (n: number) => Promise<Comment[]>`; result adds `login?: string; gateComments: GateCommentRef[]` | no |
 | `ChangeState.gateComments` | new | `GateCommentRef[]` | no |
-| `CompletionCtx` | modified | adds `gateComments: GateCommentRef[]` (required) and `surfaceOf(requestId: string): GateSurface \| undefined` | no |
+| `CompletionCtx` | modified | adds `gateComments: GateCommentRef[]` (required) and `surfaceOf(requestId: string): GateSurface \| undefined` (now resolved from the request's own `gate-request`, final fix wave I1) | no |
 | `dispatchGate` (`src/tools/gate-flow.ts`) | new | `dispatchGate(w: WriteContext, state: ChangeState, request: ApprovalRequest, ctx: ApproverCtx): Promise<Dispatched>` | no |
 | `pollProseGates` (`src/interaction/poll-gates.ts`) | new | `pollProseGates(t: PollTarget): Promise<string[]>` (card warnings) | no |
 | `gateSurface` | new | `gateSurface(state: ChangeState, target: string): GateSurface` | no |
 | `Answered.answerComment` | modified | unchanged shape; for prose gates holds the first reply when there is one | no |
-| In-session result for gates | modified | `Approver.request` may return `Pending` from the in-session adapter for a `gate:` subject ("Answer on the forge", `Esc`) | no |
+| In-session result for gates | modified | `Approver.request` may return `Pending` from the in-session adapter for a `gate:` subject; `Pending.readForge?: true` is set only by the explicit "Answer on the forge" pick (the caller then reads the forge at once); `Esc`/cancel gives `Pending` without it and no forge read. Dialog outcome adds `{ kind: "pending" }` — final fix wave (I2) | no |
 | `interaction.gateQuietMinutes` (config) | new | non-negative integer, default 2, project or user config | yes (config key) |
+| `RecordWriter.answer` / `recordAnswer` | modified | `answer(run, data): Promise<AnswerData \| undefined>` resolves to the winning answer when another session recorded one first; `recordAnswer` returns `{ record, won }`; `AppendInput.refuseIf?(entries)` runs inside the CAS retry loop and refuses with `LedgerError("refused")` — final fix wave (C2) | no |
+| `GateChatter` (`src/ship/gate-chatter.ts`) | modified | `{ replies: ReadonlySet<string>; requested: ReadonlySet<string> }`; classification by position after a pending requested gate comment, `gateChatter(marked, entries, pr)` — final fix wave (I5) | no |
 | `tea` guard rule (`src/guard/rules.ts`) | modified | `tea comments` (any action but `list`/`ls`) and `tea api` with non-GET `-X/--method` or `-f/--field/-F/--Field/-d/--data` are forge writes | no |
 
 ---
@@ -361,3 +363,7 @@
 
 **ship-phase**
 - Forge approval then ship / Human comment after the ship gate → `tests/ship/freshness.test.ts`; the other "Ship tool" scenarios → existing ship tests
+
+## Contract deviations (final fix wave)
+
+See the rows marked "final fix wave" in Contracts: `GateRequestData` decoding, `lateComments`, `projectGateEntry`, In-session result for gates, `CompletionCtx.surfaceOf`, `RecordWriter.answer`/`AppendInput.refuseIf`, `GateChatter`. All internal.
