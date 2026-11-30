@@ -92,9 +92,9 @@ Blocked by: 5, 7, 8, 9
 
 Blocked by: 9, 10
 
-- [ ] 11.1 `src/ship/feedback-poll.ts` / `src/ship/feedback.ts`: skip conversation comments recorded as replies in a `gate-answer`, and those after an own pending gate comment on the pull request; reviews and review comments unchanged
-- [ ] 11.2 Ship freshness (`src/ship/freshness.ts`, `src/ship/ship-check.ts`): for a prose ship gate, baseline the result's `at`, read the comments of the gate's surface plus the change issue, take the digest from the projected request, exclude recorded replies and the own gate comment
-- [ ] 11.3 Tests in `tests/ship/feedback.test.ts` and `tests/ship/freshness.test.ts` for pull-request-feedback "Gate reply is not feedback", "Review comment during a gate"; ship-phase "Forge approval then ship", "Human comment after the ship gate", and a ship gate on the pull request with nothing changed ships
+- [x] 11.1 `src/ship/feedback-poll.ts` / `src/ship/feedback.ts`: skip conversation comments recorded as replies in a `gate-answer`, and those after an own pending gate comment on the pull request; reviews and review comments unchanged
+- [x] 11.2 Ship freshness (`src/ship/freshness.ts`, `src/ship/ship-check.ts`): for a prose ship gate, baseline the result's `at`, read the comments of the gate's surface plus the change issue, take the digest from the projected request, exclude recorded replies and the own gate comment
+- [x] 11.3 Tests in `tests/ship/feedback.test.ts` and `tests/ship/freshness.test.ts` for pull-request-feedback "Gate reply is not feedback", "Review comment during a gate"; ship-phase "Forge approval then ship", "Human comment after the ship gate", and a ship gate on the pull request with nothing changed ships
 
 ## 12. Docs and end-to-end check
 
