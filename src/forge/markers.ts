@@ -24,6 +24,8 @@ export interface MarkedComment {
 	after?: string;
 	/** The ledger kind a projected gate record was stored as (`request`/`answer`/`gate` kinds only); set by the gate projection alone. */
 	stored?: "gate-request" | "gate-answer" | "gate-result";
+	/** The `entryVersion` of the ledger entry a projected record came from, kept because the projection reshapes `data`. */
+	version?: string;
 }
 
 /** Title state of a prose gate comment. */

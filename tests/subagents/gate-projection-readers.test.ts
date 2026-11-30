@@ -8,7 +8,8 @@ import { phaseEntryStep } from "../../src/subagents/phase-entries.ts";
 import { planGateNotes } from "../../src/subagents/sources-records.ts";
 import type { Cx } from "../../src/subagents/source-kit.ts";
 import { stateFor } from "../helpers/change-state.ts";
-import { projectedGate } from "../helpers/gate-entries.ts";
+import { entryVersion } from "../../src/ledger/entry.ts";
+import { gateEntry, gateRef, projectedGate, projectedRecords } from "../helpers/gate-entries.ts";
 import { ledgerRecord } from "../helpers/ledger.ts";
 import type { Pack } from "../../src/engine/pack-types.ts";
 
@@ -41,5 +42,12 @@ describe("planGateNotes on projected gate records", () => {
 		expect(placed).toHaveLength(1);
 		expect(placed[0]?.source).toMatchObject({ id: `ledger:${state.issue.number}/${records[2]?.ref}`, title: "Plan gate notes", untrusted: true });
 		expect(placed[0]?.source.text).toContain("keep U2 small");
+	});
+
+	test("the source version is the version of the gate-result entry it was projected from", async () => {
+		const entry = gateEntry("gate-result", "plan.gate-plan.1", { request: "gate-plan.1", phase: "plan", outcome: "approved", notes: "keep U2 small", by: "alice", at: "t", adapter: "forge", head_sha: "h", waivers: [], comment: "c1" });
+		const records = projectedRecords([entry], [gateRef("c1", "approved", { target: "plan" })]);
+		const cx = { ctx: { state: stateFor("plan", { marked: records }) }, target: { role: "implementer" }, reads: { comments: async () => [] } } as unknown as Cx;
+		expect((await planGateNotes.run(cx))[0]?.source.version).toBe(entryVersion(entry));
 	});
 });

@@ -8,7 +8,7 @@ import type { RequestRecord } from "../interaction/approver.ts";
 import type { AnswerData } from "../interaction/requests.ts";
 import type { GateTitleState, MarkedComment } from "../forge/markers.ts";
 import type { Version } from "../forge/types.ts";
-import type { LedgerEntry } from "./entry.ts";
+import { entryVersion, type LedgerEntry } from "./entry.ts";
 
 /** `gate-request` data: the request, where its gate comment lives and the comment's id. */
 export type GateRequestData = { request: RequestRecord; surface: GateSurface; comment: string };
@@ -61,6 +61,7 @@ function record(e: LedgerEntry, kind: string, id: string, data: unknown): Marked
 		data,
 		createdAt: e.at,
 		stored: e.kind as NonNullable<MarkedComment["stored"]>,
+		version: entryVersion(e),
 		...(e.from === undefined ? {} : { from: e.from }),
 		...(e.after === undefined ? {} : { after: e.after }),
 	};
