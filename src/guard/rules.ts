@@ -36,7 +36,9 @@ export function matchRule(inv: Invocation, endpoints: string[]): Block | undefin
 const GH_VALUED = set("-R", "--repo", "-b", "--body", "-F", "--body-file", "-t", "--title", "-X", "--method", "-f", "--field", "--raw-field", "--input", "-H", "--header", "-q", "--jq");
 const GH_API_METHOD = set("-X", "--method");
 const GH_API_FIELDS = set("-f", "-F", "--field", "--raw-field", "--input");
-const TEA_VALUED = set("-l", "--login", "-r", "--repo", "-R", "--remote", "-o", "--output");
+const TEA_API_METHOD = set("-X", "--method");
+const TEA_API_FIELDS = set("-f", "--field", "-F", "--Field", "-d", "--data");
+const TEA_VALUED = set("-l", "--login", "-r", "--repo", "-R", "--remote", "-o", "--output", "-X", "--method", "-f", "--field", "-F", "--Field", "-d", "--data", "-H", "--header");
 const CURL_VALUED = set(
 	...["-H", "--header", "-o", "--output", "-u", "--user", "-A", "--user-agent", "-e", "--referer", "-b", "--cookie", "-c", "--cookie-jar", "-w", "--write-out"],
 	...["-d", "--data", "--data-raw", "--data-binary", "--data-urlencode", "--data-ascii", "--json", "-F", "--form", "--form-string", "-T", "--upload-file"],
@@ -66,7 +68,10 @@ function teaOperands(inv: Invocation): string[] {
 export function decisiveWords(inv: Invocation): Word[] {
 	const gh = ghScan(inv);
 	if (gh) return gh.operands[0]?.text === "api" ? [gh.operands[0], ...optionValues(gh, GH_API_METHOD)] : gh.operands.slice(0, 2);
-	if (inv.name === "tea") return scanOptions(inv.args, TEA_VALUED, false).operands.slice(0, 2);
+	if (inv.name === "tea") {
+		const s = scanOptions(inv.args, TEA_VALUED, false);
+		return s.operands[0]?.text === "api" ? [s.operands[0], ...optionValues(s, TEA_API_METHOD)] : s.operands.slice(0, 2);
+	}
 	if (inv.name === "curl") {
 		const s = scanOptions(inv.args, CURL_VALUED, false);
 		return [...s.operands, ...optionValues(s, CURL_METHOD), ...optionValues(s, CURL_URL)];
@@ -190,9 +195,20 @@ function isGhOtherWrite(inv: Invocation): boolean {
 	return GH_OTHER_WRITES[sub]?.has(action) ?? false;
 }
 
+/** `tea api` with a non-GET method or any field/data option. */
+function isTeaApiWrite(inv: Invocation): boolean {
+	if (inv.name !== "tea") return false;
+	const s = scanOptions(inv.args, TEA_VALUED, false);
+	if (s.operands[0]?.text !== "api") return false;
+	const method = optionValues(s, TEA_API_METHOD).at(-1)?.text.toUpperCase();
+	return (method !== undefined && method !== "GET") || hasOption(s, TEA_API_FIELDS);
+}
+
 function isTeaWrite(inv: Invocation): boolean {
 	const [sub = "", action = ""] = teaOperands(inv);
-	if (sub === "comment" || sub === "c") return true;
+	if (sub === "comment") return true;
+	if (sub === "comments" || sub === "c") return !TEA_READS.has(action);
+	if (sub === "api") return isTeaApiWrite(inv);
 	const writes = TEA_WRITES[sub];
 	if (writes === "all-but-list") return action !== "" && !TEA_READS.has(action);
 	return writes?.has(action) ?? false;
