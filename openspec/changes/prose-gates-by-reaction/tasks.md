@@ -100,7 +100,7 @@ Blocked by: 9, 10
 
 Blocked by: 10, 11
 
-- [ ] 12.1 `docs/architecture.md`: gate surface, gate comment, gate records in the ledger and their projection, reaction answers
-- [ ] 12.2 `docs/glossary.md`: gate comment, settlement, reply; `README.md` and `README.vi.md`: gate answers by 👍 or reply-then-👍/👎 in the command table and the troubleshooting row
-- [ ] 12.3 List legacy-only gate wording left in living specs and pack docs (`rg -n '/livespec approve|gate\` comment|request\` comment' openspec/specs src`) in the apply receipt as follow-up for #62
-- [ ] 12.4 E2E against the local Gitea (`livespec-gate-demo`, `http://localhost:13000`, repo `naicoi/demo-app`): the agent posts a define gate through a pi session; the human reacts 👍 or 👎 (after a reply) in the browser when asked (the guard blocks the agent from reacting); check approve, approve with notes, request changes and supersede; record the comment URLs and `gates.jsonl` in `docs/evidence/prose-gates-e2e.md`, or record what could not be verified and why
+- [x] 12.1 `docs/architecture.md`: gate surface, gate comment, gate records in the ledger and their projection, reaction answers
+- [x] 12.2 `docs/glossary.md`: gate comment, settlement, reply; `README.md` and `README.vi.md`: gate answers by 👍 or reply-then-👍/👎 in the command table and the troubleshooting row
+- [x] 12.3 List legacy-only gate wording left in living specs and pack docs (`rg -n '/livespec approve|gate\` comment|request\` comment' openspec/specs src`) in the apply receipt as follow-up for #62
+- [x] 12.4 E2E against the local Gitea (`livespec-gate-demo`, `http://localhost:13000`, repo `naicoi/demo-app`): the agent posts a define gate through a pi session; the human reacts 👍 or 👎 (after a reply) in the browser when asked (the guard blocks the agent from reacting); check approve, approve with notes, request changes and supersede; record the comment URLs and `gates.jsonl` in `docs/evidence/prose-gates-e2e.md`, or record what could not be verified and why
