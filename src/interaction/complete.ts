@@ -78,13 +78,21 @@ function summary(record: AnswerData): Completion {
 	return { status: "completed", result: [head, ...humanLines(answer)].join("\n") };
 }
 
+/** A recorded answer and whether this run recorded it; a lost one belongs to another session, which applies it. */
+export type Recorded = { record: AnswerData; won: boolean };
+
+/** Records `record` unless another session recorded an answer for the request first; the first answer wins. */
+async function recordFirst(run: Run, record: AnswerData): Promise<Recorded> {
+	const winner = await writerFor(run, record.request.id).answer(run, record);
+	return winner === undefined ? { record, won: true } : { record: winner, won: false };
+}
+
 /** Records the validated answer durably, before any effect runs. */
-export async function recordAnswer(run: Run, req: RequestRecord, ans: Answered): Promise<AnswerData> {
+export async function recordAnswer(run: Run, req: RequestRecord, ans: Answered): Promise<Recorded> {
 	const verdict = await validateAnswer(run.ctx, req, ans);
 	const record: AnswerData = { request: req, answer: ans, verdict: verdict.verdict };
 	if (verdict.verdict === "superseded") Object.assign(record, { reason: verdict.reason, reason_wrapped: true });
-	await writerFor(run, req.id).answer(run, record);
-	return record;
+	return recordFirst(run, record);
 }
 
 /**
@@ -107,16 +115,17 @@ export async function supersedeAnswer(ctx: CompletionCtx, req: RequestRecord, an
 	const run = startRun(ctx);
 	const recorded = recordedAnswer(run, req.id);
 	if (recorded !== undefined) return applyAnswer(run, recorded);
-	const record: AnswerData = { request: req, answer: ans, verdict: "superseded", reason, reason_wrapped: true };
-	await writerFor(run, req.id).answer(run, record);
-	return applyAnswer(run, record);
+	const { record, won } = await recordFirst(run, { request: req, answer: ans, verdict: "superseded", reason, reason_wrapped: true });
+	return won ? applyAnswer(run, record) : summary(record);
 }
 
 /** Completes one answer; an answer already recorded for the request is finished without validation. */
 export async function completeAnswer(ctx: CompletionCtx, req: RequestRecord, ans: Answered): Promise<Completion> {
 	const run = startRun(ctx);
-	const record = recordedAnswer(run, req.id) ?? (await recordAnswer(run, req, ans));
-	return applyAnswer(run, record);
+	const known = recordedAnswer(run, req.id);
+	if (known !== undefined) return applyAnswer(run, known);
+	const { record, won } = await recordAnswer(run, req, ans);
+	return won ? applyAnswer(run, record) : summary(record);
 }
 
 export type FinishResult = { finished: Completion[]; errors: string[] };

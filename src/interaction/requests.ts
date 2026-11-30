@@ -166,7 +166,7 @@ function answers(marked: MarkedComment[]): Map<string, AnswerData> {
 	const found = new Map<string, AnswerData>();
 	for (const m of marked) {
 		const data = m.kind === ANSWER_KIND ? asAnswerData(m) : undefined;
-		if (data) found.set(m.id, data);
+		if (data && !found.has(m.id)) found.set(m.id, data);
 	}
 	return found;
 }

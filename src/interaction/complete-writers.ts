@@ -4,7 +4,7 @@
 
 import type { Comment } from "../forge/types.ts";
 import { type GateAnswerData, type GateCommentRef, type GateRequestData, isObject, projectGateEntry } from "../ledger/gate-records.ts";
-import type { LedgerEntry } from "../ledger/entry.ts";
+import { type AppendInput, type LedgerEntry, LedgerError } from "../ledger/entry.ts";
 import { lastForgeRef } from "../ledger/merge.ts";
 import { parseGateComment } from "../forge/markers.ts";
 import { postComment, type ResultRecord, type Run, writeResult } from "./complete-effects.ts";
@@ -14,13 +14,17 @@ import { settleGateComment, settlementOf } from "./gate-text.ts";
 import { type AnswerData, answerComment } from "./requests.ts";
 
 export type RecordWriter = {
-	answer(run: Run, data: AnswerData): Promise<void>;
+	/** Records the answer; resolves to the answer that won when another session recorded one for the request first. */
+	answer(run: Run, data: AnswerData): Promise<AnswerData | undefined>;
 	result(run: Run, r: ResultRecord): Promise<void>;
 };
 
 /** Legacy records: the own `answer` comment, then the result record as an own comment or entry. */
 export const commentWriter: RecordWriter = {
-	answer: (run, data) => postComment(run, answerComment(data.request.id, data)),
+	answer: async (run, data) => {
+		await postComment(run, answerComment(data.request.id, data));
+		return undefined;
+	},
 	result: writeResult,
 };
 
@@ -31,10 +35,13 @@ const NONE: ReadonlySet<number> = new Set();
 const targetOf = (data: AnswerData): string => data.request.subject.slice(GATE_PREFIX.length);
 
 /** Appends `kind` after the last forge record; the projected record is pushed when it is one already. */
-async function appendGate(run: Run, kind: "gate-answer" | "gate-result", id: string, data: unknown): Promise<LedgerEntry> {
+async function appendGate(run: Run, kind: "gate-answer" | "gate-result", id: string, data: unknown, refuseIf?: AppendInput["refuseIf"]): Promise<LedgerEntry> {
 	const after = lastForgeRef(run.marked);
-	return run.ctx.ledger.append(run.ctx.issue, { kind, id, data, ...(after === undefined ? {} : { after }) });
+	return run.ctx.ledger.append(run.ctx.issue, { kind, id, data, ...(after === undefined ? {} : { after }), ...(refuseIf === undefined ? {} : { refuseIf }) });
 }
+
+/** True when `entries` already hold a `gate-answer` for request `id`: the first answer by ledger order wins. */
+const answeredIn = (id: string) => (entries: LedgerEntry[]): boolean => entries.some((e) => e.kind === "gate-answer" && isObject(e.data) && requestIdOf(e.data) === id);
 
 function pushProjected(run: Run, e: LedgerEntry, gateComments: GateCommentRef[]): void {
 	const projected = projectGateEntry(e, gateComments, NONE);
@@ -73,8 +80,16 @@ function proseResult(data: Record<string, unknown>, answer: GateAnswerData | und
 /** Prose gate records: `gate-answer` and `gate-result` ledger entries, then the gate comment settled. */
 export const ledgerWriter: RecordWriter = {
 	async answer(run, data) {
-		const entry = await appendGate(run, "gate-answer", `${targetOf(data)}.${data.request.id}`, gateAnswerData(data));
-		pushProjected(run, entry, run.ctx.gateComments);
+		try {
+			const entry = await appendGate(run, "gate-answer", `${targetOf(data)}.${data.request.id}`, gateAnswerData(data), answeredIn(data.request.id));
+			pushProjected(run, entry, run.ctx.gateComments);
+			return undefined;
+		} catch (error) {
+			if (!(error instanceof LedgerError) || error.code !== "refused") throw error;
+			const winner = (await gateEntries(run, data.request.id)).answer;
+			if (winner === undefined) throw error;
+			return winner as AnswerData;
+		}
 	},
 	async result(run, r) {
 		if (!("gate" in r)) return writeResult(run, r);

@@ -90,6 +90,7 @@ export async function appendEntry(exec: GitExec, root: string, n: number, input:
 		const current = tip ? await readTree(exec, root, tip, n) : { entries: [], warnings: [] };
 		// M3: a ref already in the ledger is never reused; draw a fresh one.
 		if (current.entries.some((e) => e.ref === identity.ref)) identity.ref = newRef(input.id);
+		if (input.refuseIf?.(current.entries)) throw new LedgerError("refused", `the append of \`${input.kind}\` ${input.id} was refused: the ledger already holds a conflicting entry`);
 		const entry = buildEntry(input, identity, nextSeq(current.entries));
 		const commit = await commitEntries(exec, root, n, tip, [entry]);
 		const swap = await exec(["update-ref", "-m", commitMessage([entry]), ref, commit, tip ?? ABSENT], { cwd: root });

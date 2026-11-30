@@ -867,7 +867,7 @@ describe("prose gate completion", () => {
 		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
 		await postProse(f, record);
 		const run = startRun(await ctxOf(f));
-		await applyAnswer(run, await recordAnswer(run, record, answer()));
+		await applyAnswer(run, (await recordAnswer(run, record, answer())).record);
 		const mine = run.marked.filter((m) => m.id === record.id || m.id === `define.${record.id}`);
 		expect(mine.map((m) => [m.kind, m.stored])).toEqual([["request", "gate-request"], ["answer", "gate-answer"], ["gate", "gate-result"]]);
 		expect(readRequests(run.marked)).toEqual({ pending: [], applying: [] });
@@ -1030,5 +1030,38 @@ describe("prose gate completion", () => {
 		expect((await f.world.commentBodyOf(comment.id)).split("\n")[1]).toBe("## ✅ Define gate — approved");
 		const own = await ownOf(f);
 		expect(ofKind(own.records, "gate", `define.${record.id}`).map((m) => m.stored)).toEqual(["gate-result"]);
+	});
+});
+
+describe("prose gate first answer wins", () => {
+	test("Two sessions answer one gate at once: one answer, one result, the loser reads the winner", async () => {
+		const f = await fixture("define");
+		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
+		await postProse(f, record);
+		const [ctxA, ctxB] = [await ctxOf(f), await ctxOf(f)];
+		const outcomes = await Promise.all([
+			completeAnswer(ctxA, record, answer({ outcome: "approved", by: "alice" })),
+			completeAnswer(ctxB, record, answer({ outcome: "changes_requested", by: "bob", notes: "rename" })),
+		]);
+		const answers = await gateEntries(f, "gate-answer");
+		expect(answers).toHaveLength(1);
+		expect(await gateEntries(f, "gate-result")).toHaveLength(1);
+		const won = (answers[0]?.data.answer as { outcome: string }).outcome;
+		expect(outcomes.map((o) => o.result.includes(won))).toEqual([true, true]);
+		expect(outcomes.every((o) => o.status === "completed")).toBe(true);
+		expect((await gateEntries(f, "gate-result"))[0]?.data).toMatchObject({ outcome: won });
+	});
+
+	test("readRequests agrees on the first answer by ledger order", async () => {
+		const f = await fixture("define");
+		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
+		await postProse(f, record);
+		const ledger = ledgerOf(f);
+		const id = `define.${record.id}`;
+		const data = (outcome: string) => ({ request: record, answer: answer({ outcome: outcome as never }), verdict: "valid" });
+		await ledger.append(f.n, { kind: "gate-answer", id, data: data("changes_requested") });
+		await ledger.append(f.n, { kind: "gate-answer", id, data: data("approved") });
+		const [applying] = readRequests(await markedOf(f)).applying;
+		expect(applying?.record.answer.outcome).toBe("changes_requested");
 	});
 });
