@@ -354,6 +354,7 @@ Các quy tắc quyết định comment của bạn có được tính không:
 - **Chỉ tài khoản có quyền `write` hoặc `admin`** trên repository mới trả lời được.
 - Reaction chỉ được tính sau quiet period (`interaction.gateQuietMinutes`, mặc định 2 phút), nên bạn vẫn kịp reply sau 👍 hoặc 👎. Reply đứng một mình không phải là câu trả lời.
 - Comment phải **mới hơn request**; lệnh đăng trước request bị bỏ qua.
+- **Guard không phải ranh giới bảo mật.** Nó ngăn agent react hoặc ghi record gate một cách vô tình. Agent chạy được script tùy ý với credential forge dùng chung vẫn có thể react như bạn; muốn cô lập thật cần tài khoản hoặc token riêng cho agent (follow-up).
 - `approve`, `changes` và `choose` nhắm vào **duy nhất một** gate hoặc amendment đang chờ (nếu không có thì nhắm vào stuck hoặc decide request duy nhất đang chờ). Nếu có nhiều request đang chờ và không rõ nhắm vào cái nào, comment bị bỏ qua.
 - Lệnh đã bị bỏ qua thì luôn bị bỏ qua; phase card cho biết lý do. Hãy đăng một comment đã sửa.
 - Câu trả lời được lấy về khi bắt đầu session, khi chạy `/livespec next` và trước mỗi tool của livespec. Nếu không có session nào chạy, session kế tiếp sẽ áp dụng chúng.
@@ -606,7 +607,7 @@ Agent không thể ghi vào `.pi/livespec/`; bạn tự sửa. Cache cục bộ 
 | `livespec guard:` chặn một lệnh | agent đã thử `git push`, ghi bằng `gh`/`tea` hoặc sửa `.pi/livespec/`. Lý do nêu tên tool livespec cần dùng thay thế |
 | Request gate bị từ chối | đọc lý do: câu hỏi blocking đang mở, stuck report chưa trả lời, request đang chờ, tree bẩn, change đang park hoặc một check fail. Xử lý điều đó trước |
 | `spec_gate` từ chối và nêu `interaction.adapter` | không có adapter nào khả dụng: ở print mode hãy thêm `forge` vào chain |
-| 👍 của tôi không có tác dụng | reaction không đến từ tài khoản có quyền write, vẫn nằm trong quiet period (chờ rồi bấm lại), gate đã bị superseded (commit mới hoặc phase đã đổi; bảo agent request lại), hoặc bấm sau khi gate đã settle (title hiện ✅, ✏️ hoặc ⚪). Card hiển thị lý do |
+| 👍 của tôi không có tác dụng | reaction không đến từ tài khoản có quyền write, vẫn nằm trong quiet period (cứ chờ; bấm lại có thể xóa phiếu của bạn), gate đã bị superseded (commit mới hoặc phase đã đổi; bảo agent request lại), hoặc bấm sau khi gate đã settle (title hiện ✅, ✏️ hoặc ⚪). Card hiển thị lý do |
 | `/livespec approve` của tôi không có tác dụng | comment được đăng trước request, bởi tài khoản không có quyền write, bị mơ hồ, hoặc dùng `approve` khi có waivable check fail (`choose waive`). Card hiển thị lý do |
 | Approval bị ghi là `superseded` | `HEAD`, body issue hoặc tree đã thay đổi sau request. Bảo agent request gate lại |
 | Ghi forge bị chặn / chế độ read-only | doctor cho biết trạng thái tài khoản. Đăng nhập bằng `gh`/`tea`, hoặc đổi bằng `/livespec account <name>` |

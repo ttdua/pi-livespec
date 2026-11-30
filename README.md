@@ -354,6 +354,7 @@ Rules that decide whether your comment counts:
 - The comment must be **newer than the request**; a command posted earlier is ignored.
 - `approve`, `changes` and `choose` target the **single** pending gate or amendment (otherwise the single pending stuck or decide request). If several are pending and the target is ambiguous, the comment is ignored.
 - An ignored command stays ignored; the phase card shows why. Post a corrected comment.
+- **The guard is not a security boundary.** It stops the agent from reacting or writing gate records by accident. An agent that can run arbitrary scripts with the shared forge credentials could still react as you; real isolation needs a separate account or token for the agent (follow-up).
 - Answers are picked up at session start, on `/livespec next` and before every livespec tool. With no session running, the next session applies them.
 
 ### What happens after you answer
@@ -604,7 +605,7 @@ The agent cannot write `.pi/livespec/`; edit it yourself. Local caches (`~/.pi/a
 | `livespec guard:` blocked a command | the agent tried `git push`, `gh`/`tea` writes or a `.pi/livespec/` edit. The reason names the livespec tool to use instead |
 | Gate request refused | read the reason: open blocking question, unanswered stuck report, pending request, dirty tree, parked change or a failing check. Fix that first |
 | `spec_gate` refuses naming `interaction.adapter` | no adapter is available: in print mode add `forge` to the chain |
-| My 👍 did nothing | the reaction is not from an account with write access, it is still inside the quiet period (wait and react again), the gate was superseded (a new commit or a phase move; ask the agent to request it again), or it came after the gate settled (the title shows ✅, ✏️ or ⚪). The card shows the reason |
+| My 👍 did nothing | the reaction is not from an account with write access, it is still inside the quiet period (wait; reacting again can remove your vote), the gate was superseded (a new commit or a phase move; ask the agent to request it again), or it came after the gate settled (the title shows ✅, ✏️ or ⚪). The card shows the reason |
 | My `/livespec approve` did nothing | it was posted before the request, by an account without write access, was ambiguous, or `approve` was used while a waivable check fails (`choose waive`). The card shows the reason |
 | Approval recorded as `superseded` | `HEAD`, the issue body or the tree changed after the request. Ask the agent to request the gate again |
 | Forge writes blocked / read-only | doctor shows the account state. Log in with `gh`/`tea`, or switch with `/livespec account <name>` |
