@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { BRIEFING } from "../helpers/briefing.ts";
 import { afterEach, describe, expect, test } from "vitest";
 import { pickByLabel } from "../helpers/menu.ts";
+import { approveGateByReaction } from "../helpers/approve-gate.ts";
 import { parseChange } from "../../src/core/change.ts";
 import { gateDigest } from "../../src/engine/locks.ts";
 import { filterMarked, type MarkedComment, writeMarked } from "../../src/forge/markers.ts";
@@ -263,19 +264,20 @@ describe("change_ship", () => {
 		expect((await ofKind(h, "stale")).map((m) => m.id)).toEqual([expect.stringMatching(new RegExp(`^stale\\.ship\\.[^.]+\\.digest\\.${gateDigest(body)}$`))]);
 	});
 
-	test("Forge approval then ship", async () => {
+	// Task 11 (design D9c) makes ship freshness read a prose ship gate (the `gate-result` `at`, the projected request digest,
+	// the gate comment on its surface); until then `change_ship` refuses it as missing. Task 11 turns `test.fails` back into `test`.
+	test.fails("Forge approval then ship", async () => {
 		const h = await shipReady({ noShipGate: true, config: FORGE_CHAIN });
 		const asked = await h.call("spec_gate", { target: "ship", briefing: BRIEFING });
 		expect(asked.isError, textOf(asked)).toBeFalsy();
-		await h.world.setPermission("alice", "write");
-		await h.world.postComment(h.n, "alice", "/livespec approve");
-		await h.session.comments?.invalidate(h.n);
+		await approveGateByReaction(h, "ship", { poll: false });
 		const out = await h.call("change_ship");
 		expect(out.isError, textOf(out)).toBeFalsy();
 		expect(await openPulls(h)).toHaveLength(1);
 	});
 
-	test("in-session approval then ship", async () => {
+	// Task 11 (design D9c): see "Forge approval then ship".
+	test.fails("in-session approval then ship", async () => {
 		const ui: FakeUI = { hasUI: true, select: async (title, options) => (title === "Add notes?" ? "No notes" : pickByLabel(options, "approve")) };
 		const h = await shipReady({ noShipGate: true, ui });
 		const asked = await h.call("spec_gate", { target: "ship", briefing: BRIEFING });

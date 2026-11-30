@@ -4,7 +4,9 @@ import { parseChange } from "../../src/core/change.ts";
 import { parseInitiative } from "../../src/core/initiative.ts";
 import { sectionText } from "../../src/core/sections.ts";
 import { resetGatesForTests } from "../../src/engine/gates.ts";
-import { filterMarked, type MarkedComment, writeMarked } from "../../src/forge/markers.ts";
+import { type MarkedComment, writeMarked } from "../../src/forge/markers.ts";
+import { readOwnRecords } from "../../src/ledger/records.ts";
+import { reactOnGate } from "../helpers/approve-gate.ts";
 import type { Forge, Issue } from "../../src/forge/types.ts";
 import type { MemoryWorld } from "../forge/memory-forge.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
@@ -66,9 +68,13 @@ const params = (over: Record<string, unknown> = {}) => ({
 	...over,
 });
 
+/** The own records of the change: own comments merged with the ledger, prose gate entries projected as `request`, `answer` and `gate`. */
 async function marked(h: ToolHarness, n = h.n): Promise<MarkedComment[]> {
-	return filterMarked(await h.world.forge.listComments(n), BOT_LOGIN).comments;
+	return (await readOwnRecords(h.world.forge, h.session.ledger, n, { login: BOT_LOGIN })).records;
 }
+
+/** `params` with a briefing that recommends option `id`, so a 👍 on the gate comment chooses it. */
+const recommending = (id: string) => params({ briefing: { summary: "Needs a token store.", recommended: id, rationale: `Option ${id} fits best.` } });
 const ofKind = async (h: ToolHarness, kind: string) => (await marked(h)).filter((m) => m.kind === kind);
 const depGates = async (h: ToolHarness) => (await ofKind(h, "gate")).filter((m) => (m.data as { gate?: string }).gate === "new-dependency");
 const all = (h: ToolHarness) => h.world.forge.searchIssues({ state: "all" });
@@ -223,8 +229,7 @@ describe("new_dependency: the request", () => {
 	test("approved without a choice counts as A", async () => {
 		const h = await harness();
 		await h.call("new_dependency", params());
-		await h.world.setPermission("alice", "write");
-		await h.world.postComment(h.n, "alice", "/livespec approve");
+		await reactOnGate({ ...h, n: h.n }, "new-dependency");
 		await pollApprovals(h.session);
 		expect((await ofKind(h, "gate")).at(-1)?.data).toMatchObject({ gate: "new-dependency", outcome: "approved" });
 		expect(await titled(h, "token-store")).toHaveLength(1);
@@ -304,10 +309,9 @@ describe("new-dependency options", () => {
 
 	test("an approval is superseded when the follow-up's name was taken meanwhile", async () => {
 		const h = await harness();
-		await h.call("new_dependency", params());
+		await h.call("new_dependency", recommending("C"));
 		const other = await h.world.seedIssue({ title: "token-store-later", body: "Depends: —\n", labels: ["livespec", "livespec:phase/shape"] });
-		await h.world.setPermission("alice", "write");
-		await h.world.postComment(h.n, "alice", "/livespec choose C");
+		await reactOnGate({ ...h, n: h.n }, "new-dependency");
 		await pollApprovals(h.session);
 		expect((await ofKind(h, "gate")).at(-1)?.data).toMatchObject({ superseded: true });
 		expect((await ofKind(h, "answer"))[0]?.data).toMatchObject({ verdict: "superseded", reason: expect.stringContaining(`#${other}`) });
@@ -319,8 +323,7 @@ describe("new-dependency options", () => {
 		await h.call("new_dependency", params());
 		const goal = `Prerequisites of #${h.n} per-ip-cap`;
 		const other = await h.world.seedIssue({ title: "per-ip-cap-deps", body: `Goal: ${goal}\nCapabilities: []\n\n## Changes\n`, labels: ["livespec:initiative"] });
-		await h.world.setPermission("alice", "write");
-		await h.world.postComment(h.n, "alice", "/livespec choose A");
+		await reactOnGate({ ...h, n: h.n }, "new-dependency");
 		await pollApprovals(h.session);
 		expect((await ofKind(h, "gate")).at(-1)?.data).toMatchObject({ superseded: true });
 		expect((await ofKind(h, "answer"))[0]?.data).toMatchObject({ verdict: "superseded", reason: expect.stringContaining(`#${other}`) });
@@ -336,8 +339,7 @@ describe("new-dependency options", () => {
 		const goal = `Prerequisites of #${h.n} per-ip-cap`;
 		await h.world.seedIssue({ title: "per-ip-cap-deps", body: `Goal: ${goal}\nCapabilities: []\n<!-- livespec:request ${id} -->\n\n## Changes\n`, labels: ["livespec:initiative"] });
 		const other = await h.world.seedIssue({ title: "per-ip-cap-deps", body: `Goal: ${goal}\nCapabilities: []\n\n## Changes\n`, labels: ["livespec:initiative"] });
-		await h.world.setPermission("alice", "write");
-		await h.world.postComment(h.n, "alice", "/livespec choose A");
+		await reactOnGate({ ...h, n: h.n }, "new-dependency");
 		await pollApprovals(h.session);
 		expect((await ofKind(h, "gate")).at(-1)?.data).toMatchObject({ superseded: true });
 		expect((await ofKind(h, "answer"))[0]?.data).toMatchObject({ verdict: "superseded", reason: expect.stringContaining(`#${other}`) });
@@ -361,8 +363,7 @@ describe("new-dependency options", () => {
 			});
 		const h = await harness({ forge: crashing });
 		await h.call("new_dependency", params());
-		await h.world.setPermission("alice", "write");
-		await h.world.postComment(h.n, "alice", "/livespec choose A");
+		await reactOnGate({ ...h, n: h.n }, "new-dependency");
 		await pollApprovals(h.session);
 		expect(await depGates(h)).toEqual([]);
 		await pollApprovals(h.session);

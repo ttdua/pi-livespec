@@ -9,6 +9,7 @@ import { deriveIterations } from "../../src/engine/iterations.ts";
 import { requirementDigests, requirementScope } from "../../src/engine/requirement-diff.ts";
 import { filterMarked, type MarkedComment, writeMarked } from "../../src/forge/markers.ts";
 import type { Forge } from "../../src/forge/types.ts";
+import { readOwnRecords } from "../../src/ledger/records.ts";
 import type { MemoryWorld } from "../forge/memory-forge.ts";
 import { BOT_LOGIN } from "../forge/world.ts";
 import { commitAll, writeIn } from "./repo.ts";
@@ -158,7 +159,12 @@ export async function editSpec(h: ToolHarness, cap = CAP_TEXT, burst = BURST_TEX
 	commitAll(h.root, "spec edit");
 }
 
-export const own = async (h: ToolHarness): Promise<MarkedComment[]> => filterMarked(await h.world.forge.listComments(h.n), BOT_LOGIN).comments;
+/** Own records of the change: own comments merged with the ledger, prose gate entries projected as `request`, `answer` and `gate`. */
+export async function own(h: ToolHarness): Promise<MarkedComment[]> {
+	// A harness rebuilt for another session start may have no session yet: its own forge comments are all there is.
+	if (h.session === undefined) return filterMarked(await h.world.forge.listComments(h.n), BOT_LOGIN).comments;
+	return (await readOwnRecords(h.world.forge, h.session.ledger, h.n, { login: BOT_LOGIN })).records;
+}
 export const stales = async (h: ToolHarness, prefix: string) => (await own(h)).filter((m) => m.kind === "stale" && m.id.startsWith(prefix));
 export const doneUnits = async (h: ToolHarness) => parseChange(await h.world.bodyOf(h.n)).units.filter((u) => u.done).map((u) => u.id);
 export const phaseOf = async (h: ToolHarness) => (await h.world.forge.getIssue(h.n)).labels.filter((l) => l.startsWith("livespec:phase/"));

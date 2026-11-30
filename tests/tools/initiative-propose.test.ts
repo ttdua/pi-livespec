@@ -4,7 +4,9 @@ import { parseChange } from "../../src/core/change.ts";
 import { parseInitiative } from "../../src/core/initiative.ts";
 import { sectionText } from "../../src/core/sections.ts";
 import { resetGatesForTests } from "../../src/engine/gates.ts";
-import { filterMarked, type MarkedComment } from "../../src/forge/markers.ts";
+import type { MarkedComment } from "../../src/forge/markers.ts";
+import { readOwnRecords } from "../../src/ledger/records.ts";
+import { reactOnGate } from "../helpers/approve-gate.ts";
 import type { Forge, Issue, Version, WriteResult } from "../../src/forge/types.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
 import { pollApprovals } from "../../src/interaction/poll.ts";
@@ -57,8 +59,9 @@ const twoEntries = {
 	],
 };
 
+/** The own records of the change: own comments merged with the ledger, prose gate entries projected as `request`, `answer` and `gate`. */
 async function marked(h: ToolHarness, n = h.n): Promise<MarkedComment[]> {
-	return filterMarked(await h.world.forge.listComments(n), BOT_LOGIN).comments;
+	return (await readOwnRecords(h.world.forge, h.session.ledger, n, { login: BOT_LOGIN })).records;
 }
 const ofKind = async (h: ToolHarness, kind: string) => (await marked(h)).filter((m) => m.kind === kind);
 const all = (h: ToolHarness) => h.world.forge.searchIssues({ state: "all" });
@@ -71,10 +74,9 @@ async function oneTracking(h: ToolHarness): Promise<Issue> {
 	return t[0] as Issue;
 }
 
-/** Answers the pending request on the forge as `alice` and polls. */
-async function forgeApprove(h: ToolHarness, command = "/livespec approve"): Promise<void> {
-	await h.world.setPermission("alice", "write");
-	await h.world.postComment(h.n, "alice", command);
+/** Answers the pending initiative gate on the forge with 👍 as `alice` and polls. */
+async function forgeApprove(h: ToolHarness): Promise<void> {
+	await reactOnGate({ ...h, n: h.n }, "initiative");
 	await pollApprovals(h.session);
 }
 

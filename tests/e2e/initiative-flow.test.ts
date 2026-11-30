@@ -12,7 +12,8 @@ import { setHeaderLine } from "../../src/core/sections.ts";
 import type { UnitInput } from "../../src/core/unit-blocks.ts";
 import { resetGatesForTests } from "../../src/engine/gates.ts";
 import { registerCheck } from "../../src/engine/registry.ts";
-import { filterMarked, type MarkedComment } from "../../src/forge/markers.ts";
+import type { MarkedComment } from "../../src/forge/markers.ts";
+import { readOwnRecords } from "../../src/ledger/records.ts";
 import type { Issue } from "../../src/forge/types.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
 import { registerSizeLimits } from "../../src/initiatives/size-limits.ts";
@@ -59,7 +60,8 @@ function card(h: ToolHarness) {
 	return c;
 }
 
-const marked = async (h: ToolHarness, n = h.n): Promise<MarkedComment[]> => filterMarked(await h.world.forge.listComments(n), BOT_LOGIN).comments;
+/** Own records of change `n`: own comments merged with the ledger, prose gate entries projected as `request`, `answer` and `gate`. */
+const marked = async (h: ToolHarness, n = h.n): Promise<MarkedComment[]> => (await readOwnRecords(h.world.forge, h.session.ledger, n, { login: BOT_LOGIN })).records;
 const latestGate = async (h: ToolHarness) => (await marked(h)).filter((m) => m.kind === "gate").at(-1)?.data as Record<string, unknown> | undefined;
 const phaseOf = async (h: ToolHarness, n = h.n) => (await h.world.forge.getIssue(n)).labels.filter((l) => l.startsWith("livespec:phase/"));
 const allIssues = (h: ToolHarness) => h.world.forge.searchIssues({ state: "all" });

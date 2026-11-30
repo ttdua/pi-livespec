@@ -15,7 +15,9 @@ import { clearGateMemo, resetRegistryForTests } from "../../src/engine/registry.
 import { pollApprovals } from "../../src/interaction/poll.ts";
 import { setRedOnBaseEnv } from "../../src/evidence/red-on-base.ts";
 import { verifyEnv } from "../../src/evidence/verify-env.ts";
-import { filterMarked, type MarkedComment } from "../../src/forge/markers.ts";
+import type { MarkedComment } from "../../src/forge/markers.ts";
+import { readOwnRecords } from "../../src/ledger/records.ts";
+import { latestGateRequest, reactOnGate } from "../helpers/approve-gate.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
 import { BOT_LOGIN } from "../forge/world.ts";
 import { cleanupDirs, textOf, type ToolHarness, toolHarness } from "../tools/helpers.ts";
@@ -52,11 +54,15 @@ async function planChange(units: UnitSpec[], files: Record<string, string> = {},
 	return { ...h, log, runs };
 }
 
+/** The latest plan gate request: its stored record and the text of its gate comment. */
 async function requestOf(h: Gate): Promise<{ data: Record<string, any>; text: string }> {
-	const marked = filterMarked(await h.world.forge.listComments(h.n), BOT_LOGIN).comments;
-	const request = marked.filter((m: MarkedComment) => m.kind === "request").at(-1);
-	if (!request) throw new Error("no request");
-	return { data: request.data as Record<string, any>, text: await h.world.commentBodyOf(request.ref) };
+	const gate = await latestGateRequest(h, GATE);
+	return { data: gate.request as unknown as Record<string, any>, text: await h.world.commentBodyOf(gate.comment) };
+}
+
+/** The own gate records of the change, prose gate results projected from the ledger. */
+async function gateRecords(h: Gate): Promise<MarkedComment[]> {
+	return (await readOwnRecords(h.world.forge, h.session.ledger, h.n, { login: BOT_LOGIN })).records.filter((m) => m.kind === "gate");
 }
 
 const COUNT = "echo run >> $LOG; exit 1";
@@ -157,12 +163,12 @@ describe("verify-red-on-base", () => {
 		expect(data.snapshot.failingWaivable).toEqual(["verify-red-on-base"]);
 		expect(data.options).toEqual([expect.objectContaining({ id: "waive" })]);
 		expect(text).toContain("verify-red-on-base cannot run: no livespec session");
+		// A command never answers a prose gate, so the unwaived approval cannot be typed either.
 		await h.world.setPermission("alice", "write");
 		await h.world.postComment(h.n, "alice", "/livespec approve");
 		await h.call("spec_status");
-		expect(h.session.commandWarnings.join("\n")).toContain("choose waive");
-		const marked = filterMarked(await h.world.forge.listComments(h.n), BOT_LOGIN).comments;
-		expect(marked.filter((m) => m.kind === "gate")).toEqual([]);
+		expect(h.session.commandWarnings.join("\n")).toContain("answer with 👍 or 👎 on the gate comment");
+		expect(await gateRecords(h)).toEqual([]);
 	});
 });
 
@@ -186,11 +192,9 @@ describe("gate-only check at the gate", () => {
 		registerBuiltinRules();
 		registerBuiltinChecks();
 		setRedOnBaseEnv(() => verifyEnv(h.session));
-		await h.world.setPermission("alice", "write");
-		await h.world.postComment(h.n, "alice", "/livespec approve");
+		await reactOnGate(h, GATE);
 		await pollApprovals(h.session);
-		const marked = filterMarked(await h.world.forge.listComments(h.n), BOT_LOGIN).comments;
-		const gates = marked.filter((m) => m.kind === "gate");
+		const gates = await gateRecords(h);
 		expect(gates).toHaveLength(1);
 		expect(gates[0]?.data).toMatchObject({ phase: GATE, outcome: "approved" });
 		expect(gates[0]?.data).not.toHaveProperty("superseded");
