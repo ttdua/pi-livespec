@@ -11,6 +11,7 @@ import type { Comment, Forge } from "../../src/forge/types.ts";
 import type { ApprovalRequest, RequestKind, RequestMode, RequestOption, RequestSnapshot, Subject } from "../../src/interaction/approver.ts";
 import { runChain } from "../../src/interaction/chain.ts";
 import { commandAuthors, createForgeApprover, DuplicateRequestError, matchCommands, postGate, type Permission, readPermissions } from "../../src/interaction/forge.ts";
+import { commandRequests } from "../../src/interaction/forge-match.ts";
 import { contractFields } from "../helpers/briefing.ts";
 import { answerComment, type PendingRequest, prepareRequest, readRequests, requestComment } from "../../src/interaction/requests.ts";
 import { emptyLedger } from "../helpers/ledger.ts";
@@ -510,5 +511,55 @@ describe("postGate", () => {
 		expect(await g.world.forge.listComments(g.n)).toEqual([]);
 		expect((await g.world.forge.listComments(pull)).map((c) => c.id)).toEqual([posted.commentId]);
 		expect((await g.ledger.read(g.n)).entries[0]).toMatchObject({ kind: "gate-request", data: { surface: { kind: "pull", number: pull } } });
+	});
+});
+
+describe("commands and prose gates (approver-adapters \"Forge command comments\")", () => {
+	afterEach(async () => {
+		await cleanupDirs();
+	});
+
+	/** A define prose gate posted through `postGate`, then `commands` by writers; the records as the poll reads them. */
+	async function proseThread(commands: [author: string, body: string][], before: [author: string, body: string][] = []) {
+		const root = await makeRepo();
+		const world = new MemoryWorld();
+		const n = await world.seedIssue({ title: "per-ip-cap", body: "body", labels: DEFINE_LABELS });
+		const ledger = createLedger(defaultGitExec, root);
+		for (const [author, body] of before) await world.postComment(n, author, body);
+		const read = await readOwnRecords(world.forge, ledger, n, { login: BOT_LOGIN });
+		const base = stateFor("define", { marked: read.records, requests: readRequests(read.records), gateComments: read.gateComments });
+		await postGate(world.forge, ledger, { ...base, issue: { ...base.issue, number: n } }, approval({ subject: "gate:define" }));
+		for (const [author, body] of commands) await world.postComment(n, author, body);
+		const all = await world.forge.listComments(n);
+		const { records } = await readOwnRecords(world.forge, ledger, n, { login: BOT_LOGIN, comments: all });
+		return { world, all, marked: records, pending: readRequests(records).pending };
+	}
+
+	test("Command on a prose gate", async () => {
+		const t = await proseThread([["alice", "/livespec approve"]]);
+		expect(t.pending.map((p) => p.subject)).toEqual(["gate:define"]);
+		const out = matchCommands(t.pending, t.all, writers("alice"), { marked: t.marked });
+		expect(out.matches).toEqual([]);
+		expect(out.warnings).toEqual([expect.stringContaining("answer with 👍 or 👎 on the gate comment")]);
+	});
+
+	test("commandAuthors reads no permission for commands while only a prose gate is pending", async () => {
+		const t = await proseThread([["carol", "/livespec approve"]], [["bob", "/livespec approve"]]);
+		const commandable = commandRequests(t.pending, t.marked);
+		expect(commandable).toEqual([]);
+		let calls = 0;
+		const counting: Pick<Forge, "getPermission"> = { getPermission: async () => (calls++, "write") };
+		await readPermissions(counting, commandAuthors(t.all, commandable));
+		expect(calls).toBe(0);
+	});
+
+	test("Approve by a writer (legacy request gate)", async () => {
+		const { world, n, approver } = await setup();
+		const r = approval({ subject: "gate:define" });
+		await approver.request(r);
+		await world.setPermission("alice", "write");
+		await world.postComment(n, "alice", "/livespec approve looks good");
+		const polled = await matchedAnswer(world.forge, n, r.record.id);
+		expect(polled).toMatchObject({ outcome: "approved_with_notes", notes: "looks good", by: "alice" });
 	});
 });

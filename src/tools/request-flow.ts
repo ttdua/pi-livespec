@@ -12,6 +12,7 @@ import { DuplicateRequestError } from "../interaction/forge.ts";
 import { sessionCompletionCtx } from "../interaction/session-ctx.ts";
 import { type ApproverCtx, approverFor } from "./approver-for.ts";
 import { formatStep } from "./format-step.ts";
+import { dispatchGate } from "./gate-flow.ts";
 import { afterForgeWrite, currentChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
 
 /** The card's next step after a write, so the agent sees where the change stands. */
@@ -32,13 +33,17 @@ export type SendOptions = {
 	deferred?: { hook: () => Promise<void>; text: string };
 };
 
+const GATE_PREFIX = "gate:";
+
 /** What one request came to: the chain's outcome, with an in-session answer already completed. */
 export type Dispatched =
 	| { status: "refused"; message: string }
 	| { status: "duplicate"; pendingId: string; message: string }
 	| { status: "deferred-all" }
 	| { status: "pending"; requestId: string }
-	| { status: "completed"; answer: Answered; completion: Completion };
+	| { status: "completed"; answer: Answered; completion: Completion }
+	/** A gate answered in session after its result was recorded from the forge: nothing was recorded. */
+	| { status: "answered-elsewhere"; message: string };
 
 /**
  * Runs `request` through the configured chain. A forge request is pending; an in-session answer is
@@ -51,6 +56,7 @@ export async function dispatchRequest(
 	ctx: ApproverCtx,
 	onDeferred: () => Promise<void>,
 ): Promise<Dispatched> {
+	if (request.subject.startsWith(GATE_PREFIX)) return dispatchGate(w, state, request, ctx);
 	const n = state.issue.number;
 	const { chain, adapters } = approverFor(w.session, ctx, n);
 	let result: Awaited<ReturnType<typeof runChain>>;
@@ -70,6 +76,11 @@ export async function dispatchRequest(
 	return { status: "completed", answer: result, completion };
 }
 
+function pendingText(request: ApprovalRequest, id: string): string {
+	if (!request.subject.startsWith(GATE_PREFIX)) return `Requested ${request.subject} on the forge as ${id}; wait for the human's answer.`;
+	return `The ${request.subject} gate (${id}) is pending on the forge: the human answers with 👍, or a reply then 👍 or 👎, on the gate comment.`;
+}
+
 /** Sends `request` through the chain; a forge request is pending, an in-session answer is completed now. */
 export async function sendRequest(w: WriteContext, state: ChangeState, request: ApprovalRequest, ctx: ApproverCtx, o: SendOptions): Promise<ToolResult<undefined>> {
 	// Gate-like requests are never deferred: only question requests offer "answer later".
@@ -81,9 +92,8 @@ export async function sendRequest(w: WriteContext, state: ChangeState, request: 
 		return toolResult(withStep(w.session, o.deferred.text), undefined);
 	}
 	if (result.status === "deferred-all") return toolResult(`The ${request.subject} request was deferred with no adapter left; ${o.retry}.`, undefined, true);
-	if (result.status === "pending") {
-		return toolResult(withStep(w.session, `Requested ${request.subject} on the forge as ${result.requestId}; wait for the human's answer.`), undefined);
-	}
+	if (result.status === "answered-elsewhere") return toolResult(withStep(w.session, result.message), undefined);
+	if (result.status === "pending") return toolResult(withStep(w.session, pendingText(request, result.requestId)), undefined);
 	// `Completion.result` is already wrapped as untrusted where it holds forge text.
 	return toolResult(withStep(w.session, result.completion.result), undefined);
 }

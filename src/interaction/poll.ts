@@ -1,25 +1,20 @@
-// Polling approval requests (design D3): finish every applying request first,
-// then match plain `/livespec …` command comments to pending requests, record
-// and apply the first valid answer per request, and keep the ignored-command
-// warnings for the card. Never throws: errors go to `session.record`.
+// Polling approval requests (design D3, D6): finish every applying request first,
+// then supersede or answer pending prose gates from reactions and replies, then
+// match plain `/livespec …` command comments to the other pending requests, record
+// and apply the first valid answer per request, and keep the warnings for the card.
+// Never throws: errors go to `session.record`.
 
-import type { Pack } from "../engine/pack-types.ts";
-import type { ChangeState } from "../engine/state-types.ts";
-import type { CachedForge } from "../forge/cache.ts";
-import type { MarkedComment } from "../forge/markers.ts";
-import type { Comment } from "../forge/types.ts";
 import type { Session } from "../hooks/session.ts";
-import type { GateCommentRef } from "../ledger/gate-records.ts";
-import { readOwnRecords } from "../ledger/records.ts";
-import { type CompletionCtx, completeAnswer, finishApplying } from "./complete.ts";
-import { matchCommands } from "./forge-match.ts";
+import { completeAnswer, finishApplying } from "./complete.ts";
+import { commandRequests, matchCommands } from "./forge-match.ts";
 import { commandAuthors, readPermissions } from "./forge-permissions.ts";
+import { pollProseGates } from "./poll-gates.ts";
+import { completionCtx, type Fresh, type PollTarget, readFresh } from "./poll-read.ts";
 import { readRequests } from "./requests.ts";
-import { sessionCompletionCtx } from "./session-ctx.ts";
 
 const STEP = "poll";
 
-type Target = { session: Session; forge: CachedForge; pack: Pack; state: ChangeState };
+type Target = PollTarget;
 
 /** The connected, writable change the snapshot shows with open requests; undefined means skip. */
 function pollTarget(session: Session): Target | undefined {
@@ -29,25 +24,6 @@ function pollTarget(session: Session): Target | undefined {
 	const { pending, applying } = card.state.requests;
 	if (pending.length === 0 && applying.length === 0) return undefined;
 	return { session, forge, pack: session.pack.pack, state: card.state };
-}
-
-type Fresh = { comments: Comment[]; marked: MarkedComment[]; gateComments: GateCommentRef[] };
-
-/** Drops the comments cache, reads the issue's comments from the forge and merges the own ones with the ledger. */
-async function readFresh(t: Target): Promise<Fresh> {
-	const n = t.state.issue.number;
-	await t.session.comments?.invalidate(n);
-	const [{ login }, comments] = await Promise.all([t.forge.whoami(), t.forge.listComments(n)]);
-	const surfaceComments = async (pull: number): Promise<Comment[]> => {
-		await t.session.comments?.invalidate(pull);
-		return t.forge.listComments(pull);
-	};
-	const own = await readOwnRecords(t.forge, t.session.ledger, n, { comments, login, surfaceComments });
-	return { comments, marked: own.records, gateComments: own.gateComments };
-}
-
-function completionCtx(t: Target, fresh: Pick<Fresh, "marked" | "gateComments">): CompletionCtx {
-	return sessionCompletionCtx(t.session, t.forge, t.pack, t.state.issue.number, fresh.marked, fresh.gateComments);
 }
 
 async function finishAll(t: Target): Promise<void> {
@@ -63,7 +39,7 @@ async function answerPending(t: Target): Promise<string[]> {
 	const { comments, marked } = fresh;
 	const pending = readRequests(marked).pending;
 	if (pending.length === 0) return [];
-	const { perms, warnings } = await readPermissions(t.forge, commandAuthors(comments, pending));
+	const { perms, warnings } = await readPermissions(t.forge, commandAuthors(comments, commandRequests(pending, marked)));
 	const result = matchCommands(pending, comments, perms, { marked });
 	let current: Fresh = fresh;
 	for (const match of result.matches) {
@@ -92,7 +68,8 @@ async function ledgerReady(t: Target): Promise<boolean> {
 async function pollChange(t: Target): Promise<void> {
 	if (!(await ledgerReady(t))) return;
 	await finishAll(t);
-	t.session.commandWarnings = await answerPending(t);
+	const gateWarnings = await pollProseGates(t);
+	t.session.commandWarnings = [...gateWarnings, ...(await answerPending(t))];
 	await t.session.comments?.invalidate(t.state.issue.number);
 	await t.session.refresh();
 }

@@ -99,6 +99,19 @@ export async function applyAnswer(run: Run, record: AnswerData): Promise<Complet
 	return summary(record);
 }
 
+/**
+ * Records `ans` as superseded for `reason` without validating it, then writes the result (phase-gates "Gate supersede
+ * while pending"). `reason` is livespec text, so it is stored as already wrapped.
+ */
+export async function supersedeAnswer(ctx: CompletionCtx, req: RequestRecord, ans: Answered, reason: string): Promise<Completion> {
+	const run = startRun(ctx);
+	const recorded = recordedAnswer(run, req.id);
+	if (recorded !== undefined) return applyAnswer(run, recorded);
+	const record: AnswerData = { request: req, answer: ans, verdict: "superseded", reason, reason_wrapped: true };
+	await writerFor(run, req.id).answer(run, record);
+	return applyAnswer(run, record);
+}
+
 /** Completes one answer; an answer already recorded for the request is finished without validation. */
 export async function completeAnswer(ctx: CompletionCtx, req: RequestRecord, ans: Answered): Promise<Completion> {
 	const run = startRun(ctx);

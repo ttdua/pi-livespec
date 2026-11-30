@@ -37,10 +37,18 @@ function after(gate: Comment, comments: Comment[]): Comment[] {
 /** A livespec-marked comment (gate, surface or other bot output) — first line starts with `<!-- livespec:`. */
 const isMarked = (c: Comment): boolean => (c.body.split("\n")[0]?.trim() ?? "").startsWith("<!-- livespec:");
 
-function isReply(c: Comment, permissions: GateAnswerInput["permissions"]): boolean {
+/** A comment that can be a reply, before its author's permission is known: not empty, marked, a command or a bot's. */
+function isReplyShaped(c: Comment): boolean {
 	const first = c.body.split("\n")[0]?.trim() ?? "";
 	if (c.body.trim() === "" || isMarked(c) || first.startsWith("/livespec ")) return false;
-	return !c.author.endsWith("[bot]") && isWriter(permissions, c.author);
+	return !c.author.endsWith("[bot]");
+}
+
+const isReply = (c: Comment, permissions: GateAnswerInput["permissions"]): boolean => isReplyShaped(c) && isWriter(permissions, c.author);
+
+/** The comments after `gate` that would be replies if their authors are writers; no permission is read. */
+export function replyCandidates(gate: Comment, comments: Comment[]): Comment[] {
+	return after(gate, comments).filter(isReplyShaped);
 }
 
 function itemsOf(body: string, known: ReadonlySet<string>): string[] {

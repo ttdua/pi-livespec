@@ -18,8 +18,13 @@ function requestIndex(comments: Comment[], id: string): number {
 	});
 }
 
-/** Authors of `/livespec ` comments after the earliest pending request, each once, in order. */
+/**
+ * Authors of `/livespec ` comments after the earliest pending request, each once, in order. `pending` must hold only
+ * requests commands can answer (`commandRequests`): with a prose gate in it, its missing `request` comment would make
+ * every author count. No request left means no author.
+ */
 export function commandAuthors(comments: Comment[], pending: PendingRequest[]): string[] {
+	if (pending.length === 0) return [];
 	const found = pending.map((p) => requestIndex(comments, p.id)).filter((i) => i !== -1);
 	const from = found.length === pending.length && found.length > 0 ? Math.min(...found) : -1;
 	return [...new Set(comments.filter((c, i) => i > from && c.body.startsWith(PREFIX)).map((c) => c.author))];

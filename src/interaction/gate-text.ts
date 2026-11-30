@@ -4,7 +4,7 @@
 
 import type { GateTitleState } from "../forge/markers.ts";
 import { parseGateComment } from "../forge/markers.ts";
-import type { ApprovalRequest, Briefing } from "./approver.ts";
+import type { ApprovalRequest, Briefing, RequestRecord } from "./approver.ts";
 import { neutralise } from "./briefing.ts";
 import { gateChoices } from "./describe-actions.ts";
 import { BEHAVIOR_HEADING } from "../docs/register.ts";
@@ -115,12 +115,14 @@ const targetOf = (r: ApprovalRequest): string => r.subject.slice("gate:".length)
 const head7Of = (r: ApprovalRequest): string => r.record.head_sha.slice(0, 7);
 const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
 
-/** The recommended choice id; `approve` when the briefing has none and a check does not need a waiver. */
-function recommendedId(r: ApprovalRequest): string {
-	const named = briefingOf(r)?.recommended;
+/** The choice a 👍 gives for a stored gate request: the briefing's recommendation, else `waive` while a check needs a waiver, else `approve`. */
+export function recommendedChoice(record: Pick<RequestRecord, "briefing" | "snapshot">, briefing: Briefing | undefined = record.briefing): string {
+	const named = briefing?.recommended;
 	if (named !== undefined) return named;
-	return failingWaivableOf(r.record.snapshot).length > 0 ? "waive" : "approve";
+	return failingWaivableOf(record.snapshot).length > 0 ? "waive" : "approve";
 }
+
+const recommendedId = (r: ApprovalRequest): string => recommendedChoice(r.record, briefingOf(r));
 
 function decisionLine(r: ApprovalRequest): string {
 	const choice = gateChoices(r).find((c) => c.id === recommendedId(r));

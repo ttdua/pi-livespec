@@ -35,6 +35,18 @@ const hasPrefix = (subject: string, prefixes: string[]): boolean => prefixes.som
 const isGateLike = (r: PendingRequest): boolean => hasPrefix(r.subject, GATE_LIKE);
 const isChoiceLike = (r: PendingRequest): boolean => hasPrefix(r.subject, CHOICE_LIKE);
 
+/** The card warning of a command whose only target is a prose gate (approver-adapters "Forge command comments"). */
+export const PROSE_GATE_WARNING = "answer with 👍 or 👎 on the gate comment";
+
+/** The ids of requests posted as prose gates: their request reads from a `gate-request` ledger entry. */
+const proseIds = (marked: MarkedComment[]): Set<string> => new Set(marked.filter((m) => m.stored === "gate-request").map((m) => m.id));
+
+/** `pending` without the prose gates, which commands never answer; what `commandAuthors` and `matchCommands` work on. */
+export function commandRequests(pending: PendingRequest[], marked: MarkedComment[]): PendingRequest[] {
+	const prose = proseIds(marked);
+	return pending.filter((p) => !prose.has(p.id));
+}
+
 // --- positions -----------------------------------------------------------------------
 
 /** A request with where it sits in the thread and the index of the comment that closed it, if any. */
@@ -158,6 +170,10 @@ function commandAnswer(request: PendingRequest, command: Command, comment: Comme
 
 type Ctx = {
 	placed: Placed[];
+	/** The prose gates, kept out of `placed`; only used to tell a command that it should be a reaction. */
+	prose: Placed[];
+	/** Pending prose gate ids. */
+	prosePending: ReadonlySet<string>;
 	/** Comments at or before this index are matched for state but never warned (see `warnFrom`). */
 	warnAfter: number;
 	pendingIds: ReadonlySet<string>;
@@ -174,6 +190,11 @@ type Ctx = {
 
 function warn(ctx: Ctx, comment: Comment, index: number, reason: string): void {
 	if (index > ctx.warnAfter) ctx.warnings.push(`ignored /livespec comment ${comment.id} by ${comment.author}: ${reason}`);
+}
+
+/** A command aimed at a pending prose gate is always warned while that gate is pending. */
+function warnProse(ctx: Ctx, comment: Comment): void {
+	ctx.warnings.push(`ignored /livespec comment ${comment.id} by ${comment.author}: ${PROSE_GATE_WARNING}`);
 }
 
 /** The first `MAX_WARNINGS` warnings, then one line counting the rest. */
@@ -200,6 +221,14 @@ function warnAfterOf(placed: Placed[], pendingIds: ReadonlySet<string>): number 
 /** Requests open at `index`: posted before the comment and not closed before it. */
 function openAt(ctx: Ctx, comment: Comment, index: number): PendingRequest[] {
 	return ctx.placed.filter((p) => p.closedAt > index && createdAfter(p, comment, index)).map((p) => p.request);
+}
+
+/** Whether the command, with the prose gates counted, would target a pending prose gate at its position. */
+function targetsProseGate(ctx: Ctx, comment: Comment, index: number, command: Command): boolean {
+	if (ctx.prosePending.size === 0) return false;
+	const open = [...ctx.placed, ...ctx.prose].filter((p) => p.closedAt > index && createdAfter(p, comment, index)).map((p) => p.request);
+	const target = targetOf(open, command);
+	return "request" in target && ctx.prosePending.has(target.request.id);
 }
 
 /** When the command targets nothing open at its position but would target a later request, name it. */
@@ -258,6 +287,7 @@ function matchOne(ctx: Ctx, comment: Comment, index: number): void {
 	if (parsed === undefined || ctx.consumed.has(comment.id)) return;
 	if ("error" in parsed) return warn(ctx, comment, index, `cannot be parsed (${parsed.error})`);
 	const target = targetOf(openAt(ctx, comment, index), parsed);
+	if ("warning" in target && targetsProseGate(ctx, comment, index, parsed)) return warnProse(ctx, comment);
 	if ("warning" in target) return warn(ctx, comment, index, beforeRequest(ctx, parsed, index) ?? target.warning);
 	const first = parsed.verb === "set" ? undefined : answeredBy(ctx, target.request);
 	if (first !== undefined) return warn(ctx, comment, index, `${target.request.subject} was already answered by ${first}`);
@@ -280,6 +310,9 @@ function consumedIds(placed: Placed[]): Set<string> {
  * command whose target is not pending any more (an applying or completed request, including any `set`) is
  * skipped silently. Only commands after the latest request closed before the earliest pending
  * one are warned (see `warnAfterOf`), and the list is capped at five lines plus "+k more".
+ *
+ * Prose gates (requests read from a `gate-request` entry) are dropped from the requests commands can target; a
+ * command that would only have answered a pending one is warned with `PROSE_GATE_WARNING`.
  */
 export function matchCommands(
 	pending: PendingRequest[],
@@ -287,11 +320,17 @@ export function matchCommands(
 	perms: ReadonlyMap<string, Permission>,
 	opts: MatchOptions,
 ): MatchResult {
-	const placed = place(comments, opts.marked);
-	const pendingIds = new Set(pending.map((p) => p.id));
+	const prose = proseIds(opts.marked);
+	const all = place(comments, opts.marked);
+	const placed = all.filter((p) => !prose.has(p.request.id));
+	const pendingIds = new Set(commandRequests(pending, opts.marked).map((p) => p.id));
+	const prosePending = new Set(pending.filter((p) => prose.has(p.id)).map((p) => p.id));
 	const ctx: Ctx = {
 		placed,
-		warnAfter: warnAfterOf(placed, pendingIds),
+		prose: all.filter((p) => prose.has(p.request.id)),
+		prosePending,
+		// With only prose gates pending, other commands are history and stay silent; only the prose warning is given.
+		warnAfter: pendingIds.size === 0 && prosePending.size > 0 ? Number.POSITIVE_INFINITY : warnAfterOf(placed, pendingIds),
 		pendingIds,
 		perms,
 		consumed: consumedIds(placed),
