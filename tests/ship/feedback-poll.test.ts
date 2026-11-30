@@ -12,7 +12,9 @@ import { appendSeed } from "../helpers/ledger.ts";
 import { writeIn } from "../helpers/repo.ts";
 import { agg } from "../review/review-fixtures.ts";
 import { cleanupDirs, textOf, type ToolHarness } from "../tools/helpers.ts";
-import { gateComment, marked, type Opts, shipReady } from "../tools/ship-fixture.ts";
+import { BRIEFING } from "../helpers/briefing.ts";
+import { latestGateRequest } from "../helpers/approve-gate.ts";
+import { branchOf, FORGE_CHAIN, gateComment, marked, type Opts, shipReady } from "../tools/ship-fixture.ts";
 
 afterEach(async () => {
 	setSession(undefined);
@@ -295,5 +297,26 @@ describe("Residual C1: the poll validates the linked pull request", () => {
 		expect((await marked(h)).length).toBe(before);
 		expect((await marked(h)).filter((m) => m.kind === "stale")).toEqual([]);
 		expect(h.session.card.kind === "change" && h.session.card.state.phase).toMatchObject({ id: "ship" });
+	});
+});
+
+describe("pollFeedback with a pending prose ship gate on the pull request", () => {
+	test("a conversation comment after the gate is not ingested; a review comment during it is", async () => {
+		const h = await shipReady({ noShipGate: true, config: FORGE_CHAIN });
+		const pr = await h.world.seedPullRequest({ head: branchOf(h), author: BOT_LOGIN, body: `Refs #${h.n}`, draft: true });
+		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace("Depends: —", `Depends: —\nPR: #${pr}`));
+		h.git("push", "-q", "origin", `HEAD:refs/heads/${branchOf(h)}`);
+		h.git("fetch", "-q", "origin");
+		await h.session.comments?.invalidate(h.n);
+		await h.session.refresh();
+		const asked = await h.call("spec_gate", { target: "ship", briefing: BRIEFING });
+		expect(asked.isError, textOf(asked)).toBeFalsy();
+		expect((await latestGateRequest(h, "ship")).surface).toEqual({ kind: "pull", number: pr });
+		await h.world.setPermission("alice", "write");
+		await h.world.postComment(pr, "alice", "F1: please rename");
+		await h.session.comments?.invalidate(pr);
+		expect(await pollFeedback(h.session)).toEqual({ ingested: 0 });
+		await h.world.seedReviewComment(pr, { author: "alice", path: "src/a.ts", line: 1, body: "rename this" });
+		expect(await pollFeedback(h.session)).toEqual({ ingested: 1 });
 	});
 });
