@@ -1,0 +1,103 @@
+// The one read seam of gate records (design D7): gate ledger entries projected as the legacy
+// `request`, `answer` and `gate` records, so every reader of those kinds stays unchanged. A human
+// result counts only while its own gate comment is settled to the matching state (design D2).
+
+import type { GateSurface } from "../interaction/gate-surface.ts";
+import type { GateCommentInput } from "../interaction/complete-gate.ts";
+import type { RequestRecord } from "../interaction/approver.ts";
+import type { AnswerData } from "../interaction/requests.ts";
+import type { GateTitleState, MarkedComment } from "../forge/markers.ts";
+import type { Version } from "../forge/types.ts";
+import type { LedgerEntry } from "./entry.ts";
+
+/** `gate-request` data: the request, where its gate comment lives and the comment's id. */
+export type GateRequestData = { request: RequestRecord; surface: GateSurface; comment: string };
+
+/** `gate-answer` data: today's `answer` data plus, for a forge answer, the replies read and the 👍 authors. */
+export type GateAnswerData = AnswerData & { replies?: { id: string; author: string; items: string[] }[]; reactors?: string[] };
+
+/** `gate-result` data: the `gate` comment data (snake-case keys as written) plus the gate comment it settles. */
+export type GateResultData = {
+	request?: string;
+	phase?: string;
+	gate?: string;
+	outcome: GateCommentInput["answer"]["outcome"];
+	choice?: string;
+	notes: string;
+	by: string;
+	at: string;
+	adapter: string;
+	head_sha: string;
+	waivers: string[];
+	superseded?: boolean;
+	locked?: Record<string, string>;
+	agent_skills?: string;
+	findings?: string[];
+	requirements?: Record<string, string>;
+	requirement_scope?: string[];
+	comment?: string;
+	replies?: string[];
+	items?: string[];
+};
+
+/** An own prose gate comment as read from a surface. */
+export type GateCommentRef = { id: string; surface: GateSurface; state: GateTitleState; target: string; head7: string; createdAt: string; version: Version };
+
+export type Projected = { record?: MarkedComment; warning?: string };
+
+const SELF = "livespec";
+export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** True for the three ledger kinds this module projects. */
+export const isGateKind = (kind: string): kind is NonNullable<MarkedComment["stored"]> => kind === "gate-request" || kind === "gate-answer" || kind === "gate-result";
+
+function record(e: LedgerEntry, kind: string, id: string, data: unknown): MarkedComment {
+	return {
+		ref: e.ref,
+		source: "ledger",
+		kind,
+		id,
+		author: "",
+		data,
+		createdAt: e.at,
+		stored: e.kind as NonNullable<MarkedComment["stored"]>,
+		...(e.from === undefined ? {} : { from: e.from }),
+		...(e.after === undefined ? {} : { after: e.after }),
+	};
+}
+
+/** The title state a result's own gate comment must show before the result counts. */
+function wantedState(d: Record<string, unknown>): GateTitleState {
+	if (d.superseded === true || d.outcome === "dismissed") return "superseded";
+	return d.outcome === "changes_requested" ? "changes" : "approved";
+}
+
+const targetOf = (d: Record<string, unknown>): string => String(d.phase ?? d.gate ?? "gate");
+
+/** A result whose gate comment is gone or not own: it reads as superseded, and the card says which comment is missing. */
+function unrecoverable(e: LedgerEntry, d: Record<string, unknown>): Projected {
+	const named = typeof d.comment === "string" ? d.comment : "(none)";
+	return { record: record(e, "gate", e.id, { ...d, superseded: true }), warning: `gate comment ${named} of ${targetOf(d)} is missing` };
+}
+
+function projectResult(e: LedgerEntry, d: Record<string, unknown>, gateComments: GateCommentRef[], unknownSurfaces: ReadonlySet<number>): Projected {
+	if (typeof d.outcome !== "string") return {};
+	if (d.by === SELF && d.comment === undefined) return { record: record(e, "gate", e.id, d) };
+	const comment = typeof d.comment === "string" ? gateComments.find((c) => c.id === d.comment) : undefined;
+	if (comment === undefined) return unknownSurfaces.size > 0 ? {} : unrecoverable(e, d);
+	return comment.state === wantedState(d) ? { record: record(e, "gate", e.id, d) } : {};
+}
+
+/**
+ * One gate ledger entry as the legacy record readers expect it: `gate-request` as `request` (id = request id),
+ * `gate-answer` as `answer`, and a backed `gate-result` as `gate`. An unsettled human result gives no record;
+ * a result whose comment is missing gives a superseded one and a warning; a result that may only live on an unread
+ * surface (`unknownSurfaces`) gives nothing and no warning, as it is neither counted nor superseded.
+ */
+export function projectGateEntry(e: LedgerEntry, gateComments: GateCommentRef[], unknownSurfaces: ReadonlySet<number>): Projected {
+	const d = e.data;
+	if (!isObject(d)) return {};
+	if (e.kind === "gate-request") return isObject(d.request) && typeof d.request.id === "string" ? { record: record(e, "request", d.request.id, d.request) } : {};
+	if (e.kind === "gate-answer") return isObject(d.request) && typeof d.request.id === "string" ? { record: record(e, "answer", d.request.id, d) } : {};
+	return e.kind === "gate-result" ? projectResult(e, d, gateComments, unknownSurfaces) : {};
+}

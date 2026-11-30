@@ -4,6 +4,7 @@ import { unitDigest } from "../../src/core/digest.ts";
 import { deriveLocks, gateDigest, validApproval } from "../../src/engine/locks.ts";
 import type { MarkedComment } from "../../src/forge/markers.ts";
 import { FIXTURE_BODY } from "../helpers/change-state.ts";
+import { projectedGate } from "../helpers/gate-entries.ts";
 
 const U2_BLOCK = `### U2 — Header parsing
 Covers: request-context/Requirement: Client IP
@@ -274,5 +275,30 @@ describe("gateDigest", () => {
 		expect(gateDigest(BODY.replace(/\n/g, "\r\n"))).toBe(base);
 		expect(gateDigest(BODY.replace("Limit each client IP.", "Limit each client IP and user."))).not.toBe(base);
 		expect(gateDigest(BODY.replace("Tags: [security, api]", "Tags: [api]"))).not.toBe(base);
+	});
+});
+
+describe("deriveLocks on projected gate records", () => {
+	test("lock and requirements come from a projected plan gate", () => {
+		const change = parseChange(BODY);
+		const locked = digests(change);
+		const requirements = { "rate-limit/Requirement: Cap": "a".repeat(64) };
+		const records = projectedGate("plan", { result: { locked, requirements, requirement_scope: ["rate-limit"], head_sha: "f" } });
+		const lock = deriveLocks(change, records);
+		expect(lock.locked).toEqual(locked);
+		expect(lock.baseline).toMatchObject({ requirements, scope: ["rate-limit"], commentId: records[2]?.ref });
+		expect(lock.gates.plan).toMatchObject({ outcome: "approved", headSha: "f", commentId: records[2]?.ref });
+	});
+
+	test("projected define approval before a later `stale` comment is not reused", () => {
+		const records = [...projectedGate("define"), stale("S1", ["define", ...LATER], [])];
+		expect(deriveLocks(parseChange(BODY), records).gates.define).toBeUndefined();
+	});
+
+	test("a superseded projected result is reported and never falls back", () => {
+		const records = [...projectedGate("define"), ...projectedGate("define", { result: { superseded: true } })];
+		const gate = deriveLocks(parseChange(BODY), records).gates.define;
+		expect(gate?.superseded).toBe(true);
+		expect(validApproval(gate)).toBe(false);
 	});
 });

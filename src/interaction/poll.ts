@@ -37,7 +37,11 @@ async function readFresh(t: Target): Promise<Fresh> {
 	const n = t.state.issue.number;
 	await t.session.comments?.invalidate(n);
 	const [{ login }, comments] = await Promise.all([t.forge.whoami(), t.forge.listComments(n)]);
-	const own = await readOwnRecords(t.forge, t.session.ledger, n, { comments, login });
+	const surfaceComments = async (pull: number): Promise<Comment[]> => {
+		await t.session.comments?.invalidate(pull);
+		return t.forge.listComments(pull);
+	};
+	const own = await readOwnRecords(t.forge, t.session.ledger, n, { comments, login, surfaceComments });
 	return { comments, marked: own.records };
 }
 

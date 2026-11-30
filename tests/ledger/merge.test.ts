@@ -6,7 +6,7 @@ import { deriveUnitEvidence } from "../../src/evidence/unit-state.ts";
 import type { MarkedComment } from "../../src/forge/markers.ts";
 import type { LedgerKind } from "../../src/core/record-kinds.ts";
 import type { LedgerEntry } from "../../src/ledger/entry.ts";
-import { lastForgeRef, matchesRef, mergeRecords } from "../../src/ledger/merge.ts";
+import { lastForgeRef, ledgerAsRecord, matchesRef, mergeRecords } from "../../src/ledger/merge.ts";
 
 const comment = (ref: string, kind: string, id: string, createdAt: string, data: unknown = {}): MarkedComment => ({ ref, source: "forge", kind, id, author: "bot", data, createdAt });
 
@@ -39,6 +39,16 @@ describe("mergeRecords", () => {
 		const merged = mergeRecords(comments, [start, receipt]);
 		expect(refs(merged)).toEqual(["U2.s~00000001", "c7", "U2.r~00000002", "c9"]);
 		expect(deriveUnitEvidence(CHANGE, merged, undefined).untickedReceipts).not.toContain("U2");
+	});
+
+	test("projected gate records take their entry's slot, and a dropped one leaves none", () => {
+		const comments = [comment("c1", "gate", "a", T(1)), comment("c2", "gate", "b", T(5))];
+		const req = entry("define.r~00000001", "gate-request", "define.r", 1, T(3), { after: "c1", data: { request: { id: "r" } } });
+		const unbacked = entry("define.r~00000002", "gate-result", "define.r", 2, T(4), { after: "c1", data: {} });
+		const project = (e: LedgerEntry): MarkedComment | undefined => (e === unbacked ? undefined : { ...ledgerAsRecord(e), kind: "request", stored: "gate-request" });
+		const merged = mergeRecords(comments, [req, unbacked], project);
+		expect(refs(merged)).toEqual(["c1", "define.r~00000001", "c2"]);
+		expect(merged[1]).toMatchObject({ kind: "request", stored: "gate-request" });
 	});
 
 	test("Unit start after a park", () => {

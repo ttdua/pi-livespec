@@ -5,6 +5,7 @@ import type { Pack, Phase } from "../../src/engine/pack-types.ts";
 import { REMOVED_DIGEST } from "../../src/engine/requirement-diff.ts";
 import type { PhaseState } from "../../src/engine/state-types.ts";
 import type { MarkedComment } from "../../src/forge/markers.ts";
+import { projectedGate } from "../helpers/gate-entries.ts";
 import { acknowledgedDigests, type CascadeInput, excludedIds, isBaselineStale, isSpecCascade, needsMoveBack, planSpecCascade, type SpecCascadePlan } from "../../src/interaction/spec-cascade-plan.ts";
 
 const CAP = "rate-limit/Requirement: Per-IP cap";
@@ -352,5 +353,15 @@ describe("needsMoveBack", () => {
 		expect(needsMoveBack(pack, { kind: "ambiguous", ids: ["define", "build"] })).toBe(true);
 		expect(needsMoveBack(pack, { kind: "ambiguous", ids: ["shape", "build"] })).toBe(false);
 		expect(needsMoveBack(pack, { kind: "missing" })).toBe(false);
+	});
+});
+
+describe("latestDefineApproval on projected gate records", () => {
+	test("completion does not move back past a projected define approval", () => {
+		const first = inputOf({ heads: { [CAP]: B, [BURST]: A } });
+		const plan = planSpecCascade(first);
+		const units = UNITS.map((u) => (u.id === "U3" ? { ...u, done: false } : u));
+		const approvedAgain = inputOf({ ...first, units, marked: [...first.marked, posted(plan), ...projectedGate("define")], phase: ok("plan") });
+		expect(planSpecCascade(approvedAgain)).toEqual({ kind: "none" });
 	});
 });
