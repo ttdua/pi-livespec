@@ -313,11 +313,13 @@ describe("spec_gate", () => {
 	});
 
 	test("Relayed approval refused", async () => {
-		const h = await change("plan", { ui: human("dismiss"), files: HUMAN_PLAN_FLOW });
+		const h = await change("plan", { ui: human(undefined), files: HUMAN_PLAN_FLOW });
 		await seedClassification(h);
 		const out = await h.call("spec_gate", { target: "plan", briefing: BRIEFING });
 		expect(out.isError).toBe(false);
-		expect(gateData((await ofKind(h, "gate"))[0])).toMatchObject({ phase: "plan", outcome: "dismissed" });
+		expect(await ofKind(h, "answer")).toEqual([]);
+		expect(await ofKind(h, "gate")).toEqual([]);
+		expect(readRequests(await marked(h)).pending).toHaveLength(1);
 		expect(await phaseLabels(h)).toEqual(["livespec:phase/plan"]);
 	});
 

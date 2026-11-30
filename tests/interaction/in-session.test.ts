@@ -122,9 +122,22 @@ describe("in-session approver", () => {
 		expect(result).toMatchObject({ status: "pending" });
 	});
 
-	test("changes with empty notes is dismissed", async () => {
-		const ui = scriptedUI(["request changes", ""]);
+	test("changes with empty notes on a prose gate asks again", async () => {
+		const ui = scriptedUI(["request changes", "", "split U3"]);
 		const result = await createInSessionApprover(ui, login).request(gateRequest());
+		expect(result).toMatchObject({ outcome: "changes_requested", notes: "split U3" });
+		expect(ui.calls.filter((c) => c.method === "input")).toHaveLength(2);
+	});
+
+	test("changes with empty notes then cancel on a prose gate is pending", async () => {
+		const ui = scriptedUI(["request changes", "", undefined]);
+		const result = await createInSessionApprover(ui, login).request(gateRequest());
+		expect(result).toEqual({ status: "pending", requestId: "gate-define.abc" });
+	});
+
+	test("changes with empty notes on another request kind is dismissed", async () => {
+		const ui = scriptedUI(["request changes", ""]);
+		const result = await createInSessionApprover(ui, login).request(gateRequest({ subject: "amend:1" }));
 		expect(result).toMatchObject({ outcome: "dismissed" });
 	});
 
@@ -512,7 +525,7 @@ describe("in-session dialog path", () => {
 
 	test("Empty required text in the fallback", async () => {
 		const ui = scriptedUI(["request changes", ""]);
-		const result = await createInSessionApprover(ui, login).request(gateRequest());
+		const result = await createInSessionApprover(ui, login).request(gateRequest({ subject: "amend:1" }));
 		expect(result).toMatchObject({ status: "answered", outcome: "dismissed", notes: "" });
 	});
 

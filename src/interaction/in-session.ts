@@ -111,6 +111,14 @@ async function askOverrideField(
 	return { tags: value.split(",").map((tag) => tag.trim()).filter((tag) => tag !== "") };
 }
 
+/** The change note; a prose gate asks again on an empty note (a cancel is then `pending`), any other request reads it as empty. */
+async function askChangeNote(ui: ApproverUI, r: ApprovalRequest): Promise<string | Cancelled> {
+	for (;;) {
+		const notes = await ask(ui, "Requested changes");
+		if (notes !== "" || !isProseGate(r)) return notes;
+	}
+}
+
 type GateAction = { action: "approve" } | { action: "changes" } | { action: "dismiss" } | { action: "forge" } | { action: "option"; id: string };
 
 /** The recommended choice's label, so the title can name what the briefing recommends. */
@@ -142,7 +150,7 @@ function gateMenu(r: ApprovalRequest, choices: { id: string; label: string; desc
 	return insertAt<MenuEntry<GateAction>>(entries, at, [`${FORGE_LABEL} — ${FORGE_DESCRIPTION}`, { action: "forge" }]);
 }
 
-/** Runs the gate's prompts; a cancel anywhere is `CANCELLED`, "dismiss" and an empty change note are a dismissed verdict. */
+/** Runs the gate's prompts; a cancel anywhere is `CANCELLED`, "dismiss" and (off a prose gate) an empty change note are a dismissed verdict. */
 async function gateSteps(ui: ApproverUI, r: ApprovalRequest): Promise<Verdict | Cancelled | OnForge> {
 	const choices = gateChoices(r);
 	const selected = await choose<GateAction>(ui, titleWithBriefing(r, recommendedLabel(r, choices)), gateMenu(r, choices));
@@ -150,7 +158,7 @@ async function gateSteps(ui: ApproverUI, r: ApprovalRequest): Promise<Verdict | 
 	if (selected.action === "dismiss") return DISMISSED;
 	if (selected.action === "forge") return ON_FORGE;
 	if (selected.action === "changes") {
-		const notes = await ask(ui, "Requested changes");
+		const notes = await askChangeNote(ui, r);
 		if (notes === CANCELLED) return CANCELLED;
 		return notes === "" ? DISMISSED : { outcome: "changes_requested", notes };
 	}
