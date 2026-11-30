@@ -266,7 +266,7 @@ describe("change_ship", () => {
 
 	// Task 11 (design D9c) makes ship freshness read a prose ship gate (the `gate-result` `at`, the projected request digest,
 	// the gate comment on its surface); until then `change_ship` refuses it as missing. Task 11 turns `test.fails` back into `test`.
-	test.fails("Forge approval then ship", async () => {
+	test("Forge approval then ship", async () => {
 		const h = await shipReady({ noShipGate: true, config: FORGE_CHAIN });
 		const asked = await h.call("spec_gate", { target: "ship", briefing: BRIEFING });
 		expect(asked.isError, textOf(asked)).toBeFalsy();
@@ -278,7 +278,7 @@ describe("change_ship", () => {
 	});
 
 	// Task 11 (design D9c): see "Forge approval then ship".
-	test.fails("in-session approval then ship", async () => {
+	test("in-session approval then ship", async () => {
 		const ui: FakeUI = { hasUI: true, select: async (title, options) => (title === "Add notes?" ? "No notes" : pickByLabel(options, "approve")) };
 		const h = await shipReady({ noShipGate: true, ui });
 		const asked = await h.call("spec_gate", { target: "ship", briefing: BRIEFING });

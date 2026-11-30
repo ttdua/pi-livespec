@@ -6,6 +6,7 @@ import { untrusted } from "../../src/hooks/phase-card.ts";
 import { prMarker } from "../../src/review/effects.ts";
 import { writeSurface } from "../../src/forge/markers.ts";
 import { collectFeedback } from "../../src/ship/feedback.ts";
+import type { GateChatter } from "../../src/ship/gate-chatter.ts";
 import { isFindingData } from "../../src/subagents/validate.ts";
 
 const BOT = "livespec-bot";
@@ -22,11 +23,11 @@ const comment = (id: string, author: string, body: string, updatedAt = T1): Comm
 const reviewComment = (id: string, author: string, body: string, over: Partial<ReviewComment> = {}): ReviewComment => ({ id, author, body, path: "src/limit.ts", line: 12, updatedAt: T1, ...over });
 const review = (id: string, author: string, state: Review["state"], body: string): Review => ({ id, author, state, body, updatedAt: T1 });
 
-async function collect(w: World, ingested: string[] = []) {
-	return (await collectWithChecks(w, ingested)).items;
+async function collect(w: World, ingested: string[] = [], chatter?: GateChatter) {
+	return (await collectWithChecks(w, ingested, chatter)).items;
 }
 
-function collectWithChecks(w: World, ingested: string[] = []) {
+function collectWithChecks(w: World, ingested: string[] = [], chatter?: GateChatter) {
 	const forge = {
 		listComments: async (n: number) => {
 			expect(n).toBe(PR);
@@ -42,7 +43,7 @@ function collectWithChecks(w: World, ingested: string[] = []) {
 		if (p === undefined) throw new Error(`no permission for ${login}`);
 		return p;
 	};
-	return collectFeedback(forge, PR, PUSHED, BOT, new Set(ingested), permission);
+	return collectFeedback(forge, PR, PUSHED, BOT, new Set(ingested), permission, chatter);
 }
 
 describe("collectFeedback voices", () => {
@@ -185,5 +186,24 @@ describe("own prose gate comment is not feedback", () => {
 		const items = await collect(world({ comments: [comment("g1", BOT, body), comment("h1", "alice", "please fix")] }));
 		expect(JSON.stringify(items)).not.toContain("Ship gate");
 		expect(JSON.stringify(items)).toContain("please fix");
+	});
+});
+
+describe("collectFeedback gate chatter (design D10)", () => {
+	const chatterComment = (id: string, createdAt: string): Comment => ({ ...comment(id, "alice", "F1: please rename"), createdAt });
+	test("a writer comment written while a gate is pending is not ingested", async () => {
+		const items = await collect(world({ comments: [chatterComment("9", T2)] }), [], { replies: new Set(), pendingSince: Date.parse(T1) });
+		expect(items).toEqual([]);
+	});
+	test("a comment recorded as a gate reply is not ingested after settlement", async () => {
+		expect(await collect(world({ comments: [chatterComment("9", T2)] }), [], { replies: new Set(["9"]) })).toEqual([]);
+	});
+	test("a comment before the pending gate still counts", async () => {
+		const items = await collect(world({ comments: [chatterComment("9", T1)] }), [], { replies: new Set(), pendingSince: Date.parse(T2) });
+		expect(items).toHaveLength(1);
+	});
+	test("a review comment during the gate is still feedback", async () => {
+		const items = await collect(world({ reviewComments: [reviewComment("7", "alice", "rename")] }), [], { replies: new Set(), pendingSince: Date.parse(T1) });
+		expect(items).toHaveLength(1);
 	});
 });

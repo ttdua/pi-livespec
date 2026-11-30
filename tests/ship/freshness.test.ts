@@ -3,7 +3,7 @@ import { parseChange } from "../../src/core/change.ts";
 import { gateDigest } from "../../src/engine/locks.ts";
 import { writeSurface } from "../../src/forge/markers.ts";
 import type { Comment } from "../../src/forge/types.ts";
-import { humanVoices, shipStaleness, writerVoices } from "../../src/ship/freshness.ts";
+import { humanVoices, proseShipBaseline, shipStaleness, writerVoices } from "../../src/ship/freshness.ts";
 import { FIXTURE_BODY, stateFor } from "../helpers/change-state.ts";
 import { projectedGate } from "../helpers/gate-entries.ts";
 
@@ -123,5 +123,28 @@ describe("requestDigest on projected gate records", () => {
 		const request = records[0]?.id as string;
 		const state = stateFor("ship", { lock: { locked: undefined, frozen: [], staleUnits: [], gates: { ship: { ...gate, request } } }, marked: records });
 		expect(shipStaleness(state, GATE, [])?.kind).toBe("digest");
+	});
+});
+
+describe("prose ship gate baseline (design D9c)", () => {
+	const proseState = (replies: string[] = []) => {
+		const records = projectedGate("ship", { request: { gate_digest: gateDigest(FIXTURE_BODY) }, result: { at: "2026-01-05T00:00:00Z", comment: "c1", replies } });
+		const gate = records.find((m) => m.kind === "gate");
+		const lockGate = { outcome: "approved" as const, superseded: false, at: "", waivers: [], notes: "", request: records[0]?.id as string, commentId: gate?.ref as string };
+		return stateFor("ship", { lock: { locked: undefined, frozen: [], staleUnits: [], gates: { ship: lockGate } }, marked: records });
+	};
+	test("the baseline is the result's at; the gate comment and recorded replies are excluded", () => {
+		const base = proseShipBaseline(proseState(["c9"]));
+		expect(base?.gateComment.createdAt).toBe("2026-01-05T00:00:00Z");
+		expect([...(base?.exclude ?? [])].sort()).toEqual(["c1", "c9"]);
+	});
+	test("nothing else: fresh; a human comment after the result: stale", () => {
+		const state = proseState();
+		const base = proseShipBaseline(state)?.gateComment;
+		expect(shipStaleness(state, base, [])).toBeUndefined();
+		expect(shipStaleness(state, base, [comment("x", "2026-01-06T00:00:00Z")])).toMatchObject({ kind: "comment" });
+	});
+	test("a legacy gate has no prose baseline", () => {
+		expect(proseShipBaseline(shipState())).toBeUndefined();
 	});
 });
