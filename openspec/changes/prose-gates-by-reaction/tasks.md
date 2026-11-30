@@ -73,9 +73,9 @@ Blocked by: 4, 6
 
 Blocked by: 5, 6, 8
 
-- [ ] 9.1 Completion (`src/interaction/complete.ts`, `complete-gate.ts`, `complete-effects.ts`): choose the record writer once per request (ledger for `stored: gate-request`, comments otherwise); for prose gates append `gate-answer` and `gate-result` and push their projected records into `run.marked`, then `settleGate` and invalidate the surface's cache entry; finishing an applying gate whose result exists only settles
-- [ ] 9.2 `CompletionCtx` gains `gateComments` and `surfaceOf(requestId)` (`src/interaction/complete-effects.ts`, `src/interaction/session-ctx.ts`)
-- [ ] 9.3 Tests in `tests/interaction/complete.test.ts` for phase-gates "HEAD moved before the answer", "Issue edited before the answer", "Dirty tree when the answer is read", "Settlement retried", "Waive by reaction", "Approve without waiving", "Dismissed", "Legacy request completed the old way"; approver-adapters "Gate answer recorded in the ledger", "Forge answer recorded"; request-briefing "Briefing stored with the request"
+- [x] 9.1 Completion (`src/interaction/complete.ts`, `complete-gate.ts`, `complete-effects.ts`): choose the record writer once per request (ledger for `stored: gate-request`, comments otherwise); for prose gates append `gate-answer` and `gate-result` and push their projected records into `run.marked`, then `settleGate` and invalidate the surface's cache entry; finishing an applying gate whose result exists only settles
+- [x] 9.2 `CompletionCtx` gains `gateComments` and `surfaceOf(requestId)` (`src/interaction/complete-effects.ts`, `src/interaction/session-ctx.ts`)
+- [x] 9.3 Tests in `tests/interaction/complete.test.ts` for phase-gates "HEAD moved before the answer", "Issue edited before the answer", "Dirty tree when the answer is read", "Settlement retried", "Waive by reaction", "Approve without waiving", "Dismissed", "Legacy request completed the old way"; approver-adapters "Gate answer recorded in the ledger", "Forge answer recorded"; request-briefing "Briefing stored with the request"
 
 ## 10. Gate dispatch, poll and commands
 
