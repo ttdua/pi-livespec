@@ -172,6 +172,13 @@ describe("settlement", () => {
 		expect(settlementOf(result({ outcome: "changes_requested", by: "a" }), link).state).toBe("changes");
 	});
 
+	test("superseded names its reason, one line, generic fallback without one", () => {
+		const superseded = { outcome: "approved" as const, by: "livespec", adapter: "livespec" as const, superseded: true };
+		expect(settlementOf(result({ ...superseded, reason: "HEAD moved since the request" }), link).line).toBe("Superseded: HEAD moved since the request");
+		expect(settlementOf(result({ ...superseded, reason: "HEAD moved\nsince\n  the request" }), link).line).toBe("Superseded: HEAD moved since the request");
+		expect(settlementOf(result(superseded), link).line).toBe("Superseded: the answer no longer matches the change");
+	});
+
 	test("settled comment still parses with its state", () => {
 		expect(parseGateComment(settleGateComment(pending, approved))?.state).toBe("approved");
 	});

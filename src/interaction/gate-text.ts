@@ -61,18 +61,19 @@ type Payload = { rows: string[]; rest: string };
 /** One block split into its finding items (`- ` lines with indented or plain continuation lines) and the lines that stay in `rest`. */
 type BlockParts = { items: string[]; rest: string[] };
 
-/** Parses one finding block: its items (with their continuation lines) until `Rebuttals:`, whose tail stays in `rest`. The out-of-scope label is dropped: its items become rows. */
+/** Parses one finding block: its items (with their continuation lines) until `Rebuttals:`, whose tail stays in `rest`. The out-of-scope label is dropped, its items become rows prefixed `(out of scope)`. */
 function partsOf(block: string): BlockParts {
 	const parts: BlockParts = { items: [], rest: [] };
 	let inRebuttals = false;
+	let outOfScope = false;
 	for (const line of block.split("\n").slice(1)) {
 		if (inRebuttals || line === REBUTTALS_HEADING) {
 			inRebuttals = true;
 			parts.rest.push(line);
 		} else if (line === OUT_OF_SCOPE_HEADING) {
-			continue;
+			outOfScope = true;
 		} else if (line.startsWith("- ")) {
-			parts.items.push(line.slice(2));
+			parts.items.push(outOfScope ? `(out of scope) ${line.slice(2)}` : line.slice(2));
 		} else if (line.trim() === "" || parts.items.length === 0) {
 			parts.rest.push(line);
 		} else {
@@ -206,7 +207,7 @@ function stateOf(result: GateResultData): GateSettlement["state"] {
 }
 
 function lineOf(result: GateResultData, links: (id: string) => string): string {
-	if (result.superseded === true) return "Superseded: the answer no longer matches the change";
+	if (result.superseded === true) return `Superseded: ${oneLine(result.reason ?? "the answer no longer matches the change")}`;
 	if (result.outcome === "dismissed") return `Dismissed by ${oneLine(result.by)} in session`;
 	const replies = result.replies ?? [];
 	const items = result.items ?? [];

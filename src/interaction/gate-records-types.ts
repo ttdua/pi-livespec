@@ -14,6 +14,8 @@ export type GateResultCommon = {
 	head_sha: string;
 	waivers: string[];
 	superseded?: boolean;
+	/** Internal: why a superseded gate no longer matches the change (the settlement line). */
+	reason?: string;
 	locked?: Record<string, string>;
 	agent_skills?: string;
 	findings?: string[];
