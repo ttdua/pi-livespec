@@ -294,6 +294,7 @@ describe("spec_gate", () => {
 		await h.call("spec_gate", { target: "define", briefing: BRIEFING });
 		const text = await gateBody(h, "define");
 		expect(text).toContain(`…\nFull text: ${issueUrl(h)}`);
+		// The prose gate comment has no `Links:` section (that was the legacy request text): the issue link is the "Full text:" line.
 	});
 
 	test("Fake command and marker neutralised in the posted comment", async () => {
@@ -370,13 +371,20 @@ describe("spec_gate", () => {
 		await h.call("spec_gate", { target: "plan", briefing: WAIVE_BRIEFING });
 		const request = (await ofKind(h, "request"))[0];
 		expect(request?.data).toMatchObject({ options: [{ id: "waive" }], snapshot: { failingWaivable: ["size-limits"] } });
-		// A 👍 on a waive recommendation waives; an approval without the waiver can only be typed, and a command never answers a prose gate.
+		// An approve-recommended briefing is refused at send while a waivable check fails; a command never answers a prose gate.
+		const refused = await h.call("spec_gate", { target: "plan", briefing: BRIEFING });
+		expect(refused.isError).toBe(true);
 		await h.world.setPermission("alice", "write");
 		await h.world.postComment(h.n, "alice", "/livespec approve");
 		await h.call("spec_status");
 		expect(h.session.commandWarnings.join("\n")).toContain("answer with 👍 or 👎 on the gate comment");
 		expect(await ofKind(h, "gate")).toEqual([]);
 		expect(await phaseLabels(h)).toEqual(["livespec:phase/plan"]);
+	
+		// The positive path: 👍 on the waive-recommended gate waives the failing check and the change moves on.
+		await approveGateByReaction(h, "plan");
+		expect(gateData((await ofKind(h, "gate"))[0])).toMatchObject({ phase: "plan", outcome: "approved", choice: "waive", waivers: ["size-limits"] });
+		expect(await phaseLabels(h)).toEqual(["livespec:phase/build"]);
 	});
 
 	test("over the unit limit, in session approve is not offered", async () => {
@@ -408,13 +416,20 @@ describe("spec_gate", () => {
 		expect(out.isError).toBe(false);
 		const request = (await ofKind(h, "request"))[0];
 		expect(request?.data).toMatchObject({ options: [{ id: "waive" }], snapshot: { failingWaivable: ["size-limits"] } });
-		// A 👍 on a waive recommendation waives; an approval without the waiver can only be typed, and a command never answers a prose gate.
+		// An approve-recommended briefing is refused at send while a waivable check fails; a command never answers a prose gate.
+		const refused = await h.call("spec_gate", { target: "plan", briefing: BRIEFING });
+		expect(refused.isError).toBe(true);
 		await h.world.setPermission("alice", "write");
 		await h.world.postComment(h.n, "alice", "/livespec approve");
 		await h.call("spec_status");
 		expect(h.session.commandWarnings.join("\n")).toContain("answer with 👍 or 👎 on the gate comment");
 		expect(await ofKind(h, "gate")).toEqual([]);
 		expect(await phaseLabels(h)).toEqual(["livespec:phase/plan"]);
+	
+		// The positive path: 👍 on the waive-recommended gate waives the failing check.
+		await approveGateByReaction(h, "plan");
+		expect(gateData((await ofKind(h, "gate"))[0])).toMatchObject({ phase: "plan", outcome: "approved", choice: "waive", waivers: ["size-limits"] });
+		expect(await phaseLabels(h)).toEqual(["livespec:phase/build"]);
 	});
 
 	test("Named gate option recorded", async () => {
@@ -550,6 +565,12 @@ describe("spec_gate", () => {
 		expect(gateData((await ofKind(h, "gate"))[0])).toMatchObject({ phase: "plan", outcome: "dismissed" });
 		expect(await phaseLabels(h)).toEqual(["livespec:phase/plan"]);
 		expect(textOf(out)).toContain("The plan gate was dismissed: ask the human how to proceed.");
+		// Dismiss is in-session only: the gate comment is settled ⚪ (see also complete.test.ts) and the gate can be requested again.
+		expect(await gateComments(h)).toEqual(["## ⚪ Plan gate — superseded"]);
+		const again = await h.call("spec_gate", { target: "plan", briefing: BRIEFING });
+		expect(again.isError, textOf(again)).toBe(false);
+		expect(await ofKind(h, "request")).toHaveLength(2);
+		expect(await ofKind(h, "gate")).toHaveLength(2);
 	});
 
 	test("refusal writes nothing", async () => {

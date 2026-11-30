@@ -272,6 +272,7 @@ describe("change_ship", () => {
 		expect(asked.isError, textOf(asked)).toBeFalsy();
 		await approveGateByReaction(h, "ship", { poll: false });
 		const out = await h.call("change_ship");
+		expect(textOf(out)).not.toContain("the ship gate's comment or request record is missing"); // Task 11 removes this refusal
 		expect(out.isError, textOf(out)).toBeFalsy();
 		expect(await openPulls(h)).toHaveLength(1);
 	});
@@ -283,6 +284,7 @@ describe("change_ship", () => {
 		const asked = await h.call("spec_gate", { target: "ship", briefing: BRIEFING });
 		expect(asked.isError, textOf(asked)).toBeFalsy();
 		const out = await h.call("change_ship");
+		expect(textOf(out)).not.toContain("the ship gate's comment or request record is missing"); // Task 11 removes this refusal
 		expect(out.isError, textOf(out)).toBeFalsy();
 		expect(await openPulls(h)).toHaveLength(1);
 	});

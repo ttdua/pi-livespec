@@ -17,7 +17,7 @@ import { setRedOnBaseEnv } from "../../src/evidence/red-on-base.ts";
 import { verifyEnv } from "../../src/evidence/verify-env.ts";
 import type { MarkedComment } from "../../src/forge/markers.ts";
 import { readOwnRecords } from "../../src/ledger/records.ts";
-import { latestGateRequest, reactOnGate } from "../helpers/approve-gate.ts";
+import { approveGateByReaction, latestGateRequest, reactOnGate } from "../helpers/approve-gate.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
 import { BOT_LOGIN } from "../forge/world.ts";
 import { cleanupDirs, textOf, type ToolHarness, toolHarness } from "../tools/helpers.ts";
@@ -169,6 +169,11 @@ describe("verify-red-on-base", () => {
 		await h.call("spec_status");
 		expect(h.session.commandWarnings.join("\n")).toContain("answer with 👍 or 👎 on the gate comment");
 		expect(await gateRecords(h)).toEqual([]);
+		// The positive path: 👍 on the waive-recommended gate waives the failing check.
+		await approveGateByReaction(h, GATE);
+		const gates = await gateRecords(h);
+		expect(gates).toHaveLength(1);
+		expect(gates[0]?.data).toMatchObject({ phase: GATE, outcome: "approved", choice: "waive", waivers: ["verify-red-on-base"] });
 	});
 });
 
