@@ -59,7 +59,7 @@ Phương pháp lấy từ [agent-skills](https://github.com/addyosmani/agent-ski
 |---|---|---|
 | [`@ttdua/pi-subagents`](https://github.com/ttdua/pi-subagents) ≥ 0.1.1 | child scout, implementer, reviewer, verifier; parallel lane | mọi role chạy inline trong session của bạn và để lại cùng bằng chứng |
 | [pi-jev-pilot](https://github.com/ttdua/pi-jev-pilot) ≥ 0.6.0 | định tuyến model cho child | agent file của role và setting pi của bạn chọn model |
-| Forge approver (`interaction.adapter: [forge]`) | trả lời gate bằng comment trên issue, từ bất cứ đâu | gate được trả lời qua dialog trong pi (`in-session`, mặc định) |
+| Forge approver (`interaction.adapter: [forge]`) | trả lời gate bằng reaction trên comment gate hoặc comment trên issue, từ bất cứ đâu | gate được trả lời qua dialog trong pi (`in-session`, mặc định) |
 
 ## Cài đặt và thiết lập project
 
@@ -137,7 +137,7 @@ Bạn trò chuyện với agent như bình thường. livespec thêm ba thứ m�
 
 - **Phase card.** Mỗi lượt, agent thấy change, phase, các bộ đếm, các check đang fail và **đúng một bước tiếp theo**. Hỏi "bước tiếp theo là gì?" hoặc chạy `/livespec next` để tự xem cùng câu đó.
 - **Tool của livespec.** Agent gọi các tool như `change_new`, `spec_gate` hay `unit_finish`. Bạn không cần tự gõ lời gọi tool; chỉ cần nói bằng ngôn ngữ thường ("tạo change cho X", "request define gate", "ship đi"). Khi bước tiếp theo ghi *a human runs X*, livespec chờ **bạn** bảo agent làm việc đó.
-- **Yêu cầu chờ bạn.** Gate, câu hỏi, stuck report và một số quyết định chờ con người trả lời. Với adapter mặc định `in-session`, chúng hiện thành một dialog của pi cho mỗi request ngay trong lời gọi tool; với adapter `forge`, chúng hiện thành comment trên issue và bạn trả lời bằng comment `/livespec …`.
+- **Yêu cầu chờ bạn.** Gate, câu hỏi, stuck report và một số quyết định chờ con người trả lời. Gate hiện thành một comment trên issue (hoặc trên pull request, với review và ship): trả lời bằng 👍, hoặc reply rồi 👍/👎. Câu hỏi, stuck report và request cũ được trả lời bằng comment `/livespec …`. Với adapter mặc định `in-session`, mỗi request còn hiện thành một dialog của pi ngay trong lời gọi tool.
 
 **Quy tắc nhanh:** khi agent dừng và card ghi "Wait for the human's answer to …", đó là lượt của bạn. Mọi việc khác agent tự làm được.
 
@@ -254,7 +254,7 @@ Mọi quyết định của con người đi theo cùng một vòng đời: agen
 | Adapter | Dùng khi | Bạn thấy gì | Cách trả lời |
 |---|---|---|---|
 | `in-session` (mặc định) | pi có UI (`hasUI`) | một dialog cho mỗi request trong pi TUI; select prompt ở RPC host và các mode khác | chọn một option rồi gửi ở **Review**; Esc được tính là **dismiss** |
-| `forge` | forge đã kết nối và ghi được | comment `request` trên change issue | đăng một comment mới có **dòng đầu tiên** là lệnh `/livespec …` |
+| `forge` | forge đã kết nối và ghi được | comment gate trên change issue hoặc pull request (trả lời bằng reaction), hoặc comment `request` (trả lời bằng lệnh `/livespec …`) | với gate, bấm 👍 hoặc reply rồi 👍/👎 trên comment gate |
 
 Chọn thứ tự trong `interaction.adapter` (ví dụ `[in-session, forge]`: dialog khi bạn đang ngồi ở bàn phím, issue khi không, và khi ở print mode). `/livespec doctor` cho biết adapter nào sẽ trả lời lúc này.
 
@@ -337,8 +337,11 @@ Bảng của câu hỏi liệt kê từng ứng viên với lệnh `/livespec an
 
 | Lệnh | Dùng để |
 |---|---|
-| `/livespec approve [notes]` | duyệt gate hoặc amendment (notes tùy chọn) |
-| `/livespec changes <notes>` | yêu cầu sửa; bắt buộc có notes |
+| 👍 trên comment gate | duyệt gate (phase hoặc named gate) |
+| reply, rồi 👍 trên comment gate | duyệt kèm notes; các dòng của reply có thể bắt đầu bằng `C1:`, `F1:`, … |
+| reply, rồi 👎 trên comment gate | yêu cầu sửa; nội dung reply là notes |
+| `/livespec approve [notes]` | duyệt amendment hoặc legacy gate request (notes tùy chọn) |
+| `/livespec changes <notes>` | yêu cầu sửa amendment hoặc legacy gate request; bắt buộc có notes |
 | `/livespec dismiss [notes]` | từ chối mà không quyết định; agent phải hỏi bạn cách tiếp tục |
 | `/livespec choose <option-id> [notes]` | chọn option: `waive`, option của stuck report, `A`/`B`/…, `unchanged`/`changed` |
 | `/livespec answer Q<n> <text>` | trả lời câu hỏi trong một bước; muốn đổi requirement thì sửa spec |
@@ -348,6 +351,7 @@ Bảng của câu hỏi liệt kê từng ứng viên với lệnh `/livespec an
 Các quy tắc quyết định comment của bạn có được tính không:
 
 - **Chỉ tài khoản có quyền `write` hoặc `admin`** trên repository mới trả lời được.
+- Reaction chỉ được tính sau quiet period (`interaction.gateQuietMinutes`, mặc định 2 phút), nên bạn vẫn kịp reply sau 👍 hoặc 👎. Reply đứng một mình không phải là câu trả lời.
 - Comment phải **mới hơn request**; lệnh đăng trước request bị bỏ qua.
 - `approve`, `changes` và `choose` nhắm vào **duy nhất một** gate hoặc amendment đang chờ (nếu không có thì nhắm vào stuck hoặc decide request duy nhất đang chờ). Nếu có nhiều request đang chờ và không rõ nhắm vào cái nào, comment bị bỏ qua.
 - Lệnh đã bị bỏ qua thì luôn bị bỏ qua; phase card cho biết lý do. Hãy đăng một comment đã sửa.
@@ -568,6 +572,7 @@ Config project: `.pi/livespec/config.yaml`. Config user: `~/.pi/agent/livespec/c
 | `verify.setup` | project | symlink `node_modules`, `.venv`, `vendor` | lệnh chuẩn bị worktree tạm cho Verify |
 | `verify.timeout` | project | `600` | số giây cho mỗi lần chạy Verify |
 | `interaction.adapter` | project, rồi user | `[in-session]` | approver chain theo thứ tự: `in-session`, `forge` |
+| `interaction.gateQuietMinutes` | project, rồi user | `2` | số phút sau 👍 hoặc 👎 trên gate trước khi reaction được tính, để kịp reply; `0` tắt thời gian chờ |
 | `agentSkills.channel` | chỉ user | `auto` | cập nhật agent-skills theo `auto`, `notify` hoặc `pinned` |
 | `ledger.retain` | project | `true` | giữ ledger của change (`refs/livespec/<issue>`) sau `change_close`; `false` xóa ledger ở local và trên `origin` (close bằng `--abandon` giữ lại ledger) |
 | `lanes` | user | `3` | số lane song song tối đa |
@@ -600,6 +605,7 @@ Agent không thể ghi vào `.pi/livespec/`; bạn tự sửa. Cache cục bộ 
 | `livespec guard:` chặn một lệnh | agent đã thử `git push`, ghi bằng `gh`/`tea` hoặc sửa `.pi/livespec/`. Lý do nêu tên tool livespec cần dùng thay thế |
 | Request gate bị từ chối | đọc lý do: câu hỏi blocking đang mở, stuck report chưa trả lời, request đang chờ, tree bẩn, change đang park hoặc một check fail. Xử lý điều đó trước |
 | `spec_gate` từ chối và nêu `interaction.adapter` | không có adapter nào khả dụng: ở print mode hãy thêm `forge` vào chain |
+| 👍 của tôi không có tác dụng | reaction không đến từ tài khoản có quyền write, vẫn nằm trong quiet period (chờ rồi bấm lại), gate đã bị superseded (commit mới hoặc phase đã đổi; bảo agent request lại), hoặc bấm sau khi gate đã settle (title hiện ✅, ✏️ hoặc ⚪). Card hiển thị lý do |
 | `/livespec approve` của tôi không có tác dụng | comment được đăng trước request, bởi tài khoản không có quyền write, bị mơ hồ, hoặc dùng `approve` khi có waivable check fail (`choose waive`). Card hiển thị lý do |
 | Approval bị ghi là `superseded` | `HEAD`, body issue hoặc tree đã thay đổi sau request. Bảo agent request gate lại |
 | Ghi forge bị chặn / chế độ read-only | doctor cho biết trạng thái tài khoản. Đăng nhập bằng `gh`/`tea`, hoặc đổi bằng `/livespec account <name>` |

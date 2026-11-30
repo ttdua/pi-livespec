@@ -79,7 +79,8 @@ specs/
 |---|---|---|
 | Initiative | Tracking issue, label `livespec:initiative` | Goal, capabilities, the list of change issues with `Depends` |
 | Change | Issue, labels `livespec` and `livespec:phase/<phase>` | Ownership lines, capabilities, proposal, design, questions, units, durable docs table |
-| Gate decision, amendment | Tool-written comments | Who approved and when, outcome, locked digests |
+| Gate decision (prose gate) | Gate comment on the change issue, or on the pull request for `review` and `ship` (`<!-- livespec:gate:<target>.<head7> -->`); the answer is a 👍 or a reply then 👍/👎 on it | Title state, settlement line, the `gate-*` entries in the ledger |
+| Gate decision, amendment (legacy request) | Tool-written comments | Who approved and when, outcome, locked digests |
 | Receipt, unit start, counter, decision record, dispatch record, finding summary | Not on the forge: entries of the [ledger](#ledger) (`refs/livespec/<issue>`) | Verify command, pre and post SHA with exit codes, output, unit digest; counter values; rule and human decisions |
 | Code and spec diff | One pull request that references the issue (`Refs #<change>`); the issue is closed by a tool after merge | Unit commits and `specs/` edits |
 | Review findings | Pull request review comments, plus a summary entry in the ledger | Severity, location, evidence, fix, scope |
@@ -90,11 +91,12 @@ specs/
 
 ## Ledger
 
-Machine records of six kinds live in a per-change git ledger, not in issue comments ([ADR 0008](decisions/0008-machine-ledger.md)). The code is in `src/ledger/`; the guarded fetch, push and delete are in `src/guard/push.ts`.
+Machine records of nine kinds live in a per-change git ledger, not in issue comments ([ADR 0008](decisions/0008-machine-ledger.md)). The code is in `src/ledger/`; the guarded fetch, push and delete are in `src/guard/push.ts`.
 
 | Kind | Ledger file |
 |---|---|
 | `decision` | `decisions.jsonl` |
+| `gate-request`, `gate-answer`, `gate-result` | `gates.jsonl` |
 | `dispatch` | `dispatch.jsonl` |
 | `finding-summary` | `findings.jsonl` |
 | `unit-start`, `receipt` | `units/<U>.yaml` |
@@ -165,7 +167,26 @@ define ──gate──► plan ──gate──► build ──► review ─�
 
 Every human decision (a phase or named gate, a unit amendment, a question, a stuck report, a rule that asks) follows one lifecycle, and its whole state lives in own marked comments on the change issue and, for `decision` results, in the ledger. No tool takes an outcome, choice, answer, `Difficulty` or `Tags` parameter, so the agent can only ask, never answer.
 
-**Request → answer → result.**
+**Prose gates (define, plan, named gates, review, ship).** A gate is one comment, not a form. `spec_gate` posts a gate comment on its surface: the change issue for `define`, `plan` and named gates, the pull request for `review` and `ship` (when one is open). Its first line is the marker, its title is `## 🚦 <Title> gate — waiting for you`, and its footer lists the answers. The human answers on that comment:
+
+- 👍 approves.
+- A reply, then 👍, approves with notes; the reply's lines starting `C1:`, `F1:`, … point at items.
+- A reply, then 👎, requests changes.
+- A reply alone waits: it is not an answer until a reaction follows.
+
+Only reactions from accounts with `write` or `admin` count, and only once the **quiet period** has passed (`interaction.gateQuietMinutes`, default 2, a non-negative integer; `0` turns it off). The quiet period lets a reply be written after the 👍; the gate comment says so when it is on. Replies alone never settle a gate. The agent cannot react: the guard blocks it.
+
+**Settlement.** When the answer is read, the gate comment's title and settlement line are rewritten in place and nothing else changes: `✅ … approved` with `Answered by <login> via forge in <reply links> · on <items>`, `✏️ … changes requested`, or `⚪ … superseded` with `Superseded: <reason>` (or `Dismissed by <login> in session`). A settlement that crashed is finished by the next poll. Agent text in a gate comment is neutralised for the gate only; the other forge text is unchanged.
+
+**Supersede.** A pending gate is superseded (`⚪`, nothing advances) when its phase moved, when HEAD moved, or when the issue body changed since the request. Replies on a superseded gate are reported as not applied. A new commit therefore means a new gate request.
+
+**Records.** `gate-request` holds the request and where its comment lives; `gate-answer` holds the answer with its replies and 👍 authors; `gate-result` holds the outcome and the gate comment it settles. `gates.jsonl` is the only place they are written. `src/ledger/gate-records.ts` projects them as the legacy `request`, `answer` and `gate` records, so the readers of those kinds do not change. A `gate-result` counts only while its gate comment is settled to the matching state; a missing comment reads as superseded with a warning.
+
+**In session, in parallel.** When the chain lists `in-session` and the session has UI, the dialog opens while the gate comment is posted. Its "Answer on the forge" entry (or `Esc`) leaves the gate pending and reads the forge answer at once, without the quiet period. An in-session answer is recorded only while the gate is still pending; if the forge settled it first, the in-session answer is dropped and the human is told so.
+
+**Legacy request gates.** A `request` comment written before this change (no `gate-request` entry) is still answered by `/livespec approve|changes|choose` and completed the old way.
+
+**Request → answer → result (questions, stuck reports, decisions, amendments, legacy gates).**
 
 - **Request.** The forge adapter writes a `request` comment with the subject (`gate:<phase|name>`, `amend:<n>`, `question:Q<n>`, `stuck:S<n>`, `decide:<point>.<subject>`), the mode, the options, `head_sha` and a snapshot of what the human sees. Only one request per subject may be pending.
 - **Answer.** An `answer` comment records the full request, the human's answer and the validation verdict (`valid` or `superseded`). A superseded `reason` is wrapped as untrusted where it is built and marked `reason_wrapped: true`; older answers without the mark are wrapped when shown. Validation runs once, before the answer is written: a gate checks that HEAD, the gate digest and the refusal conditions are unchanged; an amendment checks the affected units' digests and the resulting plan. The in-session adapter writes the `answer` comment directly, with no `request`.
