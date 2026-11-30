@@ -6,7 +6,7 @@ import { neutraliseGateLine, renderGateComment, settleGateComment, settlementOf,
 import { prepareRequest } from "../../src/interaction/requests.ts";
 import { BEHAVIOR_HEADING } from "../../src/docs/register.ts";
 import { CONFIRMATION_HEADING } from "../../src/ship/durable-check.ts";
-import { FINDINGS_HEADING, REBUTTALS_HEADING } from "../../src/subagents/payload.ts";
+import { FINDINGS_HEADING, OUT_OF_SCOPE_HEADING, REBUTTALS_HEADING } from "../../src/subagents/payload.ts";
 
 const HEAD = "a1b2c3d4".padEnd(40, "e");
 const NOW = new Date("2026-01-01T00:00:00.000Z");
@@ -115,6 +115,14 @@ describe("renderGateComment", () => {
 		expect(text.match(/^\| F\d+ \|/gm)).toHaveLength(3);
 		const details = text.slice(text.indexOf("<details>"), text.indexOf("</details>"));
 		expect(details).toContain("- review:0 reason — ev");
+	});
+
+	test("out-of-scope findings keep their label and follow the in-scope rows", () => {
+		const summary = `Gate ship for #7.\n\n${FINDINGS_HEADING}\n- minor in scope at a: b (fix: c)\n${OUT_OF_SCOPE_HEADING}\n- major elsewhere at d: e (fix: f)`;
+		const text = renderGateComment(request({ target: "ship", summary }), LINKS);
+		const rows = text.split("\n").filter((l) => /^\| F\d+ \|/.test(l));
+		expect(rows).toEqual(["| F1 | minor in scope at a: b (fix: c) |", "| F2 | (out of scope) major elsewhere at d: e (fix: f) |"]);
+		expect(text).not.toContain(OUT_OF_SCOPE_HEADING);
 	});
 
 	test("titleOf", () => {
