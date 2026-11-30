@@ -110,7 +110,9 @@ function projectResult(e: LedgerEntry, d: Record<string, unknown>, gateComments:
 	if (d.by === SELF && d.comment === undefined) return projectSelf(e, d, selfPhases);
 	const comment = typeof d.comment === "string" ? gateComments.find((c) => c.id === d.comment) : undefined;
 	if (comment === undefined) return unknownSurfaces.size > 0 ? {} : unrecoverable(e, d);
-	return comment.state === wantedState(d) ? { record: record(e, "gate", e.id, d) } : {};
+	if (comment.state === wantedState(d)) return { record: record(e, "gate", e.id, d) };
+	// A settled comment that names another state will never be settled to this result: superseded, not applying.
+	return comment.state === "pending" ? {} : { record: record(e, "gate", e.id, { ...d, superseded: true }) };
 }
 
 /**

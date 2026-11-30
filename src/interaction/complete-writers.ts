@@ -130,8 +130,9 @@ async function replyLinks(run: Run, surface: GateSurface): Promise<(id: string) 
 
 /**
  * Settles the gate comment `result` names: title and settlement line rewritten (skipped when already so), then the
- * surface's comments cache entry dropped. Returns the comment as now settled; undefined when it is gone (the read
+ * surface's comments cache entry dropped. Returns the comment as now settled; undefined when it is gone or not own (the read
  * then treats the result as superseded). A write conflict throws, so the request stays applying and is retried.
+ * Only an own pending comment is rewritten: one already settled (to any state) or foreign is left as it is.
  */
 export async function settleGate(run: Run, result: GateResultData): Promise<GateCommentRef | undefined> {
 	const surface = surfaceOfResult(run, result);
@@ -141,11 +142,12 @@ export async function settleGate(run: Run, result: GateResultData): Promise<Gate
 	const links = (result.replies ?? []).length > 0 ? await replyLinks(run, surface) : (id: string) => id;
 	const settlement = settlementOf(result, links);
 	const body = settleGateComment(comment.body, settlement);
-	if (body !== comment.body) {
-		const written = await run.ctx.forge.updateComment(comment.id, body, comment.version);
-		if (written.status === "conflict") throw new Error(`gate comment ${comment.id} changed during settlement; retry`);
-		await run.ctx.invalidate?.(surface.number);
-	}
+	if (body === comment.body) return refOf(comment, surface);
+	if (parseGateComment(comment.body)?.state !== "pending") return refOf(comment, surface);
+	if (comment.author !== (await run.ctx.forge.whoami()).login) return undefined;
+	const written = await run.ctx.forge.updateComment(comment.id, body, comment.version);
+	if (written.status === "conflict") throw new Error(`gate comment ${comment.id} changed during settlement; retry`);
+	await run.ctx.invalidate?.(surface.number);
 	const ref = refOf({ ...comment, body }, surface);
 	return ref === undefined ? undefined : { ...ref, state: settlement.state };
 }

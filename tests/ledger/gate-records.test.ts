@@ -50,7 +50,7 @@ describe("projectGateEntry", () => {
 		for (const [over, state] of cases) {
 			const e = gateEntry("gate-result", "define.r", result(over));
 			expect(projectGateEntry(e, [gateRef("c1", state)], none).record?.kind).toBe("gate");
-			expect(projectGateEntry(e, [gateRef("c1", "approved")], none).record).toBeUndefined();
+			expect(projectGateEntry(e, [gateRef("c1", "approved")], none).record).toMatchObject({ kind: "gate", data: { superseded: true } });
 		}
 	});
 

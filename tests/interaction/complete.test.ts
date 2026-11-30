@@ -1033,6 +1033,42 @@ describe("prose gate completion", () => {
 	});
 });
 
+describe("prose gate settles only its own pending comment", () => {
+	test("R3: a request whose comment is already settled is superseded, its comment left unchanged", async () => {
+		const f = await fixture("define");
+		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
+		const commentId = await postProse(f, record);
+		const settled = (await f.world.commentBodyOf(commentId)).replace("## 🚦 Define gate — waiting for you", "## ✅ Define gate — approved");
+		const current = (await f.world.forge.listComments(f.n)).find((c) => c.id === commentId);
+		if (!current) throw new Error("no gate comment");
+		await f.world.forge.updateComment(commentId, settled, current.version);
+		const updates: string[] = [];
+		const spied = new Proxy(f.world.forge, {
+			get: (target, prop, receiver) => (prop === "updateComment" ? (...args: Parameters<typeof target.updateComment>) => (updates.push(args[0]), target.updateComment(...args)) : Reflect.get(target, prop, receiver)),
+		});
+		await completeAnswer(await ctxOf(f, spied), record, answer({ outcome: "changes_requested", notes: "rename" }));
+		expect(updates).toEqual([]);
+		expect(await f.world.commentBodyOf(commentId)).toBe(settled);
+		expect((await gateEntries(f, "gate-result"))[0]?.data).toMatchObject({ outcome: "changes_requested", comment: commentId });
+		expect(readRequests(await markedOf(f))).toEqual({ pending: [], applying: [] });
+	});
+
+	test("a foreign gate comment is never edited, and the request stops applying", async () => {
+		const f = await fixture("define");
+		const record = await prepare(f, "gate", "gate:define", gateSnapshot("define"));
+		const foreign = await f.world.postComment(f.n, "mallory", renderGateComment(envelope(record), {}));
+		await ledgerOf(f).append(f.n, { kind: "gate-request", id: `define.${record.id}`, data: { request: record, surface: { kind: "issue", number: f.n }, comment: foreign } });
+		const updates: string[] = [];
+		const spied = new Proxy(f.world.forge, {
+			get: (target, prop, receiver) => (prop === "updateComment" ? (...args: Parameters<typeof target.updateComment>) => (updates.push(args[0]), target.updateComment(...args)) : Reflect.get(target, prop, receiver)),
+		});
+		await completeAnswer(await ctxOf(f, spied), record, answer());
+		expect(updates).toEqual([]);
+		expect((await f.world.commentBodyOf(foreign)).split("\n")[1]).toBe("## 🚦 Define gate — waiting for you");
+		expect(readRequests(await markedOf(f))).toEqual({ pending: [], applying: [] });
+	});
+});
+
 describe("prose gate first answer wins", () => {
 	test("Two sessions answer one gate at once: one answer, one result, the loser reads the winner", async () => {
 		const f = await fixture("define");
