@@ -25,11 +25,11 @@ Blocked by: none
 
 Blocked by: 1, 2
 
-- [ ] 4.1 `readChange(body, entries)` in `src/core/read-change.ts` returning the same `Change`; legacy body without entries falls back to its own blocks (writers refuse on it, naming `/livespec migrate-comments`).
-- [ ] 4.2 Repoint every reader of `change.units`/`change.questions` and every `parseChange(...).units|questions` call: `src/engine/*`, `src/subagents/*` (including `answer-basis.ts`), `src/interaction/*` (including `complete-*.ts`, `amend-body.ts`, `spec-cascade*.ts`), `src/review/effects.ts`, `src/ship/build-feedback.ts`, `src/ship/pr-surface.ts`, `src/content/wip.ts`, `src/evidence/*`, `src/docs/readers.ts`, `src/initiatives/*`; add a grep test that fails on any other `parseChange(` use that reads `units` or `questions`.
-- [ ] 4.3 Draft PR body and status comment render units from `readChange` (`src/ship/pr-surface.ts`).
-- [ ] 4.4 Frozen-unit rule on entries: a `unit-plan` entry that changes the digest of a locked unit without `amends` freezes it; a `dropped` unit leaves the lock; the legacy-body refusal helper and the next-step rule for `/livespec migrate-comments` (`src/engine/locks.ts`, `src/engine/next-step.ts`).
-- [ ] 4.5 `refreshStatus(forge, issue, snapshot)` builds `StatusFacts` from the snapshot and writes the note, with call sites at phase change (`spec_gate`/advance), unit finish, amend, park, resume and PR open.
+- [x] 4.1 `readChange(body, entries)` in `src/core/read-change.ts` returning the same `Change`; legacy body without entries falls back to its own blocks (writers refuse on it, naming `/livespec migrate-comments`).
+- [x] 4.2 Repoint every reader of `change.units`/`change.questions` and every `parseChange(...).units|questions` call: `src/engine/*`, `src/subagents/*` (including `answer-basis.ts`), `src/interaction/*` (including `complete-*.ts`, `amend-body.ts`, `spec-cascade*.ts`), `src/review/effects.ts`, `src/ship/build-feedback.ts`, `src/ship/pr-surface.ts`, `src/content/wip.ts`, `src/evidence/*`, `src/docs/readers.ts`, `src/initiatives/*`; add a grep test that fails on any other `parseChange(` use that reads `units` or `questions`.
+- [x] 4.3 Draft PR body and status comment render units from `readChange` (`src/ship/pr-surface.ts`).
+- [x] 4.4 Frozen-unit rule on entries: a `unit-plan` entry that changes the digest of a locked unit without `amends` freezes it; a `dropped` unit leaves the lock; the legacy-body refusal helper and the next-step rule for `/livespec migrate-comments` (`src/engine/locks.ts`, `src/engine/next-step.ts`).
+- [x] 4.5 `refreshStatus(forge, issue, snapshot)` builds `StatusFacts` from the snapshot and writes the note, with call sites at phase change (`spec_gate`/advance), unit finish, amend, park, resume and PR open.
 
 ## 5. Writers: planning, amendment, finish, questions, split
 
