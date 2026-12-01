@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, test } from "vitest";
+import { isLedgerKind } from "../../src/core/record-kinds.ts";
+import { registerKind } from "../../src/forge/markers.ts";
 import { collectAppendInputHelpers, scanLedgerCommentWrites } from "./ledger-kinds-scan.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..");
@@ -17,6 +19,13 @@ describe("ledger kinds are never forge comments", () => {
 	test("writeMarked with a ledger kind literal is flagged", () => {
 		const text = `import { writeMarked } from "./markers.ts";\n\nexport const x = writeMarked("decision", "d1", {});\n`;
 		expect(scanLedgerCommentWrites([{ path: "src/a.ts", text }])).toEqual(["src/a.ts:3"]);
+	});
+
+	test("the unit and question kinds are ledger kinds, not markers", () => {
+		for (const k of ["unit-plan", "unit-done", "question-open"]) {
+			expect(isLedgerKind(k)).toBe(true);
+			expect(() => registerKind(k)).toThrow();
+		}
 	});
 
 	test("registerKind with a ledger kind literal is flagged", () => {
