@@ -2,9 +2,9 @@
 
 Blocked by: none
 
-- [ ] 1.1 Add kinds `unit-plan`, `unit-done`, `question-open` to `src/core/record-kinds.ts`, `src/ledger/entry.ts` (`fileFor`: `units/<U>.yaml`, `questions.jsonl`; data shape checks) and the `forge-markers` refusal list.
-- [ ] 1.2 Add typed readers in `src/ledger/records.ts`: latest `unit-plan` per unit (dropped excluded), latest `unit-done`, latest `question-open` per id.
-- [ ] 1.3 `unitDigest` stays byte-identical; add `unitFromBlock(id, title, block)` in the new `src/core/unit-parse.ts` (moving `parseUnit` there) so a stored `block` rebuilds `Unit` with the existing field parser.
+- [x] 1.1 Add kinds `unit-plan`, `unit-done`, `question-open` to `src/core/record-kinds.ts`, `src/ledger/entry.ts` (`fileFor`: `units/<U>.yaml`, `questions.jsonl`; data shape checks) and the `forge-markers` refusal list.
+- [x] 1.2 Add typed readers in `src/ledger/records.ts`: latest `unit-plan` per unit (dropped excluded), latest `unit-done`, latest `question-open` per id.
+- [x] 1.3 `unitDigest` stays byte-identical; add `unitFromBlock(id, title, block)` in the new `src/core/unit-parse.ts` (moving `parseUnit` there) so a stored `block` rebuilds `Unit` with the existing field parser.
 
 ## 2. Body format: status note, new sections, changelog, alerts
 
@@ -18,8 +18,8 @@ Blocked by: 1
 
 Blocked by: none
 
-- [ ] 3.1 `src/forge/templates.ts`: templates with named slots (gate, question, blocked, close summary, status comment, initiative summary); unknown slot throws.
-- [ ] 3.2 `quoteAgentText` on top of `neutralizeClosing` (`src/ship/surface-escape.ts`) and the request-briefing text rules; route the gate and blocked comment renderers (`src/interaction/gate-text.ts`, `src/interaction/forge-text.ts`) through templates.
+- [x] 3.1 `src/forge/templates.ts`: templates with named slots (gate, question, blocked, close summary, status comment, initiative summary); unknown slot throws.
+- [x] 3.2 `quoteAgentText` on top of `neutralizeClosing` (`src/ship/surface-escape.ts`) and the request-briefing text rules; route the gate and blocked comment renderers (`src/interaction/gate-text.ts`, `src/interaction/forge-text.ts`) through templates.
 
 ## 4. Readers: `readChange` from the ledger
 
