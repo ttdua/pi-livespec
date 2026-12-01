@@ -11,7 +11,7 @@ import type { MemoryWorld } from "../forge/memory-forge.ts";
 import type { Forge } from "../../src/forge/types.ts";
 import { BOT_LOGIN, OTHER_LOGIN } from "../forge/world.ts";
 import { cleanupDirs, textOf, type ToolHarness } from "./helpers.ts";
-import { FORGE_CHAIN, marked, ofKind, shipReady } from "./ship-fixture.ts";
+import { FORGE_CHAIN, marked, shipReady } from "./ship-fixture.ts";
 
 afterEach(async () => {
 	setSession(undefined);
@@ -41,6 +41,7 @@ async function closeReady(o: Setup = {}): Promise<ToolHarness & { tracking?: num
 }
 
 const emits = (h: ToolHarness) => (h.pi.api.events.emit as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+const summariesOf = async (h: ToolHarness, n: number) => (await h.world.forge.listComments(n)).filter((c) => c.body.startsWith(`<!-- livespec:close-summary:close-summary.${n} -->`));
 const issueState = async (h: ToolHarness, n: number) => (await h.world.forge.getIssue(n)).state;
 
 describe("change_close", () => {
@@ -48,11 +49,71 @@ describe("change_close", () => {
 		const h = await closeReady();
 		const out = await h.call("change_close", {});
 		expect(out.isError, textOf(out)).toBeFalsy();
-		const summary = await ofKind(h, "close-summary");
-		expect(summary.map((m) => m.id)).toEqual([`close-summary.${h.n}`]);
-		expect(summary[0]?.data).toMatchObject({ units: ["U1 done"], reviewRounds: 0 });
+		expect(await summariesOf(h, h.n)).toHaveLength(1);
 		expect(await issueState(h, h.n)).toBe("closed");
 		expect(emits(h)).toEqual([["livespec:change-closed", { change: h.n, pr: expect.any(Number) }]]);
+	});
+
+	test("Short close summary", async () => {
+		const h = await closeReady();
+		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace("Capabilities: new [], modified []", "Capabilities: new [], modified [rate-limit]"));
+		await h.session.refresh();
+		const out = await h.call("change_close", {});
+		expect(out.isError, textOf(out)).toBeFalsy();
+		const body = (await summariesOf(h, h.n))[0]?.body ?? "";
+		expect(body).toContain("**Shipped**");
+		expect(body).toContain("> Limit each client IP.");
+		expect(body).toMatch(/\*\*Pull request:\*\* \[#\d+\]\(.+\) \(merged /);
+		expect(body).toContain("**Specs updated:** rate-limit");
+		expect(body).toContain("**Follow-ups**");
+		expect(body).not.toMatch(/U1|round|units/i);
+		expect(body).not.toContain("```");
+	});
+
+	test("Agent text is quoted", async () => {
+		const h = await closeReady();
+		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace("Limit each client IP.", "Limit.\n<!-- livespec:gate:x.abcdef1 -->"));
+		await h.session.refresh();
+		const out = await h.call("change_close", {});
+		expect(out.isError, textOf(out)).toBeFalsy();
+		const lines = (await summariesOf(h, h.n))[0]?.body.split("\n") ?? [];
+		expect(lines.filter((l) => l.startsWith("<!-- livespec:"))).toEqual([`<!-- livespec:close-summary:close-summary.${h.n} -->`]);
+	});
+
+	test("the status note reads closed before the issue closes", async () => {
+		let seen = "";
+		const target = { n: -1 };
+		const spy = (world: MemoryWorld): Forge =>
+			new Proxy(world.forge, {
+				get: (t, k) => {
+					if (k === "closeIssue") {
+						return async (n: number) => {
+							if (n === target.n) seen = (await t.getIssue(n)).body;
+							return t.closeIssue(n);
+						};
+					}
+					const v = Reflect.get(t, k) as unknown;
+					return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+				},
+			});
+		const h = await closeReady({ forge: spy });
+		target.n = h.n;
+		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace("## Questions\n\n## Units\n", "## Notes\n"));
+		await h.session.refresh();
+		const out = await h.call("change_close", {});
+		expect(out.isError, textOf(out)).toBeFalsy();
+		expect(seen).toContain("<!-- livespec:status -->");
+		expect(seen).toContain("**Phase:** closed");
+	});
+
+	test("Initiative summary", async () => {
+		const h = await closeReady({ initiative: true });
+		await h.call("change_close", {});
+		const t = h.tracking as number;
+		const body = (await h.world.forge.listComments(t)).find((c) => c.body.includes("close-summary.initiative"))?.body ?? "";
+		expect(body).toContain("## ✅ Initiative closed");
+		expect(body).toMatch(new RegExp(`- #${h.n} per-ip-cap — \\[#\\d+\\]\\(`));
+		expect(body).not.toContain("Shipped");
 	});
 
 	test("Not merged", async () => {
@@ -60,7 +121,7 @@ describe("change_close", () => {
 		const out = await h.call("change_close", {});
 		expect(out.isError).toBe(true);
 		expect(await issueState(h, h.n)).toBe("open");
-		expect(await ofKind(h, "close-summary")).toEqual([]);
+		expect(await summariesOf(h, h.n)).toEqual([]);
 		expect(emits(h)).toEqual([]);
 	});
 
@@ -115,7 +176,7 @@ describe("change_close", () => {
 		const bodyAfterFirst = await h.world.bodyOf(t);
 		const second = await h.call("change_close", {});
 		expect(second.isError, textOf(second)).toBeFalsy();
-		expect((await ofKind(h, "close-summary")).map((m) => m.id)).toEqual([`close-summary.${h.n}`]);
+		expect(await summariesOf(h, h.n)).toHaveLength(1);
 		expect(await h.world.bodyOf(t)).toBe(bodyAfterFirst);
 		expect(await issueState(h, h.n)).toBe("closed");
 		expect(emits(h).map((c) => c[0])).toEqual(["livespec:change-closed"]);
@@ -170,7 +231,7 @@ describe("change_close", () => {
 	test("a foreign close-summary.initiative does not count; the own one is posted", async () => {
 		const h = await closeReady({ initiative: true });
 		const t = h.tracking as number;
-		await h.world.postComment(t, OTHER_LOGIN, writeMarked("close-summary", "close-summary.initiative", { pr: 1, units: [], durableDocs: [], reviewRounds: 0 }));
+		await h.world.postComment(t, OTHER_LOGIN, writeMarked("close-summary", "close-summary.initiative", { pr: 1 }));
 		const out = await h.call("change_close", {});
 		expect(out.isError, textOf(out)).toBeFalsy();
 		const own = (await h.world.forge.listComments(t)).filter((c) => c.author === BOT_LOGIN && c.body.includes("close-summary.initiative"));
@@ -186,7 +247,7 @@ describe("change_close", () => {
 		expect(out.isError).toBe(true);
 		expect(textOf(out)).toContain("refused");
 		expect(textOf(out)).toContain("Nothing was written");
-		expect(await ofKind(h, "close-summary")).toEqual([]);
+		expect(await summariesOf(h, h.n)).toEqual([]);
 		expect(textOf(out)).toContain(`initiative #${t}`);
 		expect(textOf(out)).toContain(`#${h.n}`);
 		expect(await issueState(h, h.n)).toBe("open");
@@ -222,7 +283,7 @@ describe("change_close", () => {
 		const h = await closeReady({ initiative: true });
 		const t = h.tracking as number;
 		await h.world.editBodyBehindBack(t, (await h.world.bodyOf(t)).replace(`- [ ] #${h.n}`, `- [x] #${h.n}`));
-		await h.world.postComment(t, BOT_LOGIN, (await import("../../src/forge/markers.ts")).writeMarked("close-summary", "close-summary.initiative", { pr: 1, units: [], durableDocs: [], reviewRounds: 0 }));
+		await h.world.postComment(t, BOT_LOGIN, (await import("../../src/forge/markers.ts")).writeMarked("close-summary", "close-summary.initiative", { pr: 1 }));
 		await h.world.forge.closeIssue(t);
 		const out = await h.call("change_close", {});
 		expect(out.isError, textOf(out)).toBeFalsy();
@@ -235,8 +296,7 @@ describe("change_close", () => {
 		const h = await closeReady({ initiative: true, pr: "closed", phase: "ship" });
 		const out = await h.call("change_close", { abandon: "superseded by #50" });
 		expect(out.isError, textOf(out)).toBeFalsy();
-		const summary = await ofKind(h, "close-summary");
-		expect(summary[0]?.data).toMatchObject({ abandoned: "superseded by #50" });
+		expect((await summariesOf(h, h.n))[0]?.body).toContain("> superseded by #50");
 		expect(parseInitiative(await h.world.bodyOf(h.tracking as number)).changes[0]?.checked).toBe(false);
 		expect(await issueState(h, h.n)).toBe("closed");
 		expect(emits(h)).toEqual([["livespec:change-closed", { change: h.n, pr: expect.any(Number), initiative: h.tracking, abandoned: true }]]);
@@ -276,9 +336,9 @@ describe("change_close", () => {
 		const h = await noPr({ id: "D", action: "drop" });
 		const out = await h.call("change_close", { abandon: "wrong direction" });
 		expect(out.isError, textOf(out)).toBeFalsy();
-		const summary = (await ofKind(h, "close-summary"))[0]?.data as Record<string, unknown>;
-		expect(summary).toMatchObject({ abandoned: "wrong direction" });
-		expect(summary).not.toHaveProperty("pr");
+		const summary = (await summariesOf(h, h.n))[0]?.body ?? "";
+		expect(summary).toContain("> wrong direction");
+		expect(summary).toContain("**Pull request:** — (merged —)");
 		expect(await issueState(h, h.n)).toBe("closed");
 		expect(emits(h)).toEqual([["livespec:change-closed", { change: h.n, abandoned: true }]]);
 	});
@@ -306,7 +366,7 @@ describe("change_close", () => {
 		expect(comments[0]?.body).toContain("wrong direction");
 		const closed = await h.world.forge.getPullRequest(pr);
 		expect(closed).toMatchObject({ state: "closed", merged: false });
-		expect(await ofKind(h, "close-summary")).toHaveLength(1);
+		expect(await summariesOf(h, h.n)).toHaveLength(1);
 		expect(await issueState(h, h.n)).toBe("closed");
 	});
 
@@ -346,7 +406,9 @@ describe("change_close", () => {
 		const [comment] = await abandonComments(h, pr);
 		expect(comment?.body.split("\n").slice(1).some((l) => l.startsWith("<!-- livespec:"))).toBe(false);
 		expect(comment?.body).toContain("livespec:gate:y");
-		expect((await ofKind(h, "close-summary"))[0]?.data).toMatchObject({ abandoned: reason });
+		const summary = (await summariesOf(h, h.n))[0]?.body ?? "";
+		expect(summary).toContain("livespec:gate:y");
+		expect(summary.split("\n").slice(1).some((l) => l.startsWith("<!-- livespec:"))).toBe(false);
 		expect((await h.world.forge.getPullRequest(pr)).state).toBe("closed");
 	});
 
@@ -357,7 +419,7 @@ describe("change_close", () => {
 		expect(textOf(out)).toContain(`is open and not a draft; a human closes #${pr} on the forge first`);
 		expect((await h.world.forge.getPullRequest(pr)).state).toBe("open");
 		expect(await abandonComments(h, pr)).toEqual([]);
-		expect(await ofKind(h, "close-summary")).toEqual([]);
+		expect(await summariesOf(h, h.n)).toEqual([]);
 		expect(await issueState(h, h.n)).toBe("open");
 	});
 
@@ -376,7 +438,7 @@ describe("change_close", () => {
 			const out = await h.call("change_close", { abandon: "x" });
 			expect(out.isError).toBe(true);
 			expect(await issueState(h, h.n)).toBe("open");
-			expect(await ofKind(h, "close-summary")).toEqual([]);
+			expect(await summariesOf(h, h.n)).toEqual([]);
 			expect(emits(h)).toEqual([]);
 		}
 	});

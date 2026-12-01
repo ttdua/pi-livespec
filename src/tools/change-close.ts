@@ -5,7 +5,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { messageOf } from "../core/messages.ts";
 import { withEvidenceLock } from "../evidence/lock.ts";
 import type { ChangeState } from "../engine/state-types.ts";
-import { closeDraft, closeInitiative, closeRefusal, type CloseEvents, initiativeNumber, initiativeRefusal, postChangeSummary, summaryData, type CloseSummary } from "../ship/close.ts";
+import { closeDraft, closeInitiative, closeRefusal, type CloseEvents, initiativeNumber, initiativeRefusal, postChangeSummary, summaryData, type CloseSummary, writeClosedNote } from "../ship/close.ts";
 import type { Forge } from "../forge/types.ts";
 import { baseOf, linkedPullRequest } from "../ship/linked-pull-request.ts";
 import type { Session } from "../hooks/session.ts";
@@ -50,6 +50,7 @@ async function writeClose(w: WriteContext, state: ChangeState, abandon: string |
 	if (abandon !== undefined && state.pr?.state === "open") await closeDraft(w.forge, state.pr.number, abandon, () => draftRefusal(w, state));
 	await postChangeSummary(w.forge, state, data);
 	const initiativeClosed = abandon === undefined && initiative !== undefined ? await closeInitiative(w.forge, initiative, n, data) : undefined;
+	await writeClosedNote(w.forge, state);
 	await closeChangeIssue(w.forge, n);
 	return initiativeClosed;
 }
