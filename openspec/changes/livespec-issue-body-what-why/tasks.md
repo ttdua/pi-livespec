@@ -10,9 +10,9 @@ Blocked by: none
 
 Blocked by: 1
 
-- [ ] 2.1 New body template and `changeBody` in `src/core/change-body.ts`; `parseChange` reads the new sections and keeps the legacy ones for migration; unmarked bodies round-trip byte for byte.
-- [ ] 2.2 Status-note region (`src/core/status-note.ts`): render, write (version-checked, retry once), `## Changelog` append, `## Affected specs` render with the spec diff link; `gateDigest` in `src/engine/locks.ts` excludes the region and the Changelog.
-- [ ] 2.3 `Forge.supportsAlerts()` for GitHub and Gitea (≥ 1.22.0), delegated by `CachedForge` and `RedactingForge` and implemented by the memory forge, and `renderAlert` with the `> **Note:**` fallback.
+- [x] 2.1 New body template and `changeBody` in `src/core/change-body.ts`; `parseChange` reads the new sections and keeps the legacy ones for migration; unmarked bodies round-trip byte for byte.
+- [x] 2.2 Status-note region (`src/core/status-note.ts`): render, write (version-checked, retry once), `## Changelog` append, `## Affected specs` render with the spec diff link; `gateDigest` in `src/engine/locks.ts` excludes the region and the Changelog.
+- [x] 2.3 `Forge.supportsAlerts()` for GitHub and Gitea (≥ 1.22.0), delegated by `CachedForge` and `RedactingForge` and implemented by the memory forge, and `renderAlert` with the `> **Note:**` fallback.
 
 ## 3. Fixed comment templates and agent-text quoting
 
