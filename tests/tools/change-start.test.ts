@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { parseChange } from "../../src/core/change.ts";
+import { sectionText } from "../../src/core/sections.ts";
 import { ForgeError } from "../../src/forge/errors.ts";
 import type { Forge } from "../../src/forge/types.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
-import type { MemoryWorld } from "../forge/memory-forge.ts";
+import { MEMORY_WEB_URL, type MemoryWorld } from "../forge/memory-forge.ts";
 import { writeIn } from "../helpers/repo.ts";
 import { CHANGE_BODY_TEMPLATE } from "../../src/tools/change-new.ts";
 import { cleanupDirs, originRefs, textOf, toolHarness, type ToolHarness, type ToolHarnessOptions } from "./helpers.ts";
@@ -92,7 +93,17 @@ describe("change_start", () => {
 		expect(h.git("rev-parse", "HEAD")).toBe(s);
 		expect(baseConfig(h)).toBe(s);
 		expect(await header(h)).toMatchObject({ branch: BRANCH, base: s });
-		expect(await h.world.bodyOf(h.n)).toBe(CHANGE_BODY_TEMPLATE.replace("Product impact: —\n", `Product impact: —\nBase: ${s}\nBranch: ${BRANCH}\n`));
+		expect(await h.world.bodyOf(h.n)).toBe(CHANGE_BODY_TEMPLATE.replace("Product impact: —\n", `Product impact: —\nBase: ${s}\nBranch: ${BRANCH}\n`).replace("## Affected specs\n\n", `## Affected specs\n—\n\n[Spec diff](${MEMORY_WEB_URL}/compare/${s}...${BRANCH})\n\n`));
+	});
+
+	test("Starting renders the declared capabilities and compare link", async () => {
+		const h = await started({ body: CHANGE_BODY_TEMPLATE.replace("modified []", "modified [rate-limit]") });
+		const result = await h.start();
+		expect(result.isError, textOf(result)).toBe(false);
+		const issue = await h.world.forge.getIssue(h.n);
+		const affected = sectionText(issue.body, "Affected specs");
+		expect(affected).toContain("- `rate-limit`");
+		expect(affected).toContain(`/compare/${h.head}...${BRANCH}`);
 	});
 
 	test("No push", async () => {

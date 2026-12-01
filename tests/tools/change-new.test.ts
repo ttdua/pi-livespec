@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderStatusNote } from "../../src/core/status-note.ts";
 import { afterEach, describe, expect, test } from "vitest";
+import { sectionText } from "../../src/core/sections.ts";
 import { parseChange } from "../../src/core/change.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
 import { commitAll, writeIn } from "../helpers/repo.ts";
@@ -132,6 +133,8 @@ describe("change_new from_fix", () => {
 		expect(parsed.header.branch).toBe("livespec/retry-budget");
 		expect(parsed.header.base).toBe(base);
 		expect(issue?.body).toContain("Moved from fix/retry:\n- Fix a typo\n- Add a retry budget\n");
+		expect(sectionText(issue?.body ?? "", "Why")).toBe("—");
+		expect(sectionText(issue?.body ?? "", "Out of scope")).toBe("—");
 		expect(h.git("branch", "--show-current")).toBe("livespec/retry-budget");
 		expect(h.git("rev-parse", "HEAD")).toBe(head);
 		expect(h.git("branch", "--list", "fix/retry")).toBe("");

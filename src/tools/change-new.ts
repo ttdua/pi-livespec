@@ -63,7 +63,8 @@ async function fromFixRefusal(w: WriteContext, name: string): Promise<Moving | R
 async function createMovedIssue(w: WriteContext, name: string, m: Moving) {
 	const header = setHeaderLine(setHeaderLine(CHANGE_BODY_TEMPLATE, "Branch", `${CHANGE_PREFIX}${name}`), "Base", m.base);
 	const proposal = [`Moved from ${m.branch}:`, ...m.subjects.map((s) => `- ${s}`)].join("\n");
-	const body = newBody(w, replaceSection(header, "What changes", proposal), MOVED_PHASE);
+	const documented = replaceSection(replaceSection(header, "Why", "—"), "Out of scope", "—");
+	const body = newBody(w, replaceSection(documented, "What changes", proposal), MOVED_PHASE);
 	return w.forge.createIssue({ title: name, body, labels: [LABEL_LIVESPEC, phaseLabel(MOVED_PHASE)] });
 }
 

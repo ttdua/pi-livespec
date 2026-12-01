@@ -11,6 +11,7 @@ import { appendChange, initiativeBody, initiativeRequest, insertChangeAfter, par
 import { messageOf } from "../core/messages.ts";
 import { isKebabName } from "../core/names.ts";
 import { sectionText, setHeaderLine } from "../core/sections.ts";
+import { repoUrlOf, withAffectedSpecs } from "../core/status-note.ts";
 import { unitFromBlock } from "../core/unit-parse.ts";
 import { legacyBodyRefusal } from "../core/legacy-body.ts";
 import { advancePhase } from "../engine/advance.ts";
@@ -80,7 +81,7 @@ async function createChange(s: Split): Promise<number> {
 	const n = s.state.issue.number;
 	const proposal = splitProposal(n, s.plan.moved.map((u) => u.id));
 	const base = changeBody({ ...(s.initiative === undefined ? {} : { initiative: s.initiative }), depends: s.plan.dependsOnN ? [n] : [], proposal });
-	const body = setHeaderLine(base, "Capabilities", capabilitiesValue(s.plan.newCapabilities));
+	const body = withAffectedSpecs(setHeaderLine(base, "Capabilities", capabilitiesValue(s.plan.newCapabilities)), undefined);
 	return (await s.w.forge.createIssue({ title: s.into, body, labels: [LABEL_LIVESPEC, phaseLabel(FIRST_PHASE)] })).number;
 }
 
@@ -168,8 +169,9 @@ async function applyAfterCreate(s: Split, m: number): Promise<Applied> {
 			run: async () => {
 				await dropUnits(s, m);
 				done.push(`dropped ${ids} from the ledger of #${n}`);
-				if (s.plan.keptBody !== s.body) {
-					const written = await s.w.forge.updateIssueBody(n, s.plan.keptBody, s.version);
+				const body = withAffectedSpecs(s.plan.keptBody, repoUrlOf(s.state.issue.url));
+				if (body !== s.body) {
+					const written = await s.w.forge.updateIssueBody(n, body, s.version);
 					if (written.status === "conflict") throw new Error(`#${n} changed since the split was planned (${written.changed.join(", ")})`);
 				}
 				done.push(`wrote the Capabilities of #${n}`);

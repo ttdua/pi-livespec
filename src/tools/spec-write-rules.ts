@@ -5,7 +5,6 @@ import { parseChange } from "../core/change.ts";
 import { type Line, splitLines } from "../core/lines.ts";
 import { isKebabName } from "../core/names.ts";
 import { replaceSection, sectionText, setHeaderLine } from "../core/sections.ts";
-import { renderAffectedSpecs } from "../core/status-note.ts";
 
 export const SPEC_WRITE_SECTIONS = ["Capabilities", "Product impact", "Why", "What changes", "Out of scope", "Design"] as const;
 export type SpecWriteSection = (typeof SPEC_WRITE_SECTIONS)[number];
@@ -86,24 +85,10 @@ export function applyWrite(body: string, w: PlannedWrite): string {
 	return w.kind === "header" ? setHeaderLine(body, w.section, w.value) : replaceSection(body, w.section, w.content);
 }
 
-/** `## Affected specs` rendered from the `Capabilities` line and its spec diff link (change-tools "Spec write tool"). */
-export function withAffectedSpecs(body: string, repoUrl: string | undefined): string {
-	const change = parseChange(body);
-	// Without a known repository URL the link cannot be built: the capability names only.
-	const { branch: _branch, ...header } = change.header;
-	const content = renderAffectedSpecs(repoUrl === undefined ? { ...change, header } : change, repoUrl ?? "");
-	return sectionText(body, "Affected specs") === content ? body : replaceSection(body, "Affected specs", content);
-}
-
 /** Why rendering `## Affected specs` would change a line outside it, or undefined. */
 export function affectedSpecsFailure(before: string, after: string): string | undefined {
 	return before === after || bodyOutsideUnchanged(before, after, "Affected specs") ? undefined : "a line outside ## Affected specs would change";
 }
-
-const ISSUE_PATH = /\/issues\/\d+\/?$/;
-
-/** The repository web URL from an issue URL, or undefined. */
-export const repoUrlOf = (issueUrl: string | undefined): string | undefined => (issueUrl !== undefined && ISSUE_PATH.test(issueUrl) ? issueUrl.replace(ISSUE_PATH, "") : undefined);
 
 // --- postconditions ----------------------------------------------------------
 

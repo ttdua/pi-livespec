@@ -1,9 +1,9 @@
 // The status note region, the Changelog and the Affected specs section of a change body: pure text functions.
 
 import { renderAlert } from "../forge/alerts.ts";
-import { type Change, declaredCapabilities } from "./change.ts";
+import { type Change, declaredCapabilities, parseChange } from "./change.ts";
 import { type Eol, type Line, joinLines, splitLines } from "./lines.ts";
-import { STATUS_CLOSE, STATUS_OPEN, replaceSection, statusRegionOf } from "./sections.ts";
+import { STATUS_CLOSE, STATUS_OPEN, replaceSection, sectionText, statusRegionOf } from "./sections.ts";
 
 export type StatusFacts = {
 	phase: string;
@@ -75,10 +75,21 @@ export function appendChangelog(body: string, date: string, text: string): strin
 }
 
 /** The `## Affected specs` content: the capabilities of the `Capabilities` line, plus a diff link once `Branch` exists. */
-export function renderAffectedSpecs(change: Change, repoUrl: string): string {
+export function renderAffectedSpecs(change: Change, repoUrl?: string): string {
 	const { capabilities, base, branch } = change.header;
 	const rows = [...(capabilities?.new ?? []).map((n) => `- \`${n}\` (new)`), ...(capabilities?.modified ?? []).map((n) => `- \`${n}\``)];
 	if (declaredCapabilities(change).length === 0) rows.push("—");
-	if (branch !== undefined && base !== undefined) rows.push("", `[Spec diff](${repoUrl.replace(/\/+$/, "")}/compare/${base}...${branch})`);
+	if (repoUrl !== undefined && branch !== undefined && base !== undefined) rows.push("", `[Spec diff](${repoUrl.replace(/\/+$/, "")}/compare/${base}...${branch})`);
 	return rows.join("\n");
 }
+
+/** Re-renders the derived section after its ownership lines change. */
+export function withAffectedSpecs(body: string, repoUrl: string | undefined): string {
+	const content = renderAffectedSpecs(parseChange(body), repoUrl);
+	return sectionText(body, "Affected specs") === content ? body : replaceSection(body, "Affected specs", content);
+}
+
+const ISSUE_PATH = /\/issues\/\d+\/?$/;
+
+/** The repository web URL from an issue URL, or undefined. */
+export const repoUrlOf = (issueUrl: string | undefined): string | undefined => (issueUrl !== undefined && ISSUE_PATH.test(issueUrl) ? issueUrl.replace(ISSUE_PATH, "") : undefined);

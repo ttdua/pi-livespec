@@ -6,7 +6,8 @@ import type { Forge } from "../../src/forge/types.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
 import type { MemoryWorld } from "../forge/memory-forge.ts";
 import { CHANGE_BRANCH, cardText, resumeBody } from "../hooks/helpers.ts";
-import { planWrite, postconditionFailure, type PlannedWrite, withAffectedSpecs } from "../../src/tools/spec-write-rules.ts";
+import { withAffectedSpecs } from "../../src/core/status-note.ts";
+import { planWrite, postconditionFailure, type PlannedWrite } from "../../src/tools/spec-write-rules.ts";
 import { withoutLegacySections } from "../helpers/legacy-to-ledger.ts";
 import { MEMORY_WEB_URL } from "../forge/memory-forge.ts";
 import { cleanupDirs, textOf, toolHarness } from "./helpers.ts";
@@ -43,7 +44,7 @@ function outside(body: string, from: string, until: string): { head: string[]; t
 
 describe("spec_write", () => {
 	test("Write proposal", async () => {
-		const h = await defineChange();
+		const h = await defineChange((head) => newBody(head).replace(/## Affected specs\n[\s\S]*?(?=## Design)/, "## Affected specs\n\n"));
 		const out = await h.call("spec_write", { section: "Proposal", content: `${PROPOSAL}\n` });
 		expect(out.isError).toBe(false);
 		const after = await h.world.bodyOf(h.n);
@@ -52,11 +53,12 @@ describe("spec_write", () => {
 	});
 
 	test("What changes, Why and Out of scope are written by name", async () => {
-		const h = await defineChange();
+		const h = await defineChange((head) => newBody(head).replace(/## Affected specs\n[\s\S]*?(?=## Design)/, "## Affected specs\n\n"));
 		for (const [section, content] of [["What changes", PROPOSAL], ["Why", "Abuse from one IP."], ["Out of scope", "—"]] as const) {
 			const out = await h.call("spec_write", { section, content });
 			expect(out.isError, textOf(out)).toBe(false);
 			expect(sectionText(await h.world.bodyOf(h.n), section)).toBe(content);
+			expect(sectionText(await h.world.bodyOf(h.n), "Affected specs")).toBe("");
 		}
 		const headings = splitLines(await h.world.bodyOf(h.n)).filter((l) => l.text.startsWith("## ")).map((l) => l.text);
 		expect(headings).toEqual(["## Why", "## What changes", "## Out of scope", "## Affected specs", "## Design", "## Durable docs"]);
@@ -102,7 +104,7 @@ describe("spec_write", () => {
 		const h = await defineChange(() => "Capabilities: new [], modified []\nProduct impact: —");
 		const out = await h.call("spec_write", { section: "Design", content: PROPOSAL });
 		expect(out.isError, textOf(out)).toBe(false);
-		expect(await h.world.bodyOf(h.n)).toBe(`Capabilities: new [], modified []\nProduct impact: —\n\n## Affected specs\n—\n\n## Design\n${PROPOSAL}\n`);
+		expect(await h.world.bodyOf(h.n)).toBe(`Capabilities: new [], modified []\nProduct impact: —\n\n## Design\n${PROPOSAL}\n`);
 	});
 
 	test("Conflict", async () => {

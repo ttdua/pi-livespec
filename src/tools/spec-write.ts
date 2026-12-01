@@ -4,7 +4,8 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterForgeWrite, prepareWrite, requireChange, type ToolResult, toolResult } from "./guard.ts";
-import { affectedSpecsFailure, applyWrite, planWrite, postconditionFailure, repoUrlOf, SPEC_WRITE_SECTIONS, withAffectedSpecs } from "./spec-write-rules.ts";
+import { affectedSpecsFailure, applyWrite, planWrite, postconditionFailure, SPEC_WRITE_SECTIONS } from "./spec-write-rules.ts";
+import { repoUrlOf, withAffectedSpecs } from "../core/status-note.ts";
 import { legacyBodyRefusal } from "../core/legacy-body.ts";
 import { registerLivespecTool } from "./register.ts";
 
@@ -24,9 +25,10 @@ export async function runSpecWrite(p: SpecWriteParams): Promise<ToolResult<SpecW
 	const legacy = legacyBodyRefusal("spec_write", issue.body, n);
 	if (legacy) return toolResult(legacy, { number: n }, true);
 	const written = applyWrite(issue.body, plan.write);
-	const body = withAffectedSpecs(written, repoUrlOf(issue.url));
+	const body = plan.write.section === "Capabilities" ? withAffectedSpecs(written, repoUrlOf(issue.url)) : written;
 	const broken = postconditionFailure(issue.body, written, plan.write) ?? affectedSpecsFailure(written, body);
 	if (broken) return toolResult(`spec_write refused: ${broken}; nothing was written.`, { number: n }, true);
+	if (body === issue.body) return toolResult(`${p.section} of #${n} is unchanged.`, { number: n });
 	const result = await w.forge.updateIssueBody(n, body, issue.version);
 	if (result.status === "conflict") {
 		const changed = result.changed.join(", ") || "unknown fields";
