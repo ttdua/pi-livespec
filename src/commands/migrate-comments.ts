@@ -118,10 +118,9 @@ function skip(run: Run, id: string, reason: string): void {
 	run.d.warn?.(`skipped comment ${id}: ${reason}`);
 }
 
-/** Block lines of a legacy unit: after the heading, before the status line. */
-function blockOf(change: Change, u: Change["units"][number]): string[] {
-	const end = u.statusLine >= 0 ? u.statusLine : u.endLine + 1;
-	return change.lines.slice(u.startLine + 1, end).map((l) => l.text);
+/** Block lines of a legacy unit: after the heading, before the status line (`Unit.block` holds the heading first). */
+function blockOf(_change: Change, u: Change["units"][number]): string[] {
+	return (u.block ?? []).slice(1);
 }
 
 /** A body entry that is invalid is a bug of the body, not of a comment; it stops the run with its reason. */

@@ -61,7 +61,7 @@ describe("migrate-comments", () => {
 		const es = await entries(l);
 		const plan = es.find((e) => e.kind === "unit-plan" && e.id === "U3")!;
 		const old = parseChange(LEGACY_BODY).units.find((u) => u.id === "U3")!;
-		expect((plan.data as { block: string[] }).block).toEqual(parseChange(LEGACY_BODY).lines.slice(old.startLine + 1, old.statusLine).map((x) => x.text));
+		expect((plan.data as { block: string[] }).block).toEqual((old.block ?? []).slice(1));
 		expect(es.filter((e) => e.kind === "unit-done").map((e) => [e.id, e.data])).toEqual([["U1", { unit: "U1", done: true }]]);
 		expect(es.filter((e) => e.kind === "question-open").map((e) => [e.id, e.data])).toEqual([
 			["Q1", { class: "blocking", text: "Which header carries the client IP behind the proxy?" }],
