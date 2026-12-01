@@ -1,0 +1,217 @@
+import { createHash } from "node:crypto";
+import { describe, expect, test } from "vitest";
+import { MigrateRefusal, runMigrateComments, type MigrateDeps } from "../../src/commands/migrate-comments.ts";
+import { parseChange } from "../../src/core/change.ts";
+import { unitDigest } from "../../src/core/digest.ts";
+import { readChange } from "../../src/core/read-change.ts";
+import { writeMarked } from "../../src/forge/markers.ts";
+import { createLedger } from "../../src/ledger/index.ts";
+import { defaultGitExec } from "../../src/engine/git-exec.ts";
+import { readOwnRecords } from "../../src/ledger/records.ts";
+import { matchesRef } from "../../src/ledger/merge.ts";
+import { BOT_LOGIN } from "../forge/world.ts";
+import { offline } from "../ledger/fixtures.ts";
+import { LEGACY_BODY, legacyChange, type Legacy, oldComment, post } from "../helpers/migrate-comments.ts";
+
+const deps = (l: Legacy, over: Partial<MigrateDeps> = {}): MigrateDeps => ({ forge: l.forge, ledger: l.ledger, writable: true, now: () => new Date("2026-12-01T09:00:00Z"), ...over });
+const entries = async (l: Legacy) => (await l.ledger.read(l.n)).entries;
+const bodyOf = (l: Legacy) => l.world.bodyOf(l.n);
+const counts = (r: { appended: Record<string, number> }) => Object.fromEntries(Object.entries(r.appended).filter(([, c]) => c > 0));
+
+const DECISION = (id: string) => oldComment("decision", id, { choice: "A" });
+const RECEIPT = (id: string) => oldComment("receipt", id, { unit: "U1", head: "abc" });
+
+async function seedComments(l: Legacy): Promise<string[]> {
+	return post(l, [DECISION("d1"), writeMarked("stale", "s1", { reason: "r" }), RECEIPT("U1"), DECISION("d2"), "plain human comment", oldComment("receipt", "U3", { unit: "U3" }), DECISION("d3")]);
+}
+
+describe("migrate-comments", () => {
+	test("Open change migrated with no lost state: counts per kind, from and at", async () => {
+		const l = await legacyChange();
+		const ids = await seedComments(l);
+		const r = await runMigrateComments(l.n, deps(l));
+		expect(counts(r)).toEqual({ decision: 3, receipt: 2, "unit-plan": 2, "unit-done": 1, "question-open": 2 });
+		expect(r.bodyRewritten).toBe(true);
+		const es = await entries(l);
+		const migrated = es.filter((e) => e.from !== undefined);
+		expect(migrated.map((e) => [e.kind, e.id, e.from])).toEqual([["decision", "d1", ids[0]], ["receipt", "U1", ids[2]], ["decision", "d2", ids[3]], ["receipt", "U3", ids[5]], ["decision", "d3", ids[6]]]);
+		const comments = await l.forge.listComments(l.n);
+		for (const e of migrated) expect(e.at).toBe(comments.find((c) => c.id === e.from)!.createdAt);
+	});
+
+	test("Entries anchored in comment order: after is the latest own comment before it", async () => {
+		const l = await legacyChange();
+		const ids = await seedComments(l);
+		await runMigrateComments(l.n, deps(l));
+		const after = Object.fromEntries((await entries(l)).filter((e) => e.from !== undefined).map((e) => [e.from, e.after]));
+		expect(after).toEqual({ [ids[0]!]: undefined, [ids[2]!]: ids[1], [ids[3]!]: ids[1], [ids[5]!]: ids[1], [ids[6]!]: ids[1] });
+	});
+
+	test("Units, ticks and questions become unit-plan (with block), unit-done and question-open", async () => {
+		const l = await legacyChange();
+		await runMigrateComments(l.n, deps(l));
+		const es = await entries(l);
+		const plan = es.find((e) => e.kind === "unit-plan" && e.id === "U3")!;
+		const old = parseChange(LEGACY_BODY).units.find((u) => u.id === "U3")!;
+		expect((plan.data as { block: string[] }).block).toEqual(parseChange(LEGACY_BODY).lines.slice(old.startLine + 1, old.statusLine).map((x) => x.text));
+		expect(es.filter((e) => e.kind === "unit-done").map((e) => [e.id, e.data])).toEqual([["U1", { unit: "U1", done: true }]]);
+		expect(es.filter((e) => e.kind === "question-open").map((e) => [e.id, e.data])).toEqual([
+			["Q1", { class: "blocking", text: "Which header carries the client IP behind the proxy?" }],
+			["Q2", { class: "non-blocking", text: "Should the window be configurable?" }],
+		]);
+	});
+
+	test("Body rewritten: sections, placeholders, status note and Changelog with the old body sha256", async () => {
+		const l = await legacyChange();
+		await runMigrateComments(l.n, deps(l));
+		const body = await bodyOf(l);
+		expect(body).not.toMatch(/^## (Units|Questions|Proposal)$/m);
+		expect(body).toMatch(/^## What changes\nLimit each client IP\./m);
+		expect(body).toMatch(/^## Why\n—$/m);
+		expect(body).toMatch(/^## Out of scope\n—$/m);
+		expect(body).toMatch(/^## Affected specs\n- `rate-limit`/m);
+		expect(body).toContain("<!-- livespec:status -->");
+		expect(body).toContain(`- 2026-12-01 — migrated to the ledger (old body sha256 ${createHash("sha256").update(LEGACY_BODY).digest("hex")})`);
+		expect(body).toContain("## Design\nSliding window counter in memory.");
+	});
+
+	test("Digests survive: migrated unit digests equal the locked digests and nothing is frozen", async () => {
+		const l = await legacyChange();
+		const locked = Object.fromEntries(parseChange(LEGACY_BODY).units.map((u) => [u.id, unitDigest(u)]));
+		await runMigrateComments(l.n, deps(l));
+		const change = readChange(await bodyOf(l), await entries(l));
+		expect(Object.fromEntries(change.units.map((u) => [u.id, unitDigest(u)]))).toEqual(locked);
+		expect(change.units.map((u) => [u.id, u.done])).toEqual([["U1", true], ["U3", false]]);
+	});
+
+	test("References still resolve through from", async () => {
+		const l = await legacyChange();
+		const [summary] = await post(l, [oldComment("finding-summary", "review.1", { role: "reviewer" })]);
+		await runMigrateComments(l.n, deps(l));
+		const own = await readOwnRecords(l.forge, l.ledger, l.n);
+		const found = own.records.find((m) => m.kind === "finding-summary")!;
+		expect(matchesRef(found, summary!)).toBe(true);
+		expect(found.from).toBe(summary);
+	});
+
+	test("Old comments untouched and no warning for migrated ones", async () => {
+		const l = await legacyChange();
+		const ids = await seedComments(l);
+		const before = await Promise.all(ids.map((id) => l.world.commentBodyOf(id)));
+		await runMigrateComments(l.n, deps(l));
+		expect(await Promise.all(ids.map((id) => l.world.commentBodyOf(id)))).toEqual(before);
+		const own = await readOwnRecords(l.forge, l.ledger, l.n);
+		expect(own.warnings.filter((w) => w.includes("live in the ledger"))).toEqual([]);
+	});
+
+	test("A ledger-kind comment not migrated still warns", async () => {
+		const l = await legacyChange();
+		await post(l, [DECISION("d1")]);
+		const own = await readOwnRecords(l.forge, l.ledger, l.n);
+		expect(own.warnings).toContain("ignored 1 decision comments: decision records live in the ledger");
+	});
+
+	test("Rerun is a no-op", async () => {
+		const l = await legacyChange();
+		await seedComments(l);
+		await runMigrateComments(l.n, deps(l));
+		const body = await bodyOf(l);
+		const count = (await entries(l)).length;
+		const again = await runMigrateComments(l.n, deps(l));
+		expect(counts(again)).toEqual({});
+		expect(again.bodyRewritten).toBe(false);
+		expect(await bodyOf(l)).toBe(body);
+		expect((await entries(l)).length).toBe(count);
+	});
+
+	test("Failed body write resumes", async () => {
+		const l = await legacyChange();
+		await seedComments(l);
+		let fail = true;
+		const forge = new Proxy(l.forge, { get: (t, k) => (k === "updateIssueBody" ? async (...a: Parameters<typeof t.updateIssueBody>) => { if (fail) throw new Error("network down"); return t.updateIssueBody(...a); } : (t as never)[k as never]) });
+		await expect(runMigrateComments(l.n, deps(l, { forge }))).rejects.toThrow("network down");
+		expect(await bodyOf(l)).toBe(LEGACY_BODY);
+		const count = (await entries(l)).length;
+		fail = false;
+		const r = await runMigrateComments(l.n, deps(l, { forge }));
+		expect(counts(r)).toEqual({});
+		expect(r.bodyRewritten).toBe(true);
+		expect((await entries(l)).length).toBe(count);
+		expect(await bodyOf(l)).not.toContain("## Units");
+	});
+
+	test("Two concurrent runs append each entry once", async () => {
+		const l = await legacyChange();
+		await seedComments(l);
+		const settled = await Promise.allSettled([runMigrateComments(l.n, deps(l)), runMigrateComments(l.n, deps(l))]);
+		expect(settled.some((s) => s.status === "fulfilled")).toBe(true);
+		const es = await entries(l);
+		const keys = es.map((e) => `${e.kind}:${e.id}`);
+		expect(new Set(keys).size).toBe(keys.length);
+		expect(es.filter((e) => e.from !== undefined)).toHaveLength(5);
+	});
+
+	test("A partly migrated ledger fills only the missing entries", async () => {
+		const l = await legacyChange();
+		await l.ledger.append(l.n, { kind: "unit-plan", id: "U1", data: { unit: "U1", title: "Request context", block: ["x"] } });
+		const r = await runMigrateComments(l.n, deps(l));
+		expect(counts(r)).toEqual({ "unit-plan": 1, "unit-done": 1, "question-open": 2 });
+	});
+
+	test("A legacy body without Why or Out of scope gets placeholders; existing ones stay", async () => {
+		const body = LEGACY_BODY.replace("## Proposal", "## Why\nBecause.\n\n## Proposal");
+		const l = await legacyChange({ body });
+		await runMigrateComments(l.n, deps(l));
+		const out = await bodyOf(l);
+		expect(out).toContain("## Why\nBecause.");
+		expect(out).toMatch(/^## Out of scope\n—$/m);
+	});
+
+	describe("refusals write nothing", () => {
+		const refused = async (l: Legacy, over: Partial<MigrateDeps> = {}, match: RegExp) => {
+			await post(l, [DECISION("d1")]);
+			await expect(runMigrateComments(l.n, deps(l, over))).rejects.toThrow(match);
+			await expect(runMigrateComments(l.n, deps(l, over))).rejects.toBeInstanceOf(MigrateRefusal);
+			expect(await bodyOf(l)).toBe(LEGACY_BODY);
+			expect(await entries(l)).toEqual([]);
+		};
+
+		test("closed change", async () => refused(await legacyChange({ state: "closed" }), {}, /closed/));
+		test("not a livespec change", async () => refused(await legacyChange({ labels: ["bug"] }), {}, /not a livespec change/));
+		test("read-only forge", async () => {
+			const l = await legacyChange();
+			await refused(l, { writable: false }, /read-only/);
+		});
+		test("failed ledger fetch with no known ledger", async () => {
+			const l = await legacyChange();
+			offline(l.clone);
+			await refused(l, {}, /could not be fetched/);
+		});
+		test("pending gate request", async () => {
+			const l = await legacyChange();
+			await post(l, [oldComment("request", "gate-plan.1", { subject: "gate:plan", kind: "gate", mode: "blocking" })]);
+			await refused(l, {}, /open request \(gate:plan\)/);
+		});
+		test("pending amendment request", async () => {
+			const l = await legacyChange();
+			await post(l, [oldComment("request", "amend-1.1", { subject: "amend:1", kind: "gate", mode: "blocking" })]);
+			await refused(l, {}, /amend:1/);
+		});
+	});
+
+	test("A foreign marked comment is not migrated", async () => {
+		const l = await legacyChange();
+		await post(l, [DECISION("evil")], "mallory");
+		const r = await runMigrateComments(l.n, deps(l));
+		expect(r.appended.decision).toBe(0);
+	});
+
+	test("A stale body version is reported and the entries stay", async () => {
+		const l = await legacyChange();
+		const forge = new Proxy(l.forge, { get: (t, k) => (k === "getIssue" ? async (n: number) => { const issue = await t.getIssue(n); await l.world.editBodyBehindBack(n, `${issue.body}\nedited`); return issue; } : (t as never)[k as never]) });
+		await expect(runMigrateComments(l.n, deps(l, { forge }))).rejects.toThrow(/changed while it was migrated/);
+		expect((await entries(l)).map((e) => e.kind)).toContain("unit-plan");
+	});
+});
+
+void createLedger; void defaultGitExec; void BOT_LOGIN;

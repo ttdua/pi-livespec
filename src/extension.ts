@@ -29,6 +29,7 @@ import {
 	auditReply,
 	doctorReply,
 	initReply,
+	migrateCommentsReply,
 	migrateReply,
 	nextReply,
 	skillsReply,
@@ -47,7 +48,7 @@ import { registerChangeTools } from "./tools/change-tools.ts";
 import { registerSpecValidate } from "./tools/spec-validate.ts";
 import { readVersion } from "./version.ts";
 
-const USAGE = "Usage: /livespec [validate | migrate-openspec | init | doctor | next | account [name] | skills <status|update|pin <sha>|unpin|rollback> | audit [#T]]";
+const USAGE = "Usage: /livespec [validate | migrate-openspec | migrate-comments <#issue> | init | doctor | next | account [name] | skills <status|update|pin <sha>|unpin|rollback> | audit [#T]]";
 
 function route(sub: string, rest: string, ctx: ExtensionCommandContext, env: CommandEnv, events: EventsLike): Promise<Reply> | Reply {
 	switch (sub) {
@@ -57,6 +58,8 @@ function route(sub: string, rest: string, ctx: ExtensionCommandContext, env: Com
 			return validateReply(ctx);
 		case "migrate-openspec":
 			return migrateReply(ctx);
+		case "migrate-comments":
+			return migrateCommentsReply(rest, ctx);
 		case "init":
 			return initReply(ctx, env);
 		case "doctor":
@@ -131,7 +134,7 @@ export default function extension(pi: ExtensionAPI, deps: Partial<SessionDeps> =
 	registerGuardHook(pi);
 	registerDocReaders();
 	pi.registerCommand("livespec", {
-		description: "Show the pi-livespec version; subcommands: validate, migrate-openspec, init, doctor, next, account, skills, audit",
+		description: "Show the pi-livespec version; subcommands: validate, migrate-openspec, migrate-comments, init, doctor, next, account, skills, audit",
 		handler: (args, ctx) => handleCommand(pi, args, ctx, env),
 	});
 	registerSpecValidate(pi);
