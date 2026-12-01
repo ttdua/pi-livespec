@@ -27,6 +27,8 @@ export type PlanCtx = {
 	open: Issue[];
 	referenced: Map<number, Issue | "missing">;
 	states?: Map<number, DepState>;
+	/** The referenced changes whose ledger holds `unit-plan` entries (or whose legacy body holds units): planned changes. */
+	planned?: Set<number>;
 };
 
 export type PlanResult = { drafts: InitiativeDrafts } | { refused: string };
@@ -120,10 +122,10 @@ function existingNumber(a: Amend, entry: string, title: string): number | undefi
 
 const sameSet = (a: DraftDep[], b: DraftDep[]): boolean => a.length === b.length && a.every((x) => b.includes(x));
 
-function proposalEdit(issue: Issue, e: InitiativeEntryInput): string | undefined {
+function proposalEdit(a: Amend, issue: Issue, e: InitiativeEntryInput): string | undefined {
 	if (e.proposal.trim() === "" || e.proposal.trim() === (sectionText(issue.body, "Proposal") ?? "").trim()) return undefined;
 	checkProposal(e);
-	if (readChange(issue.body, []).units.length > 0) refuse(`${name(e.name)} already has units: change its plan with change_split or unit_amend instead.`);
+	if (a.scope.ctx.planned?.has(issue.number) === true || readChange(issue.body, []).units.length > 0) refuse(`${name(e.name)} already has units: change its plan with change_split or unit_amend instead.`);
 	return e.proposal;
 }
 
@@ -136,7 +138,7 @@ function dependsEdit(a: Amend, issue: Issue, e: InitiativeEntryInput, n: number)
 
 function existingEdit(a: Amend, e: InitiativeEntryInput, n: number): DraftEntry | undefined {
 	const issue = livespecIssue(a.scope.ctx, n) ?? refuse(`#${n} ${name(e.name)} is not a livespec change issue.`);
-	const proposal = proposalEdit(issue, e);
+	const proposal = proposalEdit(a, issue, e);
 	const depends = dependsEdit(a, issue, e, n);
 	if (proposal === undefined && depends === undefined) return undefined;
 	return { name: e.name, number: n, ...(proposal === undefined ? {} : { proposal }), ...(depends === undefined ? {} : { depends }) };

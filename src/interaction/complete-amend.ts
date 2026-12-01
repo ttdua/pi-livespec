@@ -1,14 +1,18 @@
 // Applying an amendment answer (design D9a, unit-planning "Unit amendments"):
-// on approval, the body change, the decision records of the edited or added
-// unit, any overrides, then the `amendment` result comment, written last.
+// on approval, the `unit-plan` entry, one Changelog line, the decision records of
+// the edited or added unit, any overrides, then the `amendment` result comment, written last.
 
 import { unitDigest } from "../core/digest.ts";
 import { currentDecision, decisionComment, type DecisionRecord } from "../decide/records.ts";
 import { validApproval } from "../engine/locks.ts";
 import { writeMarked } from "../forge/markers.ts";
-import { amendedBody } from "./amend-body.ts";
+import { appendChangelog } from "../core/status-note.ts";
+import { appendUnitPlan } from "../ledger/unit-entries.ts";
+import { lastForgeRef } from "../ledger/merge.ts";
+import { amendPlanData } from "./amend-body.ts";
+import type { AmendSnapshot } from "./approver.ts";
 import { snapshotOf } from "./requests.ts";
-import { type ApplyFn, appendRecord, currentChange, editBody, readIssue, type Run } from "./complete-effects.ts";
+import { type ApplyFn, appendRecord, currentChange, editBody, type Run } from "./complete-effects.ts";
 import { applyOverrides } from "./complete-overrides.ts";
 
 /** Same point, subject, digest, outcome and source: posting `r` again would change nothing. */
@@ -43,6 +47,29 @@ async function newDigest(run: Run, unit: string): Promise<string | undefined> {
 	return u ? unitDigest(u) : undefined;
 }
 
+const VERB = { edit: "amended", add: "added", drop: "dropped" } as const;
+
+/** The Changelog line of an approved amendment: it names the unit and the request. */
+const changelogText = (s: AmendSnapshot, request: string): string => `${s.unit} ${VERB[s.action]} by the approved amendment ${request}`;
+
+/** `YYYY-MM-DD` of `at`, or of now when `at` is not a date. */
+function dayOf(at: string, now: Date): string {
+	const d = new Date(at);
+	return (Number.isNaN(d.getTime()) ? now : d).toISOString().slice(0, 10);
+}
+
+/**
+ * The `unit-plan` entry (skipped when the latest entry already holds it), then one Changelog line, skipped when the
+ * body already names this request, so a retried completion adds neither twice.
+ */
+async function applyPlan(run: Run, s: AmendSnapshot, request: string, at: string): Promise<void> {
+	const current = (await currentChange(run)).units.find((u) => u.id === s.unit);
+	const after = lastForgeRef(run.marked);
+	await appendUnitPlan(run.ctx.ledger, run.ctx.issue, amendPlanData(s, request, current), after === undefined ? {} : { after });
+	const line = changelogText(s, request);
+	await editBody(run, (body) => (body.includes(line) ? body : appendChangelog(body, dayOf(at, run.ctx.now()), line)));
+}
+
 export const applyAmend: ApplyFn = async (run, record) => {
 	const { request, answer } = record;
 	const typed = snapshotOf(request);
@@ -50,9 +77,9 @@ export const applyAmend: ApplyFn = async (run, record) => {
 	const s = typed.snapshot;
 	const apply = validApproval({ outcome: answer.outcome, superseded: record.verdict === "superseded" });
 	if (apply) {
-		await editBody(run, (body) => amendedBody(body, s));
+		await applyPlan(run, s, request.id, answer.at);
 		await postRecords(run, request.id, s.records ?? []);
-		await applyOverrides(run, answer);
+		await applyOverrides(run, answer, request.id);
 	}
 	const data: Record<string, unknown> = { request: request.id, action: s.action, unit: s.unit };
 	if (s.oldDigest !== undefined) data.old = s.oldDigest;

@@ -6,6 +6,9 @@ import type { Unit } from "../core/change.ts";
 import type { BehaviorItem } from "../docs/behavior-change.ts";
 import { sectionText } from "../core/sections.ts";
 import { unitDigest } from "../core/digest.ts";
+import { unitFromBlock } from "../core/unit-parse.ts";
+import type { LedgerEntry } from "../ledger/entry.ts";
+import { latestUnitPlans, unitDoneState } from "../ledger/records.ts";
 import { currentDecision, type DecisionRecord } from "../decide/records.ts";
 import { registeredPayload } from "./gates.ts";
 import type { Git } from "./git.ts";
@@ -14,7 +17,8 @@ import { isGateOnly } from "./registry.ts";
 import { subagentFindingsSection } from "../subagents/payload.ts";
 import type { ChangeState } from "./state-types.ts";
 
-export type ReviewFacts = { specsStat: string; specsFiles: string[]; specsDiff: string; issueUrl?: string; behaviorItems?: BehaviorItem[] };
+/** `entries`: the change's ledger entries, the source of the plan gate's unit table. */
+export type ReviewFacts = { specsStat: string; specsFiles: string[]; specsDiff: string; issueUrl?: string; behaviorItems?: BehaviorItem[]; entries?: LedgerEntry[] };
 export type GatePayload = { summary: string; links: string[]; files: string[]; findings: string[] };
 
 const SPECS_PATH = "specs/";
@@ -53,9 +57,25 @@ function defineSections(state: ChangeState, body: string, facts: ReviewFacts): s
 	return [header, proposalSection(body, facts.issueUrl), diff, files];
 }
 
-function unitLine(u: Unit): string {
+const cell = (s: string): string => s.replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ");
+
+function unitRow(u: Unit): string {
 	const tags = `[${(u.tags ?? []).join(", ")}]`;
-	return `- ${u.id} — ${u.title} · Difficulty: ${u.difficulty ?? "(missing)"} · Tags: ${tags} · Covers: ${u.covers.join(", ")}`;
+	return `| ${[u.id, u.title, u.difficulty ?? "(missing)", tags, u.covers.join(", "), u.depends.length === 0 ? "—" : u.depends.join(", "), u.done ? "done" : "pending"].map(cell).join(" | ")} |`;
+}
+
+const UNIT_TABLE_HEAD = ["| Unit | Title | Difficulty | Tags | Covers | Depends | State |", "|---|---|---|---|---|---|---|"];
+
+/** The plan's units as a prose table, from the ledger: the latest `unit-plan` per unit (dropped ones left out) and its done state. */
+export function unitTable(entries: LedgerEntry[]): string {
+	const done = unitDoneState(entries);
+	const units = [...latestUnitPlans(entries)].map(([id, plan]) => ({ ...unitFromBlock(id, plan.title, plan.block), done: done.get(id) === true }));
+	return unitsTable(units);
+}
+
+function unitsTable(units: Unit[]): string {
+	const sorted = [...units].sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
+	return sorted.length === 0 ? "(no units)" : [...UNIT_TABLE_HEAD, ...sorted.map(unitRow)].join("\n");
 }
 
 /** The results of gate-only checks that ran for this gate request, so the human sees what they report. */
@@ -64,8 +84,9 @@ function gateCheckSection(state: ChangeState): string[] {
 	return lines.length === 0 ? [] : ["Gate checks:", ...lines];
 }
 
-function planSections(state: ChangeState): string[][] {
-	const units = ["Units:", ...state.change.units.map(unitLine)];
+function planSections(state: ChangeState, facts: ReviewFacts): string[][] {
+	const fromLedger = facts.entries !== undefined && facts.entries.some((e) => e.kind === "unit-plan");
+	const units = ["Units:", fromLedger ? unitTable(facts.entries as LedgerEntry[]) : unitsTable(state.change.units)];
 	const records = state.change.units.flatMap((u) => {
 		const digest = unitDigest(u);
 		return CLASSIFICATION_POINTS.map((point) => currentDecision(state.marked, point, u.id, digest)).filter(
@@ -89,7 +110,7 @@ function shipSections(body: string): string[][] {
 function phaseSections(state: ChangeState, target: string, facts: ReviewFacts): string[][] {
 	const body = state.change.lines.map((l) => l.text).join("\n");
 	if (target === "define") return defineSections(state, body, facts);
-	if (target === "plan") return planSections(state);
+	if (target === "plan") return planSections(state, facts);
 	if (target === "ship") return shipSections(body);
 	return [];
 }

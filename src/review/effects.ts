@@ -3,13 +3,14 @@
 // one pull request review comment when a pull request is open. Each effect is skipped when already applied.
 
 import { readChange } from "../core/read-change.ts";
-import { untickUnit } from "../core/tick.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import { asReceiptRecord, asStartRecord, rebuildComment } from "../evidence/records.ts";
 import { isSubject } from "../interaction/approver.ts";
 import { openRequestFor } from "../interaction/requests.ts";
 import type { Forge } from "../forge/types.ts";
 import type { Ledger } from "../ledger/index.ts";
+import { lastForgeRef } from "../ledger/merge.ts";
+import { appendUnitDone } from "../ledger/unit-entries.ts";
 import { type AggregateFinding, type FindingSummaryData, findingKey } from "../subagents/records.ts";
 import type { Finding } from "../subagents/roles.ts";
 import { untrusted } from "../hooks/phase-card.ts";
@@ -21,8 +22,8 @@ export type Aggregate = { commentId: string; data: FindingSummaryData };
 
 export type EffectDeps = {
 	forge: Pick<Forge, "getIssue" | "updateIssueBody" | "createComment" | "listPullRequests" | "listReviewComments" | "createReviewComment">;
-	/** The change ledgers: the questions of the change are read from them. */
-	ledger: Pick<Ledger, "read">;
+	/** The change ledger: units and questions are read from it, a rebuild's `unit-done` is appended to it. */
+	ledger: Pick<Ledger, "read" | "append">;
 	issue: number;
 	/** The change branch, whose open pull request gets the review comments. */
 	branch: string | undefined;
@@ -43,9 +44,6 @@ export type RouteEffects = { posted: string[]; rejected: string[] };
 /** The hidden marker a pull request comment carries, so a retried stage finds it. */
 export const prMarker = (key: string): string => `<!-- livespec:finding ${key} -->`;
 
-/** One version-checked body write; a concurrent edit gets one retry over a fresh read. */
-const UNTICK_TRIES = 2;
-
 async function postOnce(deps: EffectDeps, state: ChangeState, id: string, body: string, out: RouteEffects): Promise<void> {
 	if (out.posted.includes(id) || state.marked.some((m) => m.kind === "rebuild" && m.id === id)) return;
 	await deps.forge.createComment(deps.issue, body);
@@ -53,18 +51,14 @@ async function postOnce(deps: EffectDeps, state: ChangeState, id: string, body: 
 	out.posted.push(id);
 }
 
-async function untick(deps: EffectDeps, unit: string, out: RouteEffects): Promise<void> {
-	for (let i = 0; i < UNTICK_TRIES; i++) {
-		const issue = await deps.forge.getIssue(deps.issue);
-		if (readChange(issue.body, []).units.find((u) => u.id === unit)?.done !== true) return;
-		const written = await deps.forge.updateIssueBody(deps.issue, untickUnit(issue.body, unit), issue.version);
-		if (written.status === "written") {
-			await deps.afterWrite();
-			out.posted.push(`untick ${unit}`);
-			return;
-		}
-	}
-	throw new Error(`the issue body changed twice while ${unit} was unticked; run spec_review again`);
+/** A `unit-done` entry with `done: false` for a unit that is done; skipped when the ledger already reads it not done. */
+async function untick(deps: EffectDeps, state: ChangeState, unit: string, out: RouteEffects): Promise<void> {
+	const [issue, ledger] = await Promise.all([deps.forge.getIssue(deps.issue), deps.ledger.read(deps.issue)]);
+	if (readChange(issue.body, ledger.entries, state.marked).units.find((u) => u.id === unit)?.done !== true) return;
+	const after = lastForgeRef(state.marked);
+	if (!(await appendUnitDone(deps.ledger, deps.issue, unit, false, { fallback: true, ...(after === undefined ? {} : { after }) }))) return;
+	await deps.afterWrite();
+	out.posted.push(`untick ${unit}`);
 }
 
 /** True when `unit` was started or receipted after its `rebuild.<unit>.<round>` marker: it was rebuilt already. */
@@ -78,7 +72,7 @@ function rebuiltSince(state: ChangeState, unit: string, round: number): boolean 
 async function routeToUnit(deps: EffectDeps, state: ChangeState, round: number, key: string, f: AggregateFinding, out: RouteEffects): Promise<void> {
 	if (f.routeUnit === undefined) return;
 	await postOnce(deps, state, `rebuild.${f.routeUnit}.${round}`, rebuildComment({ unit: f.routeUnit, round, finding: key }), out);
-	if (!rebuiltSince(state, f.routeUnit, round)) await untick(deps, f.routeUnit, out);
+	if (!rebuiltSince(state, f.routeUnit, round)) await untick(deps, state, f.routeUnit, out);
 }
 
 const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
@@ -129,7 +123,7 @@ export async function raiseQuestion(deps: QuestionDeps, state: ChangeState, key:
 const locationText = (location: string): string =>
 	location.startsWith(CHECK_PREFIX) ? `${CHECK_PREFIX}${untrusted(location.slice(CHECK_PREFIX.length))}` : location;
 
-/** A route question was added to the body but not sent; `effects` holds what the stage did apply. */
+/** A route question was added to the change but not sent; `effects` holds what the stage did apply. */
 export class QuestionNotSent extends Error {
 	constructor(readonly errors: string[], readonly effects: RouteEffects) {
 		super(`a review question was added but not sent: ${errors.join("; ")}`);

@@ -5,7 +5,7 @@
 import { messageOf } from "../core/messages.ts";
 import { untrusted } from "../hooks/phase-card.ts";
 import type { PullRequest } from "../forge/types.ts";
-import { afterForgeWrite, requireChange, type ToolResult, toolResult } from "../tools/guard.ts";
+import { afterForgeWrite, afterStatusChange, requireChange, type ToolResult, toolResult } from "../tools/guard.ts";
 import { withStep } from "../tools/request-flow.ts";
 import { durableDocsRule } from "./durable-docs.ts";
 import { baseOf } from "./linked-pull-request.ts";
@@ -74,7 +74,7 @@ export async function publishShip(s: Ship, linked: PullRequest | undefined): Pro
 		return failed(s, `pull request #${pr.number} could not be made ready (${untrusted(messageOf(error))})`);
 	}
 	const record = await postShipRecord(s.w.forge, n, { pr: pr.number, pushedHead: s.state.git.head, confirmed: durableDocsRule(s.context.facts).confirm });
-	await afterForgeWrite(s.w.session, n);
+	await afterStatusChange(s.w.session, n);
 	if (!record.ok) return toolResult(`${TOOL} failed: ${s.branch} was pushed and #${pr.number} is ready, but ${record.message}`, undefined, true);
 	const status = await statusAfterRecord(s, pr.number);
 	const reviewers = promoted.reviewersFailed === undefined ? "" : ` Requesting reviewers failed (${promoted.reviewersFailed}); request them on the forge.`;

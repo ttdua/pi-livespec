@@ -1,3 +1,4 @@
+import { seedChange } from "../helpers/legacy-to-ledger.ts";
 // Shared setup for hook tests: an initialized temp repo on a change branch, a
 // memory forge, a fake content manager, a fake `AccountEnv` over the
 // executable fake `gh` (one writable account by default, no ambient token, a
@@ -156,7 +157,7 @@ const homes: string[] = [];
 export async function cleanupHomes(): Promise<void> {
 	await getSession()?.startInFlight;
 	await getSession()?.ledger.background();
-	for (const dir of homes.splice(0)) await rm(dir, { recursive: true, force: true });
+	for (const dir of homes.splice(0)) await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 }
 
 /**
@@ -293,7 +294,8 @@ export async function cardText(pi: FakePi, ctx: unknown, messages: Msg[] = []): 
 }
 
 /** Seeds a change issue in `labels` (build by default) whose `PR` line names a readable open draft on the change branch, as `change_push` leaves it. */
-export async function seedWithDraft(h: Pick<Harness, "world">, body: string, labels: string[] = BUILD_LABELS): Promise<number> {
+export async function seedWithDraft(h: Pick<Harness, "world" | "root">, body: string, labels: string[] = BUILD_LABELS): Promise<number> {
 	const pr = await h.world.seedPullRequest({ head: CHANGE_BRANCH, author: BOT_LOGIN, draft: true, body: "Refs #1" });
-	return h.world.seedIssue({ title: "per-ip-cap", body: body.replace(/^PR: .*$/m, `PR: #${pr}`), labels });
+	// A body in the old format moves its units and questions to the change ledger, as a migrated change holds them.
+	return seedChange(h, { title: "per-ip-cap", body: body.replace(/^PR: .*$/m, `PR: #${pr}`), labels });
 }

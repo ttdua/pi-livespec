@@ -10,6 +10,7 @@ import { pendingDecision } from "../evidence/pending.ts";
 import { isResumedUnit } from "../deps/parked.ts";
 import { newEvidenceId, type StartData, startComment, type StartVerdict } from "../evidence/records.ts";
 import { classifyRun, preExpectation } from "../evidence/red-green.ts";
+import { legacyStateRefusal } from "../core/legacy-body.ts";
 import { refactorPendingRefusal, unitStartRefusal } from "../evidence/refusals.ts";
 import { runVerify } from "../evidence/runner.ts";
 import { RECEIPT_OUTPUT_BYTES, type VerifyEnv } from "../evidence/verify-env.ts";
@@ -75,7 +76,7 @@ async function startUnit(c: UnitCall): Promise<ToolResult<undefined>> {
 }
 
 export function runUnitStart(unit: string, signal?: AbortSignal): Promise<ToolResult<undefined>> {
-	return lockedEvidenceCall(TOOL, unit, signal, (state, pack) => startable(unitStartRefusal(state, pack, unit)), startUnit);
+	return lockedEvidenceCall(TOOL, unit, signal, (state, pack) => startable(legacyStateRefusal(TOOL, state) ?? unitStartRefusal(state, pack, unit)), startUnit);
 }
 
 export function registerUnitStart(pi: ExtensionAPI): void {

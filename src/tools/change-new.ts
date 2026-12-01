@@ -6,6 +6,7 @@ import { CHANGE_BODY_TEMPLATE } from "../core/change-body.ts";
 import { messageOf } from "../core/messages.ts";
 import { isKebabName } from "../core/names.ts";
 import { replaceSection, setHeaderLine } from "../core/sections.ts";
+import { renderStatusNote, writeStatusNote } from "../core/status-note.ts";
 import { CHANGE_BRANCH_PREFIX as CHANGE_PREFIX } from "../engine/resolve-change.ts";
 import { DIRTY_TREE_REFUSAL, fixEmptyReason, fixIntegration, fixRange, fixSlug } from "../fix/branch.ts";
 import { LABEL_LIVESPEC, phaseLabel } from "../forge/labels.ts";
@@ -22,6 +23,12 @@ const FIRST_PHASE = "shape";
 const MOVED_PHASE = "define";
 
 export { CHANGE_BODY_TEMPLATE, changeBody, dependsValue } from "../core/change-body.ts";
+
+/** The template with the status note of a change just created in `phase` (change-tools "Change new tool"). */
+function newBody(w: WriteContext, body: string, phase: string): string {
+	const next = phase === FIRST_PHASE ? "none; the agent shapes the change" : "none; the agent continues";
+	return writeStatusNote(body, renderStatusNote({ phase, next }, w.forge.supportsAlerts()));
+}
 
 /** A fix branch ready to move: its slug, merge base and commit subjects. */
 type Moving = { slug: string; branch: string; base: string; subjects: string[] };
@@ -52,11 +59,11 @@ async function fromFixRefusal(w: WriteContext, name: string): Promise<Moving | R
 	return { slug, branch, base: found.mergeBase, subjects: found.subjects };
 }
 
-/** The change issue of a moved fix: the template with `Branch`, `Base` and the commit subjects as Proposal. */
+/** The change issue of a moved fix: the template with `Branch`, `Base` and the commit subjects as `## What changes`. */
 async function createMovedIssue(w: WriteContext, name: string, m: Moving) {
 	const header = setHeaderLine(setHeaderLine(CHANGE_BODY_TEMPLATE, "Branch", `${CHANGE_PREFIX}${name}`), "Base", m.base);
 	const proposal = [`Moved from ${m.branch}:`, ...m.subjects.map((s) => `- ${s}`)].join("\n");
-	const body = replaceSection(header, "Proposal", proposal);
+	const body = newBody(w, replaceSection(header, "What changes", proposal), MOVED_PHASE);
 	return w.forge.createIssue({ title: name, body, labels: [LABEL_LIVESPEC, phaseLabel(MOVED_PHASE)] });
 }
 
@@ -87,7 +94,7 @@ async function runChangeNewFromFix(w: WriteContext, name: string): Promise<ToolR
 	await afterForgeWrite(w.session, issue.number);
 	if (failure !== undefined) return toolResult(`change_new failed: ${failure}`, { number: issue.number }, true);
 	const branch = `${CHANGE_PREFIX}${name}`;
-	return toolResult(`Created change #${issue.number} ${name} in ${MOVED_PHASE} and moved ${m.branch} to ${branch}, keeping its commits (${m.subjects.length} commit subject(s) in the Proposal).`, { number: issue.number, branch });
+	return toolResult(`Created change #${issue.number} ${name} in ${MOVED_PHASE} and moved ${m.branch} to ${branch}, keeping its commits (${m.subjects.length} commit subject(s) in What changes).`, { number: issue.number, branch });
 }
 
 export async function runChangeNew(p: ChangeNewParams, ctx: ToolCtx): Promise<ToolResult<ChangeNewDetails>> {
@@ -103,7 +110,7 @@ export async function runChangeNew(p: ChangeNewParams, ctx: ToolCtx): Promise<To
 	const taken = open.find((i) => i.title === p.name);
 	if (taken) return toolResult(`An open livespec change is already named ${p.name}: #${taken.number}. Nothing was created.`, {}, true);
 	if (p.from_fix === true) return runChangeNewFromFix(w, p.name);
-	const issue = await w.forge.createIssue({ title: p.name, body: CHANGE_BODY_TEMPLATE, labels: [LABEL_LIVESPEC, phaseLabel(FIRST_PHASE)] });
+	const issue = await w.forge.createIssue({ title: p.name, body: newBody(w, CHANGE_BODY_TEMPLATE, FIRST_PHASE), labels: [LABEL_LIVESPEC, phaseLabel(FIRST_PHASE)] });
 	await afterForgeWrite(w.session, issue.number);
 	return toolResult(`Created change #${issue.number} ${p.name} in ${FIRST_PHASE}. Run change_start #${issue.number} to create its branch.`, {
 		number: issue.number,
@@ -124,7 +131,7 @@ export function registerChangeNew(pi: ExtensionAPI): void {
 				from_fix: {
 					type: "boolean",
 					description:
-						"Move the current fix/<slug> branch into this change: creates the issue in define with the fix's commit subjects as Proposal, renames the branch to livespec/<name> keeping every commit. Refuses on a dirty tree or an open pull request from the fix.",
+						"Move the current fix/<slug> branch into this change: creates the issue in define with the fix's commit subjects as What changes, renames the branch to livespec/<name> keeping every commit. Refuses on a dirty tree or an open pull request from the fix.",
 				},
 			},
 			required: ["name"],

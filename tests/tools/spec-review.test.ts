@@ -1,9 +1,9 @@
+import { readChange } from "../../src/core/read-change.ts";
 // End-to-end tests of `spec_review` through the registered tool, with a fake executor and the memory forge.
 import { BRIEFING } from "../helpers/briefing.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { parseChange } from "../../src/core/change.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
 import { aggregates, latestRun, type ReviewRunData } from "../../src/review/records.ts";
 import type { AggregateFinding } from "../../src/subagents/records.ts";
@@ -44,8 +44,7 @@ async function reviewHarness(o: Opts = {}) {
 		writeFileSync(join(tree, "skills", skill, "SKILL.md"), `# ${skill}\n`);
 	}
 	await h.commit(o.diff ?? { "src/limit.ts": "export const limit = 1;\n", "src/u1.ts": "export {};\n" });
-	const issue = await h.world.forge.getIssue(h.n);
-	await h.world.forge.updateIssueBody(h.n, issue.body.replaceAll("- [ ] pending", "- [x] done"), issue.version);
+	for (const u of await h.units()) await h.tick(u.id);
 	if (o.phase !== "build") {
 		await h.world.forge.removeLabels(h.n, ["livespec:phase/build"]);
 		await h.world.forge.addLabels(h.n, [`livespec:phase/${o.phase ?? "review"}`]);
@@ -154,7 +153,7 @@ describe("spec_review end to end", () => {
 		const out = await h.review();
 		expect(out.isError, textOf(out)).toBeFalsy();
 		const agg = await h.latestAggregate();
-		const q = parseChange(await h.world.bodyOf(h.n)).questions;
+		const q = readChange(await h.world.bodyOf(h.n), (await h.session.ledger.read(h.n)).entries).questions;
 		expect(q).toEqual([expect.objectContaining({ kind: "non-blocking", text: expect.stringContaining(`finding:${agg?.commentId}:0`) })]);
 		expect((await h.run())?.routed).toBe(true);
 	});
@@ -166,8 +165,7 @@ describe("spec_review end to end", () => {
 			const out = await h.review();
 			expect(out.isError, textOf(out)).toBeFalsy();
 			await h.commit({ "src/limit.ts": `export const limit = ${round + 1};\n` });
-			const issue = await h.world.forge.getIssue(h.n);
-			await h.world.forge.updateIssueBody(h.n, issue.body.replaceAll("- [ ] pending", "- [x] done"), issue.version);
+			for (const u of await h.units()) if (!u.done) await h.tick(u.id);
 			await h.session.comments?.invalidate(h.n);
 			await h.session.refresh();
 		}
@@ -257,9 +255,7 @@ describe("spec_review refusals write nothing", () => {
 	// The planner's own refusal is pinned in tests/review/round.test.ts; here the next step has already sent the change back to build.
 	test("Unit not done sends the change back to build", async () => {
 		const h = await reviewHarness();
-		const issue = await h.world.forge.getIssue(h.n);
-		await h.world.forge.updateIssueBody(h.n, issue.body.replace(/(Verify: `true`\n)- \[x\] done(\n\n## Durable)/, "$1- [ ] pending$2"), issue.version);
-		await h.session.comments?.invalidate(h.n);
+		await h.seed("unit-done", "U2", { unit: "U2", done: false });
 		await refusedWith(h, "in build, not review");
 	});
 
@@ -287,9 +283,7 @@ describe("spec_review refusals write nothing", () => {
 
 	test("open blocking question", async () => {
 		const h = await reviewHarness();
-		const issue = await h.world.forge.getIssue(h.n);
-		await h.world.forge.updateIssueBody(h.n, issue.body.replace("## Questions\n", "## Questions\n- [ ] Q1 (blocking): which?\n"), issue.version);
-		await h.session.comments?.invalidate(h.n);
+		await h.seed("question-open", "Q1", { class: "blocking", text: "which?" });
 		await refusedWith(h, "Q1");
 	});
 
@@ -311,8 +305,7 @@ describe("spec_review refusals write nothing", () => {
 		h.reviews.set("change", [DEFECT]);
 		await h.review();
 		await h.commit({ "src/limit.ts": "export const limit = 9;\n" });
-		const issue = await h.world.forge.getIssue(h.n);
-		await h.world.forge.updateIssueBody(h.n, issue.body.replaceAll("- [ ] pending", "- [x] done"), issue.version);
+		for (const u of await h.units()) if (!u.done) await h.tick(u.id);
 		await h.session.comments?.invalidate(h.n);
 		await refusedWith(h, "spec_stuck");
 	});

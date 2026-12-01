@@ -126,7 +126,7 @@ describe("review-findings at unit_finish", () => {
 	});
 
 	test("receipted unit with a new blocking finding", async () => {
-		const h = await unitHarness({ units: [U1], scripts: SCRIPTS, update: (call) => (call === 1 ? "throw" : undefined) });
+		const h = await unitHarness({ units: [U1], scripts: SCRIPTS, done: (call) => (call === 1 ? "throw" : undefined) });
 		await h.start("U1");
 		await h.commit({ "src/u1.ts": "x\n" });
 		await expect(h.finish("U1")).rejects.toThrow("transport failed");

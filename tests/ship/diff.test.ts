@@ -41,7 +41,7 @@ describe("changeDiff", () => {
 	});
 });
 
-const unit = (files: string[]): Unit => ({ id: "U1", title: "t", covers: [], files, doneMeans: [], scenarios: [], depends: [], fixes: [], done: false, statusLine: -1, statusText: "", startLine: 0, endLine: 0, raw: {} });
+const unit = (files: string[]): Unit => ({ id: "U1", title: "t", covers: [], files, doneMeans: [], scenarios: [], depends: [], fixes: [], done: false, raw: {} });
 
 describe("filesOutsideUnits", () => {
 	test("keeps files no unit lists and ignores specs/", () => {

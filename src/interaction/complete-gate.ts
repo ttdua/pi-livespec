@@ -80,7 +80,7 @@ export const applyGate: ApplyFn = async (run, record: AnswerData) => {
 	const isPhase = run.ctx.pack.phases.some((p) => p.id === target);
 	const superseded = record.verdict === "superseded";
 	const approvedPlan = validApproval({ outcome: answer.outcome, superseded }) && target === PLAN;
-	if (approvedPlan) await applyOverrides(run, answer);
+	if (approvedPlan) await applyOverrides(run, answer, request.id);
 	if (validApproval({ outcome: answer.outcome, superseded })) await runEffects(run, record, target);
 	if (!superseded && answer.outcome === "changes_requested" && isPhase) await writeStale(run, request, target);
 	const input: GateCommentInput = {

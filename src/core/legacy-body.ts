@@ -6,8 +6,17 @@ export function isLegacyBody(body: string): boolean {
 	return LEGACY_HEADING.test(body);
 }
 
-/**
- * Whether the snapshot reports a legacy body (flow-engine rule 9a). Off until the writers stop writing
- * `## Units` and `## Questions` (plan Task 5), since every body they write is still legacy until then.
- */
-export const LEGACY_BODY_GATE = false;
+/** Whether the snapshot reports a legacy body (flow-engine rule 9a); on since the writers write the ledger. */
+export const LEGACY_BODY_GATE = true;
+
+/** The refusal of a writing tool on a legacy body (change-issue-format "Legacy body refusal"), or undefined. */
+export function legacyBodyRefusal(tool: string, body: string, issue: number): string | undefined {
+	if (!isLegacyBody(body)) return undefined;
+	return `${tool} refused: the body of #${issue} is in the old format (## Units or ## Questions); run /livespec migrate-comments #${issue} first. Nothing was written.`;
+}
+
+/** The same refusal from a change state the snapshot read (`legacyBody`). */
+export function legacyStateRefusal(tool: string, state: { legacyBody?: boolean; issue: { number: number } }): string | undefined {
+	const n = state.issue.number;
+	return state.legacyBody === true ? `${tool} refused: the body of #${n} is in the old format (## Units or ## Questions); run /livespec migrate-comments #${n} first. Nothing was written.` : undefined;
+}

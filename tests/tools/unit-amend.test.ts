@@ -4,10 +4,10 @@ import { projectedGate } from "../helpers/gate-entries.ts";
 import { appendSeed } from "../helpers/ledger.ts";
 import { afterEach, describe, expect, test } from "vitest";
 import { pickByLabel } from "../helpers/menu.ts";
-import { parseChange } from "../../src/core/change.ts";
 import { unitDigest } from "../../src/core/digest.ts";
-import { setHeaderLine } from "../../src/core/sections.ts";
-import type { UnitInput } from "../../src/core/unit-blocks.ts";
+import { sectionText, setHeaderLine } from "../../src/core/sections.ts";
+import type { UnitInput } from "../../src/core/unit-render.ts";
+import { readChange } from "../../src/core/read-change.ts";
 import { registerBuiltinRules, registerRule, resetRulesForTests } from "../../src/decide/registry.ts";
 import { type MarkedComment, writeMarked } from "../../src/forge/markers.ts";
 import { readOwnRecords } from "../../src/ledger/records.ts";
@@ -104,7 +104,7 @@ async function planned(o: { locked?: boolean; units?: UnitInput[]; config?: stri
 }
 
 async function lock(h: Amend): Promise<void> {
-	const locked = Object.fromEntries(parseChange(await h.world.bodyOf(h.n)).units.map((u) => [u.id, unitDigest(u)]));
+	const locked = Object.fromEntries((await units(h)).map((u) => [u.id, unitDigest(u)]));
 	const data = { phase: "plan", outcome: "approved", notes: "", by: "alice", at: AT, adapter: "in-session", head_sha: h.head, waivers: [], locked };
 	await h.world.postComment(h.n, BOT_LOGIN, writeMarked("gate", "plan.self-1", data));
 	await h.session.comments?.invalidate(h.n);
@@ -116,7 +116,20 @@ async function marked(h: Amend): Promise<MarkedComment[]> {
 }
 
 const ofKind = async (h: Amend, kind: string) => (await marked(h)).filter((m) => m.kind === kind);
-const units = async (h: Amend) => parseChange(await h.world.bodyOf(h.n)).units;
+/** The change read from the body and the ledger. */
+const changeOf = async (h: Amend) => readChange(await h.world.bodyOf(h.n), (await h.session.ledger.read(h.n)).entries, await marked(h));
+const units = async (h: Amend) => (await changeOf(h)).units;
+/** The block lines of `unit` without its heading, as the latest `unit-plan` entry holds them. */
+const blockOf = async (h: Amend, id: string) => ((await units(h)).find((u) => u.id === id)?.block ?? []).slice(1);
+
+/** A web edit of a unit's contract: a `unit-plan` entry with `edit` applied to its block and no `amends`. */
+async function editUnit(h: Amend, id: string, edit: (line: string) => string): Promise<void> {
+	const u = (await units(h)).find((x) => x.id === id)!;
+	await appendSeed(h, { kind: "unit-plan", id, data: { unit: id, title: u.title, block: (await blockOf(h, id)).map(edit) } });
+}
+
+/** Marks `id` done in the ledger, as unit_finish does. */
+const tick = (h: Amend, id: string) => appendSeed(h, { kind: "unit-done", id, data: { unit: id, done: true } });
 
 /** Stores a marked comment on the issue and refreshes the comment cache. */
 async function seed(h: Amend, kind: string, id: string, data: unknown): Promise<void> {
@@ -126,8 +139,8 @@ async function seed(h: Amend, kind: string, id: string, data: unknown): Promise<
 	await h.session.refresh();
 }
 
-/** Adds a `## Questions` section with one question line through a web edit (the template no longer has one). */
-const addQuestion = (h: Amend, line: string) => webEdit(h, (b) => `${b}\n## Questions\n\n${line}\n`);
+/** Opens question `id` of class `cls` in the ledger. */
+const addQuestion = (h: Amend, id: string, cls: "blocking" | "non-blocking") => appendSeed(h, { kind: "question-open", id, data: { class: cls, text: "x" } });
 
 /** A request record as plan_units stores it; `mode` is the stored mode, not the question's current class. */
 const requestRecord = (id: string, subject: Subject, mode: "async" | "blocking") => ({
@@ -157,14 +170,9 @@ function lockState(h: Amend) {
 	return card.state.lock;
 }
 
-async function webEdit(h: Amend, edit: (body: string) => string): Promise<void> {
-	await h.world.editBodyBehindBack(h.n, edit(await h.world.bodyOf(h.n)));
-	await h.session.refresh();
-}
-
 /** The `unit-classification` results for `unit` over the issue as it is now (a locked plan is in build, where the card does not run the check). */
 async function classificationErrors(h: Amend, unit: string) {
-	const change = parseChange(await h.world.bodyOf(h.n));
+	const change = await changeOf(h);
 	const results = await unitClassification({ root: h.session.cwd, change, git: h.session.git, marked: await marked(h) });
 	return results.filter((r) => r.section === unit);
 }
@@ -189,12 +197,10 @@ async function askedAmendment(): Promise<Amend> {
 	return h;
 }
 
-const tickU1 = (body: string) => body.replace(/(### U1 — [\s\S]*?)- \[ \] pending/, "$1- [x] done");
-
 describe("unit_amend", () => {
 	test("Amendment unfreezes", async () => {
 		const h = await planned();
-		await webEdit(h, (b) => b.replace("Verify: `bun test r`", "Verify: `bun test readme`"));
+		await editUnit(h, "U2", (l) => l.replace("Verify: `bun test r`", "Verify: `bun test readme`"));
 		expect(lockState(h).frozen).toEqual(["U2"]);
 		const before = unitDigest((await units(h))[1]!);
 		const out = await h.amend({ unit: "U2", replacement: { ...U2, verify: "bun test readme" } });
@@ -204,6 +210,14 @@ describe("unit_amend", () => {
 		const after = unitDigest((await units(h))[1]!);
 		expect(amendment[0]?.data).toMatchObject({ action: "edit", unit: "U2", old: before, new: after, outcome: "approved" });
 		expect(lockState(h).frozen).toEqual([]);
+		// The replacement is a unit-plan entry naming the approved request, and the Changelog gains one line naming U2.
+		const request = (amendment[0]?.data as { request: string }).request;
+		const plans = (await h.session.ledger.read(h.n)).entries.filter((e) => e.kind === "unit-plan" && e.id === "U2");
+		expect(plans.at(-1)?.data).toMatchObject({ amends: request });
+		const changelog = sectionText(await h.world.bodyOf(h.n), "Changelog")?.split("\n").filter((l) => l.startsWith("- ")) ?? [];
+		expect(changelog).toHaveLength(1);
+		expect(changelog[0]).toMatch(/^- \d{4}-\d{2}-\d{2} — U2 /);
+		expect(await h.world.bodyOf(h.n)).not.toContain("## Units");
 	});
 
 	test("Add and drop", async () => {
@@ -236,7 +250,7 @@ describe("unit_amend", () => {
 			const out = await h.amend({ add: true, replacement: unit("Lint fix", "src/limits/lint.ts", "l", { fixes: [`finding:${ref}:0`] }) });
 			expect(out.isError, textOf(out)).toBe(false);
 			expect((await units(h))[2]?.fixes).toEqual([`finding:${ref}:0`]);
-			expect(await h.world.bodyOf(h.n)).toContain(`Fixes: finding:${ref}:0`);
+			expect(await blockOf(h, "U3")).toContain(`Fixes: finding:${ref}:0`);
 		});
 
 		test("Fixes names an unknown finding", async () => {
@@ -249,7 +263,7 @@ describe("unit_amend", () => {
 			const h = await planned();
 			const ref = await seeded(h);
 			await h.amend({ add: true, replacement: unit("Lint fix", "src/limits/lint.ts", "l", { fixes: [`finding:${ref}:0`] }) });
-			await webEdit(h, (b) => b.replace(/(### U3 — [\s\S]*?)- \[ \] pending/, "$1- [x] done"));
+			await tick(h, "U3");
 			const out = await h.amend({ add: true, replacement: unit("Again", "src/limits/again.ts", "a", { fixes: [`finding:${ref}:0`] }) });
 			expect(out.isError).toBe(true);
 			expect(textOf(out)).toContain(`finding:${ref}:0`);
@@ -281,7 +295,7 @@ describe("unit_amend", () => {
 
 	test("Drop a done unit", async () => {
 		const h = await planned();
-		await webEdit(h, tickU1);
+		await tick(h, "U1");
 		const out = await h.amend({ drop: true, unit: "U1" });
 		expect(out.isError).toBe(true);
 		expect(textOf(out)).toContain("done");
@@ -362,7 +376,7 @@ describe("unit_amend", () => {
 
 	test("an edit keeps the unit's status line", async () => {
 		const h = await planned();
-		await webEdit(h, tickU1);
+		await tick(h, "U1");
 		const out = await h.amend({ unit: "U1", replacement: { ...U1, verify: "bun test counter" } });
 		expect(out.isError).toBe(false);
 		expect((await units(h))[0]).toMatchObject({ done: true, verify: "bun test counter" });
@@ -372,14 +386,16 @@ describe("unit_amend", () => {
 		const h = await planned();
 		h.human.pick = "dismiss";
 		const before = await h.world.bodyOf(h.n);
+		const plans = (await h.session.ledger.read(h.n)).entries.filter((e) => e.kind === "unit-plan").length;
 		await h.amend({ add: true, replacement: unit("Burst", "src/limits/burst.ts", "b") });
 		expect(await h.world.bodyOf(h.n)).toBe(before);
+		expect((await h.session.ledger.read(h.n)).entries.filter((e) => e.kind === "unit-plan")).toHaveLength(plans);
 		expect(Object.keys(lockState(h).locked ?? {})).toEqual(["U1", "U2"]);
 	});
 
 	test("Blocking question keeps the amendment gate closed", async () => {
 		const h = await planned();
-		await addQuestion(h, "- [ ] Q2 (blocking): x");
+		await addQuestion(h, "Q2", "blocking");
 		await expectRefusal(h, { unit: "U1", replacement: U1 }, "unit_amend refused: Blocking question Q2 is open: answer it before requesting the gate.");
 	});
 
@@ -399,7 +415,7 @@ describe("unit_amend", () => {
 
 	test("Non-blocking question does not block unit_amend", async () => {
 		const h = await planned();
-		await addQuestion(h, "- [ ] Q3 (non-blocking): x");
+		await addQuestion(h, "Q3", "non-blocking");
 		await seed(h, "request", "question-Q3.lx3k2a", requestRecord("question-Q3.lx3k2a", "question:Q3", "async"));
 		const out = await h.amend({ unit: "U1", replacement: U1 });
 		expect(out.isError).toBe(false);
@@ -409,7 +425,7 @@ describe("unit_amend", () => {
 
 	test("Applying answer blocks unit_amend", async () => {
 		const h = await planned();
-		await addQuestion(h, "- [ ] Q3 (non-blocking): x");
+		await addQuestion(h, "Q3", "non-blocking");
 		const requestId = "question-Q3.lx3k2a";
 		const record = requestRecord(requestId, "question:Q3", "async");
 		await h.world.postComment(h.n, BOT_LOGIN, writeMarked("request", requestId, record));
@@ -465,7 +481,7 @@ describe("unit_amend", () => {
 		expect(await classificationErrors(h, "U1")).toEqual([]);
 		await h.world.postComment(h.n, "alice", "/livespec dismiss");
 		await h.call("spec_status");
-		expect(await h.world.bodyOf(h.n)).toContain("Difficulty: low");
+		expect(await blockOf(h, "U1")).toContain("Difficulty: low");
 		expect((await units(h))[0]?.difficulty).toBe("low");
 		expect(await classificationErrors(h, "U1")).toEqual([]);
 	});
@@ -598,7 +614,7 @@ describe("amendment current values", () => {
 		const form = amendForm(params as never);
 		if ("refused" in form) throw new Error(form.refused);
 		const body = await h.world.bodyOf(h.n);
-		const result = await planAmend(card.state, body, form, h.session.pack.ok ? h.session.pack.pack.decisions : {});
+		const result = await planAmend(card.state, await changeOf(h), form, h.session.pack.ok ? h.session.pack.pack.decisions : {});
 		if ("refused" in result) throw new Error(result.refused);
 		return amendRequest(card.state, result, body, new Date(0), { ...validBriefing("approve"), author: "agent" });
 	}

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { type Unit, parseChange, serializeChange } from "../../src/core/change.ts";
 import { unitDigest } from "../../src/core/digest.ts";
 import { unitFromBlock } from "../../src/core/unit-parse.ts";
-import { tickUnit } from "../../src/core/tick.ts";
 
 const fixture = readFileSync(new URL("../fixtures/change-body.md", import.meta.url), "utf8");
 const digestOf = (text: string, id = "U3") => {
@@ -26,7 +25,7 @@ describe("digest", () => {
 	});
 
 	it("status excluded", () => {
-		expect(digestOf(tickUnit(fixture, "U3"))).toBe(digestOf(fixture));
+		expect(digestOf(fixture.replace("Verify: `npm test -- ratelimit`\n- [ ] pending", "Verify: `npm test -- ratelimit`\n- [x] done"))).toBe(digestOf(fixture));
 	});
 
 	it("contract change alters digest", () => {

@@ -1,3 +1,5 @@
+import { appendSeed } from "../helpers/ledger.ts";
+import { seedChange } from "../helpers/legacy-to-ledger.ts";
 // Shared fixture of the ship-phase tool tests: a change in `ship` on its branch with the review and ship gates at HEAD.
 
 import { readOwnRecords } from "../../src/ledger/records.ts";
@@ -70,7 +72,7 @@ export async function shipReady(o: Opts = {}): Promise<ToolHarness> {
 	commitAll(base.root, "limit");
 	const head = base.git("rev-parse", "HEAD");
 	const body = `Base: ${base.head}\nBranch: ${branch}\n${(o.body ?? ((b: string) => b))(BODY)}`;
-	const n = await base.world.seedIssue({ title: "per-ip-cap", body, labels: ["livespec", `livespec:phase/${o.phase ?? "ship"}`] });
+	const n = await seedChange(base, { title: "per-ip-cap", body, labels: ["livespec", `livespec:phase/${o.phase ?? "ship"}`] });
 	const h = { ...base, n };
 	await h.world.postComment(h.n, BOT_LOGIN, gateComment("review", "self-1", head));
 	if (o.noShipGate) {
@@ -80,6 +82,11 @@ export async function shipReady(o: Opts = {}): Promise<ToolHarness> {
 		await approveShip(h, "a1", head);
 	}
 	return h;
+}
+
+/** Marks `unit` done in the ledger, as `unit_finish` does, then refreshes. */
+export async function tickUnit(h: ToolHarness, unit: string): Promise<void> {
+	await appendSeed(h, { kind: "unit-done", id: unit, data: { unit, done: true } });
 }
 
 export async function marked(h: ToolHarness): Promise<MarkedComment[]> {

@@ -22,7 +22,7 @@ export function entry(kind: LedgerKind, id: string, data: unknown): LedgerEntry 
 export function fixtureBlock(id: string): { title: string; block: string[] } {
 	const c = parseChange(FIXTURE_BODY);
 	const u = c.units.find((x) => x.id === id)!;
-	return { title: u.title, block: c.lines.slice(u.startLine + 1, u.statusLine).map((l) => l.text) };
+	return { title: u.title, block: (u.block ?? []).slice(1) };
 }
 
 export const unitPlan = (id: string, extra: object = {}): LedgerEntry => entry("unit-plan", id, { unit: id, ...fixtureBlock(id), ...extra });

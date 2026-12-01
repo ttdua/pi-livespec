@@ -14,7 +14,7 @@ import { agg } from "../review/review-fixtures.ts";
 import { cleanupDirs, textOf, type ToolHarness } from "../tools/helpers.ts";
 import { BRIEFING } from "../helpers/briefing.ts";
 import { latestGateRequest } from "../helpers/approve-gate.ts";
-import { branchOf, FORGE_CHAIN, gateComment, marked, type Opts, shipReady } from "../tools/ship-fixture.ts";
+import { branchOf, FORGE_CHAIN, gateComment, marked, type Opts, shipReady, tickUnit } from "../tools/ship-fixture.ts";
 
 afterEach(async () => {
 	setSession(undefined);
@@ -155,7 +155,7 @@ describe("pollFeedback in build", () => {
 		const h = await drafted();
 		await h.world.postComment(h.pr, "alice", "should the cap be per user?");
 		expect(await pollFeedback(h.session)).toEqual({ ingested: 1 });
-		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace("- [ ] done", "- [x] done"));
+		await tickUnit(h, "U1");
 		await movePhase(h, "build", "ship");
 		expect(await pollFeedback(h.session)).toEqual({ ingested: 0 });
 		expect(await runs(h)).toEqual([]);

@@ -13,7 +13,7 @@ import { sessionCompletionCtx } from "../interaction/session-ctx.ts";
 import { type ApproverCtx, approverFor } from "./approver-for.ts";
 import { formatStep } from "./format-step.ts";
 import { dispatchGate } from "./gate-flow.ts";
-import { afterForgeWrite, currentChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
+import { afterForgeWrite, afterStatusChange, currentChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
 
 /** The card's next step after a write, so the agent sees where the change stands. */
 export function withStep(session: Session, text: string): string {
@@ -33,6 +33,7 @@ export type SendOptions = {
 	deferred?: { hook: () => Promise<void>; text: string };
 };
 
+const AMEND_PREFIX = "amend:";
 const GATE_PREFIX = "gate:";
 
 /** What one request came to: the chain's outcome, with an in-session answer already completed. */
@@ -73,6 +74,8 @@ export async function dispatchRequest(
 	}
 	const completion = await completeAnswer(sessionCompletionCtx(w.session, w.forge, w.pack, n, state.marked, state.gateComments), request.record, result);
 	await afterForgeWrite(w.session, n);
+	// An approved amendment changes the units the status note counts; other answers leave the note as it is.
+	if (request.subject.startsWith(AMEND_PREFIX)) await afterStatusChange(w.session, n);
 	return { status: "completed", answer: result, completion };
 }
 

@@ -49,7 +49,6 @@ function ledgerUnits(entries: LedgerEntry[], bodyUnits: Unit[]): Unit[] {
 		}
 		const unit = unitFromBlock(id, plan.title, plan.block);
 		unit.done = units.get(id)?.done ?? false;
-		unit.block = [`### ${id} — ${plan.title}`, ...plan.block];
 		units.set(id, unit);
 	}
 	for (const [id, unit] of units) if (done.has(id)) unit.done = done.get(id) as boolean;
@@ -83,12 +82,12 @@ function ledgerQuestions(entries: LedgerEntry[], records: MarkedComment[], bodyQ
 	return [...questions.values()].sort(byId);
 }
 
-/** The unit's lines, heading first: its ledger block, else its lines in the body. */
-export function unitLines(change: Change, unit: Unit): string[] {
-	return unit.block ?? change.lines.slice(unit.startLine, unit.endLine + 1).map((l) => l.text);
+/** The unit's lines, heading first, without a status line. */
+export function unitLines(_change: Change, unit: Unit): string[] {
+	return unit.block ?? [];
 }
 
-/** Every unit's lines, blank-line separated: what the `## Units` section held. */
+/** Every unit's lines, blank-line separated. */
 export function unitsText(change: Change): string {
 	return change.units.map((u) => unitLines(change, u).join("\n")).join("\n\n");
 }

@@ -1,3 +1,4 @@
+import { seedChange } from "../helpers/legacy-to-ledger.ts";
 // approver-adapters "Answer on the forge", "Adapter configuration" and "Gate quiet period" through `spec_gate define`:
 // the gate comment is always posted, the in-session ask opens in parallel, and the forge pick reads the answer once.
 
@@ -29,7 +30,7 @@ async function defineChange(o: { ui?: FakeUI; config?: string } = {}): Promise<G
 	const base = h.git("rev-parse", "HEAD");
 	await writeIn(h.root, "specs/rate-limit/spec.md", SPEC);
 	commitAll(h.root, "spec");
-	const n = await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(base), labels: ["livespec", "livespec:phase/define"] });
+	const n = await seedChange(h, { title: "per-ip-cap", body: resumeBody(base), labels: ["livespec", "livespec:phase/define"] });
 	await h.session.refresh();
 	return { ...h, n };
 }

@@ -260,7 +260,7 @@ describe("parallel-lanes tools", () => {
 
 	test.each([
 		["a blocked unit", "BLOCKED", (h: LaneHarness) => h.seed("decision", "progress.U2", { point: "progress", subject: "U2", outcome: "stop", reason: "same failure" })],
-		["a frozen unit", "unit_amend", async (h: LaneHarness) => h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace("Verify: `sh check2.sh`", "Verify: `sh check2.sh --strict`"))],
+		["a frozen unit", "unit_amend", (h: LaneHarness) => h.editUnit("U2", (l) => l.replace("Verify: `sh check2.sh`", "Verify: `sh check2.sh --strict`"))],
 		["a phase that is not per: unit", "per: unit", async (h: LaneHarness) => {
 			await h.world.forge.removeLabels(h.n, ["livespec:phase/build"]);
 			await h.world.forge.addLabels(h.n, ["livespec:phase/plan"]);
@@ -293,8 +293,7 @@ describe("parallel-lanes tools", () => {
 	test("lane_merge refuses an amended unit", async () => {
 		const h = await laneHarness();
 		await laneDone(h, "U2", { "src/u2.ts": "x\n" });
-		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace("Verify: `sh check2.sh`", "Verify: `sh check2.sh --strict`"));
-		await h.session.refresh();
+		await h.editUnit("U2", (l) => l.replace("Verify: `sh check2.sh`", "Verify: `sh check2.sh --strict`"));
 		const before = (await h.marked()).length;
 		const out = await h.merge("U2");
 		expect(out.isError).toBe(true);
@@ -315,7 +314,7 @@ describe("parallel-lanes tools", () => {
 		expect(out.isError).toBe(true);
 		expect(textOf(out)).toContain("lane_merge");
 		expect(await h.marked()).toHaveLength(before);
-		expect(h.writes.written).toBe(0);
+		expect(h.dones.written).toBe(0);
 	});
 
 	test("the system summary survives a later review and still reaches the gate payload", async () => {
@@ -339,7 +338,7 @@ describe("parallel-lanes tools", () => {
 		expect(out.isError).toBe(true);
 		expect(textOf(out)).toContain("lane_merge");
 		expect(await h.marked()).toHaveLength(before);
-		expect(h.writes.written).toBe(0);
+		expect(h.dones.written).toBe(0);
 	});
 
 	test("after a new commit on the change branch the old lane review no longer counts", async () => {

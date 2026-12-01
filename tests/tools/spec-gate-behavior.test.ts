@@ -1,3 +1,4 @@
+import { isSeedRecord, ledgerChange, seedChange } from "../helpers/legacy-to-ledger.ts";
 // `spec_gate define|review` records the agent's `behavior` conclusions (durable-doc-checks "Behavior conclusion at
 // the gate", phase-gates "Gate tool"): only when no other refusal applies and the list covers every item, and the
 // re-run check refuses a `changed` conclusion in the same call. No dialog or `decide:` request is involved.
@@ -86,13 +87,13 @@ async function change(phase: string, o: Opts = {}): Promise<Gate> {
 	for (const [from, to] of o.renames ?? []) h.git("mv", from, to);
 	commitAll(h.root, "change");
 	const body = (o.edit ?? ((b: string) => b))(resumeBody(base).replace("modified [rate-limit]", "modified [auth]"));
-	const n = await h.world.seedIssue({ title: "per-ip-cap", body, labels: ["livespec", `livespec:phase/${phase}`] });
+	const n = await seedChange(h, { title: "per-ip-cap", body, labels: ["livespec", `livespec:phase/${phase}`] });
 	await h.session.refresh();
 	return { ...h, n };
 }
 
 async function marked(h: Gate): Promise<MarkedComment[]> {
-	return (await readOwnRecords(h.world.forge, h.session.ledger, h.n, { login: BOT_LOGIN })).records;
+	return (await readOwnRecords(h.world.forge, h.session.ledger, h.n, { login: BOT_LOGIN })).records.filter((m) => !isSeedRecord(m));
 }
 const ofKind = async (h: Gate, kind: string) => (await marked(h)).filter((m) => m.kind === kind);
 const subjectOf = (m: MarkedComment): string => (m.data as { subject?: string; request?: { subject?: string } }).subject ?? (m.data as { request?: { subject?: string } }).request?.subject ?? "";
@@ -234,7 +235,7 @@ describe("spec_gate behavior conclusions", () => {
 
 	test("Behavior conclusions listed: a plan request omits it", async () => {
 		const h = await change("plan", { code: [CAP], edit: allDone });
-		for (const u of parseChange(await h.world.bodyOf(h.n)).units) {
+		for (const u of (await ledgerChange(h, h.n)).units) {
 			const digest = unitDigest(u);
 			await appendSeed(h, decisionComment({ point: "tags", subject: u.id, digest, source: "rule", outcome: u.tags, reason: "rule" }));
 			await appendSeed(h, decisionComment({ point: "difficulty", subject: u.id, digest, source: "rule", outcome: u.difficulty, reason: "rule" }));

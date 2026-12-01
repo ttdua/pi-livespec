@@ -3,9 +3,10 @@
 // Comment order is time order: the forge lists comments oldest first.
 
 import { createHash } from "node:crypto";
-import type { Change } from "../core/change.ts";
-import { readChange } from "../core/read-change.ts";
+import { type Change, parseChange } from "../core/change.ts";
 import { unitDigest } from "../core/digest.ts";
+import { isLegacyBody } from "../core/legacy-body.ts";
+import { UNIT_HEADING } from "../core/unit-parse.ts";
 import type { MarkedComment } from "../forge/markers.ts";
 import type { Outcome } from "../interaction/approver.ts";
 
@@ -53,7 +54,6 @@ type Fact =
 	| { kind: "stale"; at: number; data: StaleData };
 
 const PLAN_PHASE = "plan";
-const QUESTIONS_SECTION = "## Questions";
 const OUTCOMES = new Set<string>(["approved", "approved_with_notes", "changes_requested", "dismissed"]);
 const ACTIONS = new Set<string>(["edit", "add", "drop"]);
 
@@ -247,13 +247,33 @@ export function deriveLocks(change: Change, marked: MarkedComment[]): LockState 
 	};
 }
 
-/** Line indices of the `## Questions` section, heading included, up to the next H2. */
-function questionLines(texts: string[]): Set<number> {
-	const skip = new Set<number>();
-	const start = texts.indexOf(QUESTIONS_SECTION);
-	if (start === -1) return skip;
-	for (let i = start; i < texts.length && (i === start || !texts[i]?.startsWith("## ")); i++) skip.add(i);
-	return skip;
+const LEGACY_STATUS = /^- \[[ xX]\] \S.*$/;
+
+/**
+ * Line indices a legacy body's digest left out (`## Questions`) or blanked (the status line ending each `### U<n>` block
+ * under `## Units`), so a gate requested on a legacy body before the ledger held units still matches until migration.
+ */
+function legacyLines(texts: string[]): { skip: number[]; blank: number[] } {
+	const section = (name: string): [number, number] => {
+		const start = texts.indexOf(name);
+		if (start === -1) return [-1, -1];
+		let end = start + 1;
+		while (end < texts.length && !texts[end]?.startsWith("## ")) end++;
+		return [start, end];
+	};
+	const [qs, qe] = section("## Questions");
+	const skip = qs === -1 ? [] : Array.from({ length: qe - qs }, (_, k) => qs + k);
+	const [us, ue] = section("## Units");
+	const blank: number[] = [];
+	for (let i = us + 1; us !== -1 && i < ue; i++) {
+		if (!UNIT_HEADING.test(texts[i] ?? "")) continue;
+		let end = i + 1;
+		while (end < ue && !UNIT_HEADING.test(texts[end] ?? "")) end++;
+		let last = end - 1;
+		while (last > i && (texts[last] ?? "").trim() === "") last--;
+		if (last > i && LEGACY_STATUS.test(texts[last] ?? "")) blank.push(last);
+	}
+	return { skip, blank };
 }
 
 /** Line indices of the status region, markers included. */
@@ -278,21 +298,22 @@ function prLineIndex(texts: string[]): number {
 }
 
 /**
- * sha256 hex of the body without `## Questions`, the status region and `## Changelog`, with unit status lines blanked and line endings normalized.
- * `ignorePr` also leaves out the header `PR:` line, the one line `change_ship` writes itself.
+ * sha256 hex of the body without the status region and `## Changelog`, with line endings normalized.
+ * `ignorePr` also leaves out the header `PR:` line, the one line `change_ship` writes itself. A legacy body (`## Units` or
+ * `## Questions`) is digested as before the ledger held units: without `## Questions` and with unit status lines blanked.
  */
 export function gateDigest(body: string, o: { ignorePr?: boolean } = {}): string {
-	// The body's own units: the status lines to blank are body lines (writers still write them until plan Task 5).
-	const change = readChange(body, []);
-	const texts = change.lines.map((l) => l.text);
-	const skip = questionLines(texts);
+	const parsed = parseChange(body);
+	const texts = parsed.lines.map((l) => l.text);
+	const legacy = isLegacyBody(body) ? legacyLines(texts) : { skip: [], blank: [] };
+	const skip = new Set<number>(legacy.skip);
+	const blank = new Set<number>(legacy.blank);
 	if (o.ignorePr === true) {
 		const pr = prLineIndex(texts);
 		if (pr !== -1) skip.add(pr);
 	}
-	for (const i of regionLines(change)) skip.add(i);
+	for (const i of regionLines(parsed)) skip.add(i);
 	for (const i of changelogLines(texts)) skip.add(i);
-	const status = new Set(change.units.map((u) => u.statusLine).filter((i) => i >= 0));
-	const kept = texts.flatMap((t, i) => (skip.has(i) ? [] : [status.has(i) ? "" : t]));
+	const kept = texts.flatMap((t, i) => (skip.has(i) ? [] : [blank.has(i) ? "" : t]));
 	return createHash("sha256").update(kept.join("\n")).digest("hex");
 }

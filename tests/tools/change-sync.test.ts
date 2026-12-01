@@ -1,3 +1,4 @@
+import { ledgerChange } from "../helpers/legacy-to-ledger.ts";
 import { appendSeed } from "../helpers/ledger.ts";
 import { afterEach, describe, expect, test } from "vitest";
 import { parseChange } from "../../src/core/change.ts";
@@ -127,7 +128,7 @@ async function siblingMerges(h: ToolHarness, files: Record<string, string>): Pro
 const own = async (h: ToolHarness): Promise<MarkedComment[]> => filterMarked(await h.world.forge.listComments(h.n), BOT_LOGIN).comments;
 const ofKind = async (h: ToolHarness, kind: string) => (await own(h)).filter((m) => m.kind === kind);
 const header = async (h: ToolHarness) => parseChange(await h.world.bodyOf(h.n)).header;
-const doneUnits = async (h: ToolHarness) => parseChange(await h.world.bodyOf(h.n)).units.filter((u) => u.done).map((u) => u.id);
+const doneUnits = async (h: ToolHarness) => (await ledgerChange(h, h.n)).units.filter((u) => u.done).map((u) => u.id);
 const labels = async (h: ToolHarness) => (await h.world.forge.getIssue(h.n)).labels;
 
 describe("change_sync", () => {
@@ -183,6 +184,8 @@ describe("change_sync", () => {
 		expect(out.isError, textOf(out)).toBeFalsy();
 		expect((await ofKind(h, "regression"))[0]?.data).toMatchObject({ units: [{ unit: "U1", verdict: "green" }, { unit: "U2", verdict: "red", exit: 1 }] });
 		expect(await doneUnits(h)).toEqual(["U1"]);
+		// The untick is a `unit-done` entry with `done: false`; the body has no unit status line.
+		expect((await h.session.ledger.read(h.n)).entries.filter((e) => e.kind === "unit-done" && e.id === "U2").at(-1)?.data).toEqual({ unit: "U2", done: false });
 		expect(await labels(h)).toContain("livespec:phase/build");
 		const stale = await ofKind(h, "stale");
 		expect(stale).toHaveLength(1);
@@ -267,7 +270,7 @@ describe("change_sync", () => {
 	test("a failed stale write leaves the unit ticked, never unticked with a receipt", async () => {
 		const faults: Faults = new Set(["stale"]);
 		const h = await harness({ units: [...UNITS, PENDING_U3], faults });
-		const u2 = parseChange(await h.world.bodyOf(h.n)).units.find((u) => u.id === "U2");
+		const u2 = (await ledgerChange(h, h.n)).units.find((u) => u.id === "U2");
 		const sha = h.git("rev-parse", "HEAD");
 		await appendSeed(h, { kind: "receipt", id: "U2.r", data: { unit: "U2", digest: unitDigest(u2 as never), verify: "sh u2.sh", pre: { sha, exit: 1 }, post: { sha, exit: 0 }, output: "", start: "U2.s" } });
 		await siblingMerges(h, { "sibling.txt": "s\n" });
@@ -281,7 +284,7 @@ describe("change_sync", () => {
 		expect(cardState(h).step.next).toMatch(/Amend U2 with unit_amend/);
 	});
 
-	test("a conflict on the untick refuses with Base unchanged, and a rerun completes the untick", async () => {
+	test("a conflict on the Base write refuses with Base unchanged after the untick, and a rerun completes it", async () => {
 		const faults: Faults = new Set([BODY_CONFLICT]);
 		const h = await harness({ units: [...UNITS, PENDING_U3], faults });
 		const before = (await header(h)).base;
@@ -290,7 +293,8 @@ describe("change_sync", () => {
 		expect(out.isError).toBe(true);
 		expect(textOf(out)).toContain("Base is unchanged, rerun change_sync");
 		expect((await ofKind(h, "stale"))[0]?.data).toMatchObject({ units: ["U2"], after_plan: false });
-		expect(await doneUnits(h)).toEqual(["U1", "U2"]);
+		// The untick is a ledger entry: it lands before the Base write that conflicts.
+		expect(await doneUnits(h)).toEqual(["U1"]);
 		expect((await header(h)).base).toBe(before);
 		expect(h.git("config", "--default", "unset", "--get", "branch.livespec/per-ip-cap.livespecBase")).not.toBe(tip);
 		faults.clear();

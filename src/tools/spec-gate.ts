@@ -174,11 +174,12 @@ async function buildRequest(w: WriteContext, state: ChangeState, target: string,
 	const facts = await collectReviewFacts(w.session.git, state.change.header.base);
 	const issue = await w.forge.getIssue(state.issue.number);
 	const behaviorItems = target === "define" ? await changeBehaviorItems(w.session.cwd, w.session.git, state.change.header.base) : undefined;
-	const withLink: ReviewFacts = { ...facts, ...(issue.url === undefined ? {} : { issueUrl: issue.url }), ...(behaviorItems === undefined ? {} : { behaviorItems }) };
+	const entries = (await w.ledger.read(state.issue.number)).entries;
+	const withLink: ReviewFacts = { ...facts, entries, ...(issue.url === undefined ? {} : { issueUrl: issue.url }), ...(behaviorItems === undefined ? {} : { behaviorItems }) };
 	const payload = gatePayload(state, w.pack, target, withLink);
 	const summary = extras.summary === undefined ? payload.summary : `${payload.summary}\n\n${extras.summary}`;
 	// The scope comes from the body bound as `gate_digest`, not `state.change`, which may predate an edit.
-	const requirements = await planRecord(w, state, target, readChange(issue.body, (await w.ledger.read(state.issue.number)).entries, state.marked));
+	const requirements = await planRecord(w, state, target, readChange(issue.body, entries, state.marked));
 	return gateRequest(state, w.pack, target, plan, { body: issue.body, payload: { ...payload, summary }, now: new Date(), drafts: extras.drafts, briefing: extras.briefing, requirements });
 }
 

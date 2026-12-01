@@ -1,4 +1,6 @@
 import { describe, expect, test } from "vitest";
+import { withoutLegacySections } from "../helpers/legacy-to-ledger.ts";
+import { appendChangelog, writeStatusNote } from "../../src/core/status-note.ts";
 import { type Change, parseChange } from "../../src/core/change.ts";
 import { unitDigest } from "../../src/core/digest.ts";
 import { deriveLocks, gateDigest, validApproval } from "../../src/engine/locks.ts";
@@ -268,16 +270,23 @@ describe("deriveLocks", () => {
 });
 
 describe("gateDigest", () => {
-	test("gateDigest ignores Questions and status lines", () => {
-		const base = gateDigest(BODY);
+	test("gateDigest ignores the status region and the Changelog, and reads every other line", () => {
+		const body = withoutLegacySections(BODY);
+		const base = gateDigest(body);
 		expect(base).toMatch(/^[0-9a-f]{64}$/);
-		const answered = BODY.replace("- [ ] Q1 (blocking): Which header", "- [x] Q1 (blocking): Which header")
-			.replace("\n## Units", "- [ ] Q3 (non-blocking): extra?\n\n## Units");
+		expect(gateDigest(writeStatusNote(body, "> [!NOTE]\n> - **Phase:** plan"))).toBe(base);
+		expect(gateDigest(appendChangelog(body, "2026-12-02", "U2 amended"))).toBe(gateDigest(appendChangelog(body, "2026-12-03", "other")));
+		expect(gateDigest(body.replace(/\n/g, "\r\n"))).toBe(base);
+		expect(gateDigest(body.replace("Limit each client IP.", "Limit each client IP and user."))).not.toBe(base);
+	});
+
+	test("a legacy body keeps its old digest: Questions and unit status lines are left out", () => {
+		const base = gateDigest(BODY);
+		const answered = BODY.replace("- [ ] Q1 (blocking): Which header", "- [x] Q1 (blocking): Which header").replace("\n## Units", "- [ ] Q3 (non-blocking): extra?\n\n## Units");
 		expect(gateDigest(answered)).toBe(base);
 		expect(gateDigest(BODY.replace("- [x] done", "- [ ] pending"))).toBe(base);
-		expect(gateDigest(BODY.replace(/\n/g, "\r\n"))).toBe(base);
-		expect(gateDigest(BODY.replace("Limit each client IP.", "Limit each client IP and user."))).not.toBe(base);
 		expect(gateDigest(BODY.replace("Tags: [security, api]", "Tags: [api]"))).not.toBe(base);
+		expect(gateDigest(BODY.replace(/\n/g, "\r\n"))).toBe(base);
 	});
 });
 

@@ -1,3 +1,4 @@
+import { isSeedRecord, seedChange } from "../helpers/legacy-to-ledger.ts";
 import { afterEach, describe, expect, test } from "vitest";
 import { parseMarked } from "../../src/forge/markers.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
@@ -11,13 +12,13 @@ afterEach(async () => {
 
 async function buildChange() {
 	const h = await toolHarness({ branch: CHANGE_BRANCH });
-	const n = await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
+	const n = await seedChange(h, { title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
 	return { ...h, n };
 }
 
 async function markers(h: Awaited<ReturnType<typeof buildChange>>) {
 	const comments = await h.world.forge.listComments(h.n);
-	return comments.map((c) => parseMarked(c.body)).filter((m) => m !== null);
+	return comments.map((c) => parseMarked(c.body)).filter((m) => m !== null && !isSeedRecord(m));
 }
 
 describe("skill_note", () => {

@@ -11,7 +11,7 @@ import { appendChange, initiativeBody, insertChangeAfter } from "../core/initiat
 import { messageOf } from "../core/messages.ts";
 import { isKebabName } from "../core/names.ts";
 import { setHeaderLine } from "../core/sections.ts";
-import { insertUnitBlock } from "../core/unit-blocks.ts";
+import { legacyBodyRefusal } from "../core/legacy-body.ts";
 import { advancePhase } from "../engine/advance.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import type { Version } from "../forge/types.ts";
@@ -20,8 +20,11 @@ import { untrusted } from "../hooks/phase-card.ts";
 import { phasesAfter } from "../interaction/complete-effects.ts";
 import { staleComment } from "../interaction/stale.ts";
 import { dependencyNumbers, initiativeNumber } from "../initiatives/readiness.ts";
-import { capabilitiesValue, pendingBlock, planSplit, type SplitPlan } from "../initiatives/split.ts";
-import { afterForgeWrite, prepareWrite, requireChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
+import { capabilitiesValue, movedPlan, planSplit, type SplitPlan } from "../initiatives/split.ts";
+import { refreshInitiativeNote } from "../initiatives/status-note.ts";
+import { lastForgeRef } from "../ledger/merge.ts";
+import { appendUnitPlan } from "../ledger/unit-entries.ts";
+import { afterForgeWrite, afterStatusChange, prepareWrite, requireChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
 import { registerLivespecTool } from "./register.ts";
 import { withStep } from "./request-flow.ts";
 import { childRefusal, type ToolCtx } from "./subagent-target.ts";
@@ -35,7 +38,7 @@ const PLAN_PHASE = "plan";
 const SPLIT_SUFFIX = "-split";
 
 /** `version` is the version of #N's body the plan was computed from. */
-type Split = { w: WriteContext; state: ChangeState; plan: SplitPlan; into: string; version: Version; initiative?: number };
+type Split = { w: WriteContext; state: ChangeState; plan: SplitPlan; into: string; body: string; version: Version; initiative?: number };
 
 const refuse = (message: string): ToolResult<ChangeSplitDetails> => toolResult(`${TOOL} refused: ${message} Nothing was written.`, {}, true);
 
@@ -50,14 +53,26 @@ async function nameRefusal(s: Pick<Split, "w" | "state" | "into" | "initiative">
 	return tracking ? `an open initiative is already named ${untrusted(name)} (#${tracking.number}).` : undefined;
 }
 
-/** Step 1: the new change in `shape`, holding the moved blocks with pending status lines. */
+/** Step 1: the new change in `shape`; its body holds no unit (they go to its ledger next). */
 async function createChange(s: Split): Promise<number> {
 	const n = s.state.issue.number;
 	const ids = s.plan.moved.map((u) => u.id).join(", ");
 	const base = changeBody({ ...(s.initiative === undefined ? {} : { initiative: s.initiative }), depends: s.plan.dependsOnN ? [n] : [], proposal: `Split from #${n}: ${ids}.` });
-	let body = setHeaderLine(base, "Capabilities", capabilitiesValue(s.plan.newCapabilities));
-	for (const u of s.plan.moved) body = insertUnitBlock(body, pendingBlock(s.state.change, u));
+	const body = setHeaderLine(base, "Capabilities", capabilitiesValue(s.plan.newCapabilities));
 	return (await s.w.forge.createIssue({ title: s.into, body, labels: [LABEL_LIVESPEC, phaseLabel(FIRST_PHASE)] })).number;
+}
+
+/** Step 1, the units: one `unit-plan` entry per moved unit in the new change's ledger, not done there. */
+async function moveUnits(s: Split, m: number): Promise<void> {
+	await s.w.ledger.ensureFetched(m);
+	for (const u of s.plan.moved) await appendUnitPlan(s.w.ledger, m, movedPlan(u));
+}
+
+/** Step 2, the units: a `dropped` entry per moved unit in #N's ledger, anchored after #N's last own comment. */
+async function dropUnits(s: Split): Promise<void> {
+	const n = s.state.issue.number;
+	const after = lastForgeRef(s.state.marked);
+	for (const u of s.plan.moved) await appendUnitPlan(s.w.ledger, n, { ...movedPlan(u), dropped: true }, after === undefined ? {} : { after });
 }
 
 /** A versioned write of `edit(body)` on issue `n`; throws when the body changed. */
@@ -82,6 +97,7 @@ async function linkInitiative(s: Split, m: number, done: string[]): Promise<void
 	const entry = { number: m, name: s.into, depends: s.plan.dependsOnN ? [n] : [] };
 	if (s.initiative !== undefined) {
 		await writeBody(s, s.initiative, (body) => insertChangeAfter(body, n, entry));
+		await refreshInitiativeNote(s.w.forge, s.initiative);
 		done.push(`added #${m} to initiative #${s.initiative}`);
 		return;
 	}
@@ -90,6 +106,7 @@ async function linkInitiative(s: Split, m: number, done: string[]): Promise<void
 	const own = { number: n, name: s.state.issue.title, depends: dependencyNumbers({ issue: s.state.issue, change: s.state.change }) };
 	const body = appendChange(appendChange(initiativeBody(`Split of #${n} ${s.state.issue.title}`, caps), own), entry);
 	const t = (await s.w.forge.createIssue({ title: `${s.state.issue.title}${SPLIT_SUFFIX}`, body, labels: [LABEL_INITIATIVE] })).number;
+	await refreshInitiativeNote(s.w.forge, t);
 	done.push(`created initiative #${t}`);
 	for (const k of [n, m]) {
 		await writeBody(s, k, (b) => setHeaderLine(b, "Initiative", `#${t}`));
@@ -108,12 +125,17 @@ async function applyAfterCreate(s: Split, m: number): Promise<Applied> {
 	const ids = s.plan.moved.map((u) => u.id).join(", ");
 	const done = [`created #${m} ${s.into}`];
 	const steps: { label: string; run: () => Promise<void> }[] = [
+		{ label: `append ${ids} to the ledger of #${m}`, run: async () => (await moveUnits(s, m), void done.push(`appended ${ids} to the ledger of #${m}`)) },
 		{
 			label: `remove ${ids} from #${n}`,
 			run: async () => {
-				const written = await s.w.forge.updateIssueBody(n, s.plan.keptBody, s.version);
-				if (written.status === "conflict") throw new Error(`#${n} changed since the split was planned (${written.changed.join(", ")})`);
-				done.push(`removed ${ids} from #${n}`);
+				await dropUnits(s);
+				done.push(`dropped ${ids} from the ledger of #${n}`);
+				if (s.plan.keptBody !== s.body) {
+					const written = await s.w.forge.updateIssueBody(n, s.plan.keptBody, s.version);
+					if (written.status === "conflict") throw new Error(`#${n} changed since the split was planned (${written.changed.join(", ")})`);
+				}
+				done.push(`wrote the Capabilities of #${n}`);
 			},
 		},
 		{ label: `post the stale comment and reopen the plan gate of #${n}`, run: async () => (await reopenPlan(s, m), void done.push(`reopened the plan gate of #${n}`)) },
@@ -149,16 +171,19 @@ export async function runChangeSplit(p: ChangeSplitParams, ctx: ToolCtx): Promis
 	const { state } = change;
 	if (state.issue.number !== p.issue) return refuse(`run it on the branch of #${p.issue}; the current change is #${state.issue.number}.`);
 	const read = await w.forge.getIssue(p.issue);
-	const current = readChange(read.body, []);
+	const legacy = legacyBodyRefusal(TOOL, read.body, p.issue);
+	if (legacy) return toolResult(legacy, {}, true);
+	const current = readChange(read.body, (await w.ledger.read(p.issue)).entries, state.marked);
 	const plan = planSplit(current, state, Array.isArray(p.units) ? p.units.map(String) : []);
 	if ("refused" in plan) return refuse(plan.refused);
 	const initiative = initiativeNumber(state.change);
-	const s: Split = { w, state: { ...state, change: current }, plan, into: p.into, version: read.version, ...(initiative === undefined ? {} : { initiative }) };
+	const s: Split = { w, state: { ...state, change: current }, plan, into: p.into, body: read.body, version: read.version, ...(initiative === undefined ? {} : { initiative }) };
 	const taken = await nameRefusal(s, plan.dependsOnN);
 	if (taken !== undefined) return refuse(taken);
 	const m = await createChange(s);
 	const out = await applyAfterCreate(s, m);
 	await afterForgeWrite(w.session, p.issue);
+	await afterStatusChange(w.session, p.issue);
 	const details = { number: m };
 	if (out.failure !== undefined) return toolResult(failureText(s, { ...out, failure: out.failure }), details, true);
 	return toolResult(withStep(w.session, `Split ${plan.moved.map((u) => u.id).join(", ")} of #${p.issue} into #${out.m} ${p.into} (shape): ${out.done.join("; ")}. The plan gate of #${p.issue} must be approved again.`), details);

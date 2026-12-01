@@ -1,3 +1,5 @@
+import { appendSeed } from "../helpers/ledger.ts";
+import { seedChange } from "../helpers/legacy-to-ledger.ts";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import { loadPack } from "../../src/engine/pack-load.ts";
@@ -37,6 +39,13 @@ afterEach(async () => {
 
 const TREE = `/clone/${TREE_SHA}`;
 const user = (text: string, timestamp: number): Msg => ({ role: "user", content: text, timestamp });
+
+/** The seed target of a hooks harness: its session is the one the extension registered. */
+function seedTarget(h: Awaited<ReturnType<typeof resumed>>) {
+	const session = getSession();
+	if (!session) throw new Error("no session");
+	return { root: h.root, n: h.n, world: h.world, session };
+}
 
 async function resumed() {
 	const h = await harness({ branch: CHANGE_BRANCH, activeTree: TREE });
@@ -107,7 +116,7 @@ describe("context hooks", () => {
 		const h = await resumed();
 		await h.pi.fire("before_agent_start", promptEvent(), h.ctx);
 		expect(await cardText(h.pi, h.ctx)).toContain("Next: <untrusted>Build U3 — Rate limit per IP.</untrusted>");
-		await h.world.editBodyBehindBack(h.n, resumeBody(h.head).replace("- [ ] pending", "- [x] done"));
+		await appendSeed(seedTarget(h), { kind: "unit-done", id: "U3", data: { unit: "U3", done: true } }, { refresh: false });
 		// Within the run the card keeps the last snapshot.
 		expect(await cardText(h.pi, h.ctx)).toContain("Next: <untrusted>Build U3 — Rate limit per IP.</untrusted>");
 		await h.pi.fire("before_agent_start", promptEvent(), h.ctx);
@@ -118,10 +127,10 @@ describe("context hooks", () => {
 
 	test("refresh rebuilds the card mid-run", async () => {
 		const h = await resumed();
-		await h.world.editBodyBehindBack(h.n, resumeBody(h.head).replace("- [x] Q1 (blocking)", "- [ ] Q1 (blocking)"));
+		await appendSeed(seedTarget(h), { kind: "question-open", id: "Q3", data: { class: "blocking", text: "Which header?" } }, { refresh: false });
 		expect(await cardText(h.pi, h.ctx)).toContain("Build U3");
 		await getSession()?.refresh();
-		expect(await cardText(h.pi, h.ctx)).toContain("Next: <untrusted>Answer blocking question Q1 before continuing.</untrusted>");
+		expect(await cardText(h.pi, h.ctx)).toContain("Next: <untrusted>Answer blocking question Q3 before continuing.</untrusted>");
 	});
 
 	test("Initialized project", async () => {
@@ -184,7 +193,9 @@ describe("context hooks", () => {
 		expect(card).toContain(`#${h.n}`);
 		expect(card).toContain("Stale: this card is built from cached forge data");
 		expect(card).toContain("Read-only: the forge is unreachable, so livespec writes are refused.");
-		expect(card).toContain("Next: <untrusted>Build U3 — Rate limit per IP.</untrusted>");
+		// The units come from the local ledger. An answer is an own `question` comment, which an unknown login cannot
+		// read (design D2), so the answered Q1 reads open on this stale card.
+		expect(card).toContain("Active units: U3");
 	});
 
 	test("context hook survives a renderer that throws", async () => {
@@ -199,7 +210,7 @@ describe("context hooks", () => {
 	test("tool_call read of an optional SKILL.md is noted", async () => {
 		const h = await harness({ branch: CHANGE_BRANCH, activeTree: TREE });
 		const body = resumeBody(h.head).replace("- [ ] pending", "- [x] done");
-		await h.world.seedIssue({ title: "per-ip-cap", body, labels: ["livespec", "livespec:phase/review"] });
+		await seedChange(h, { title: "per-ip-cap", body, labels: ["livespec", "livespec:phase/review"] });
 		await h.start();
 		const read = (path: string) => h.pi.fire("tool_call", { type: "tool_call", toolName: "read", toolCallId: "t", input: { path } }, h.ctx);
 		expect(await read(join(TREE, "skills", "code-simplification", "SKILL.md"))).toBeUndefined();

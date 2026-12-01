@@ -8,7 +8,8 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "vitest";
-import { parseChange, type Unit } from "../../src/core/change.ts";
+import type { Unit } from "../../src/core/change.ts";
+import { readChange } from "../../src/core/read-change.ts";
 import { unitDigest } from "../../src/core/digest.ts";
 import { isLedgerKind } from "../../src/core/record-kinds.ts";
 import { type MarkedComment, filterMarked, writeMarked } from "../../src/forge/markers.ts";
@@ -98,6 +99,8 @@ export type UnitHarness = ToolHarness & {
 	sleeping(): boolean;
 	runs(): number;
 	writes: BodyWrites;
+	/** The `unit-done` appends the session tried (`calls`) and made (`written`). */
+	dones: BodyWrites;
 	start(unit: string, signal?: AbortSignal): ReturnType<ToolHarness["call"]>;
 	finish(unit: string, signal?: AbortSignal): ReturnType<ToolHarness["call"]>;
 	/**
@@ -115,6 +118,10 @@ export type UnitHarness = ToolHarness & {
 	units(): Promise<Unit[]>;
 	/** Appends a ledger kind to the ledger (anchored after the last own comment), else posts an own marked comment; then refreshes. */
 	seed(kind: string, id: string, data: unknown): Promise<void>;
+	/** A web edit of `unit`'s contract: a `unit-plan` entry with `edit` applied to each block line and no `amends`. */
+	editUnit(unit: string, edit: (line: string) => string): Promise<void>;
+	/** Marks `unit` done in the ledger, as `unit_finish` does. */
+	tick(unit: string): Promise<void>;
 };
 
 export type UnitHarnessOptions = {
@@ -126,6 +133,10 @@ export type UnitHarnessOptions = {
 	scripts?: Record<string, string>;
 	config?: string;
 	update?: UpdateScript;
+	/** Scripts the session's `unit-done` appends by 1-based call number: "throw" fails the append, as a crash would. */
+	done?: UpdateScript;
+	/** Seeds the body in the old format, `## Units` included. */
+	legacy?: boolean;
 	/** Scripted dialogs of the tool ctx (for tools that ask a human, such as `spec_stuck`). */
 	ui?: FakeUI;
 };
@@ -139,13 +150,23 @@ export async function unitHarness(o: UnitHarnessOptions): Promise<UnitHarness> {
 	const writes: BodyWrites = { calls: 0, written: 0 };
 	const options: ToolHarnessOptions = {
 		files,
-		change: { body: changeBody(o.units), draft: true },
+		change: { body: changeBody(o.units), draft: true, ...(o.legacy === true ? { legacy: true } : {}) },
 		locked: true,
 		forge: (world) => scriptedForge(world.forge, writes, o.update),
 		...(o.config !== undefined ? { config: o.config } : {}),
 		...(o.ui !== undefined ? { ui: o.ui } : {}),
 	};
 	const h = await toolHarness(options);
+	const dones: BodyWrites = { calls: 0, written: 0 };
+	const append = h.session.ledger.append.bind(h.session.ledger);
+	h.session.ledger.append = async (n, input) => {
+		if (input.kind !== "unit-done") return append(n, input);
+		dones.calls++;
+		if (o.done?.(dones.calls) === "throw") throw new Error("transport failed while appending unit-done");
+		const entry = await append(n, input);
+		dones.written++;
+		return entry;
+	};
 	const marked = async () => (await readOwnRecords(h.world.forge, h.session.ledger, h.n, { login: BOT_LOGIN })).records;
 	const seedRecord = async (kind: string, id: string, data: unknown) => {
 		if (!isLedgerKind(kind)) return void (await h.world.postComment(h.n, BOT_LOGIN, writeMarked(kind, id, data)));
@@ -158,6 +179,7 @@ export async function unitHarness(o: UnitHarnessOptions): Promise<UnitHarness> {
 		log,
 		sleeping: () => running(sleep.replaceAll(".", "\\.")),
 		writes,
+		dones,
 		runs: () => {
 			try {
 				return readFileSync(log, "utf8").split("\n").filter(Boolean).length;
@@ -178,10 +200,20 @@ export async function unitHarness(o: UnitHarnessOptions): Promise<UnitHarness> {
 		ofKind: async (kind) => (await marked()).filter((m) => m.kind === kind),
 		inLedger: async (kind) => (await marked()).filter((m) => m.kind === kind && m.source === "ledger"),
 		commentsOf: async (kind) => filterMarked(await h.world.forge.listComments(h.n), BOT_LOGIN).comments.filter((m) => m.kind === kind),
-		units: async () => parseChange(await h.world.bodyOf(h.n)).units,
+		units: async () => readChange(await h.world.bodyOf(h.n), (await h.session.ledger.read(h.n)).entries).units,
 		seed: async (kind, id, data) => {
 			await seedRecord(kind, id, data);
 			await h.session.comments?.invalidate(h.n);
+			await h.session.refresh();
+		},
+		editUnit: async (unit, edit) => {
+			const u = (await readChange(await h.world.bodyOf(h.n), (await h.session.ledger.read(h.n)).entries).units).find((x) => x.id === unit);
+			if (u === undefined) throw new Error(`no unit ${unit}`);
+			await seedRecord("unit-plan", unit, { unit, title: u.title, block: (u.block ?? []).slice(1).map(edit) });
+			await h.session.refresh();
+		},
+		tick: async (unit) => {
+			await seedRecord("unit-done", unit, { unit, done: true });
 			await h.session.refresh();
 		},
 	};

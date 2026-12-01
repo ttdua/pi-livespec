@@ -1,3 +1,4 @@
+import { isSeedRecord, seedChange } from "../helpers/legacy-to-ledger.ts";
 import { appendSeed } from "../helpers/ledger.ts";
 // The application-boundary `ask` of the decision seam: a rule that asks reaches
 // the human through the configured approver chain, and the answer (in session
@@ -48,7 +49,7 @@ type Change = ToolHarness & { n: number };
 async function change(o: { config: string; ui?: FakeUI; body?: (head: string) => string; phase?: string }): Promise<Change> {
 	const h = await toolHarness({ branch: CHANGE_BRANCH, config: o.config, ...(o.ui ? { ui: o.ui } : {}) });
 	const body = (o.body ?? resumeBody)(h.head);
-	const n = await h.world.seedIssue({ title: "per-ip-cap", body, labels: ["livespec", `livespec:phase/${o.phase ?? "build"}`] });
+	const n = await seedChange(h, { title: "per-ip-cap", body, labels: ["livespec", `livespec:phase/${o.phase ?? "build"}`] });
 	await h.session.refresh();
 	return { ...h, n };
 }
@@ -64,7 +65,7 @@ async function decidePick(h: Change, o: { facts?: unknown; digest?: string; prop
 
 /** Own forge comments merged with the ledger entries. */
 async function marked(h: Change): Promise<MarkedComment[]> {
-	return (await readOwnRecords(h.world.forge, h.session.ledger, h.n, { login: BOT_LOGIN })).records;
+	return (await readOwnRecords(h.world.forge, h.session.ledger, h.n, { login: BOT_LOGIN })).records.filter((m) => !isSeedRecord(m));
 }
 
 /** Forge comments only: a decision result is never one. */

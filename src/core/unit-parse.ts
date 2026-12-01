@@ -36,12 +36,9 @@ export function parseUnit(lines: Line[], start: number, end: number, withStatus 
 		depends: [],
 		fixes: [],
 		done: statusText.startsWith("- [x]"),
-		statusLine,
-		statusText,
-		startLine: start,
-		endLine: end,
 		raw: {},
 		source: "body",
+		block: lines.slice(start, statusLine === -1 ? end + 1 : statusLine).map((l) => l.text),
 	};
 	let list: "Done means" | "Scenarios" | undefined;
 	for (let i = start + 1; i <= end; i++) {

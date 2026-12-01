@@ -1,7 +1,7 @@
 // Tests of the build feedback round (pull-request-feedback "Build feedback round", design D7): routing to pending
 // units, check recovery and the routing question, through the real poll on a draft pull request.
 import { afterEach, describe, expect, test } from "vitest";
-import { parseChange } from "../../src/core/change.ts";
+import { ledgerChange } from "../helpers/legacy-to-ledger.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
 import { pollFeedback } from "../../src/ship/feedback-poll.ts";
 import { finishGateRefusal } from "../../src/subagents/finish-gate.ts";
@@ -99,12 +99,12 @@ describe("build feedback round", () => {
 		const [entry] = await prEntries(h);
 		expect(entry?.data.unit).toBeUndefined();
 		expect(entry?.data.findings).toEqual([expect.objectContaining({ scope: "needs-decision" })]);
-		const questions = parseChange(await h.world.bodyOf(h.n)).questions;
+		const questions = (await ledgerChange(h, h.n)).questions;
 		expect(questions).toHaveLength(1);
 		expect(questions[0]?.kind).toBe("non-blocking");
 		expect(questions[0]?.text).toContain(`finding:${findingKey(entry?.ref ?? "", 0)}`);
 		expect(await pollFeedback(h.session)).toEqual({ ingested: 0 });
-		expect(parseChange(await h.world.bodyOf(h.n)).questions).toHaveLength(1);
+		expect((await ledgerChange(h, h.n)).questions).toHaveLength(1);
 	});
 
 	test("Review comment on a done unit: the finding has no unit", async () => {
@@ -134,23 +134,24 @@ describe("build feedback round", () => {
 	test("I3: a question lost after the append is raised by the next poll, holding the comment text", async () => {
 		const h = await drafted();
 		await h.world.postComment(h.pr, "alice", "should the cap be per user?");
-		const real = h.world.forge.updateIssueBody.bind(h.world.forge);
+		// The question's `question-open` append fails, as a lost write would.
+		const real = h.session.ledger.append.bind(h.session.ledger);
 		let failing = true;
-		h.world.forge.updateIssueBody = async (...a: Parameters<typeof real>) => {
-			if (failing) throw new Error("body write failed");
-			return real(...a);
+		h.session.ledger.append = async (n, input) => {
+			if (failing && input.kind === "question-open") throw new Error("ledger append failed");
+			return real(n, input);
 		};
 		expect(await pollFeedback(h.session)).toEqual({ ingested: 1 });
 		expect(await prEntries(h)).toHaveLength(1);
-		expect(parseChange(await h.world.bodyOf(h.n)).questions).toHaveLength(0);
+		expect((await ledgerChange(h, h.n)).questions).toHaveLength(0);
 		failing = false;
 		expect(await pollFeedback(h.session)).toEqual({ ingested: 0 });
-		const questions = parseChange(await h.world.bodyOf(h.n)).questions;
+		const questions = (await ledgerChange(h, h.n)).questions;
 		expect(questions).toHaveLength(1);
 		expect(questions[0]?.text).toContain("should the cap be per user?");
 		expect(await prEntries(h)).toHaveLength(1);
 		expect(await pollFeedback(h.session)).toEqual({ ingested: 0 });
-		expect(parseChange(await h.world.bodyOf(h.n)).questions).toHaveLength(1);
+		expect((await ledgerChange(h, h.n)).questions).toHaveLength(1);
 	});
 
 	test("I4: a failing check is routed to the unit of a lane commit through the recorded lane merge", async () => {

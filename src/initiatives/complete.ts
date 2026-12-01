@@ -18,6 +18,7 @@ import { changeBody, dependsValue } from "../core/change-body.ts";
 import { type DraftDep, type DraftEntry, createOrder, draftCycle, existingDepends, type InitiativeDrafts, isInitiativeDrafts } from "./drafts.ts";
 import { readReferenced, TooManyDependencies } from "./propose-read.ts";
 import { initiativeNumber } from "./readiness.ts";
+import { refreshInitiativeNote } from "./status-note.ts";
 
 export const INITIATIVE_GATE = "initiative";
 export const INITIATIVE_TOOL = "initiative_propose";
@@ -107,7 +108,7 @@ function changesList(body: string, d: InitiativeDrafts, ordered: DraftEntry[], n
 	return out;
 }
 
-/** Step 4 as a pure edit of one existing change: its Initiative line (current change), Depends and Proposal. */
+/** Step 4 as a pure edit of one existing change: its Initiative line (current change), Depends and `## What changes`. */
 function changeEdit(body: string, e: DraftEntry, o: { t: number; current: boolean; num: Numbers }): string {
 	let out = o.current && initiativeNumber(parseChange(body)) !== o.t ? setHeaderLine(body, "Initiative", `#${o.t}`) : body;
 	if (e.depends !== undefined) out = setHeaderLine(out, "Depends", dependsValue(numbered(e.depends, o.num)));
@@ -126,6 +127,7 @@ export async function applyInitiative(run: Run, drafts: InitiativeDrafts, reques
 	const created = await createEntries(forge, t, ordered);
 	const num = numbersOf(created);
 	await writeBody(forge, t, (body) => changesList(body, drafts, ordered, num));
+	await refreshInitiativeNote(forge, t);
 	for (const e of ordered) {
 		if (e.number === undefined) continue;
 		await writeBody(forge, e.number, (body) => changeEdit(body, e, { t, current: e.number === drafts.current, num }));

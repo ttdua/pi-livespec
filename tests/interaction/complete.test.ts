@@ -7,10 +7,9 @@ import "../../src/deps/markers.ts";
 import "../../src/engine/comments-cache.ts";
 import { registerGate, registerGateEffect, registerGateValidator, resetGatesForTests } from "../../src/engine/gates.ts";
 import { hasMarked, postComment, type Run } from "../../src/interaction/complete-effects.ts";
-import { parseChange } from "../../src/core/change.ts";
 import { unitDigest } from "../../src/core/digest.ts";
-import { splitLines } from "../../src/core/lines.ts";
-import { renderUnit } from "../../src/core/unit-blocks.ts";
+import { renderUnit } from "../../src/core/unit-render.ts";
+import { readChange } from "../../src/core/read-change.ts";
 import { currentDecision, decisionComment, latestDecisions } from "../../src/decide/records.ts";
 import { advancePhase } from "../../src/engine/advance.ts";
 import { registerBuiltinChecks, runChecks } from "../../src/engine/checks.ts";
@@ -27,7 +26,8 @@ import { readChangeSnapshot } from "../../src/engine/snapshot.ts";
 import type { ChangeState } from "../../src/engine/state-types.ts";
 import { filterMarked, type MarkedComment, writeMarked } from "../../src/forge/markers.ts";
 import type { Forge } from "../../src/forge/types.ts";
-import { amendedBody } from "../../src/interaction/amend-body.ts";
+import { amendedUnits } from "../../src/interaction/amend-body.ts";
+import { legacyToLedger, questionResult, seedLedger } from "../helpers/legacy-to-ledger.ts";
 import type { AmendSnapshot, Answered, ApprovalRequest, RequestKind, RequestRecord, RequestSnapshot, Subject } from "../../src/interaction/approver.ts";
 import { type CompletionCtx, completeAnswer, finishApplying } from "../../src/interaction/complete.ts";
 import { createForgeApprover, postGate } from "../../src/interaction/forge.ts";
@@ -70,11 +70,24 @@ async function fixture(phase: string, edit?: (b: string) => string, opts: { crlf
 	commitAll(root, "spec");
 	const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
 	const world = new MemoryWorld();
-	const raw = bodyFor(base, edit);
-	const n = await world.seedIssue({ title: "per-ip-cap", body: opts.crlf ? raw.replace(/\n/g, "\r\n") : raw, labels: ["livespec", `livespec:phase/${phase}`] });
+	// The legacy fixture as a new body plus the ledger entries and answers that now hold its units and questions.
+	const seed = legacyToLedger(bodyFor(base, edit));
+	const n = await world.seedIssue({ title: "per-ip-cap", body: opts.crlf ? seed.body.replace(/\n/g, "\r\n") : seed.body, labels: ["livespec", `livespec:phase/${phase}`] });
+	await seedLedger(defaultGitExec, root, n, seed.entries);
+	for (const a of seed.answers) await world.postComment(n, BOT_LOGIN, questionResult(a.id, a.answer, a.cls));
 	const loaded = await loadPack(root);
 	if (!loaded.ok) throw new Error("pack");
 	return { root, base, head, world, n, pack: loaded.pack, git: createGit(root) };
+}
+
+/** The change read from the body and the ledger, as the snapshot reads it. */
+async function changeOf(f: Fixture) {
+	return readChange(await f.world.bodyOf(f.n), (await createLedger(defaultGitExec, f.root).read(f.n)).entries, await markedOf(f));
+}
+
+/** Marks `unit` done in the ledger, as `unit_finish` does. */
+async function seedDone(f: Fixture, unit: string): Promise<void> {
+	await appendEntry(defaultGitExec, f.root, f.n, { kind: "unit-done", id: unit, data: { unit, done: true } });
 }
 
 /** Own records of the change, with the comments of every gate surface read. */
@@ -138,7 +151,7 @@ function ofKind(marked: MarkedComment[], kind: string, id?: string): MarkedComme
 }
 
 async function seedClassification(f: Fixture): Promise<void> {
-	for (const u of parseChange(await f.world.bodyOf(f.n)).units) {
+	for (const u of (await changeOf(f)).units) {
 		const digest = unitDigest(u);
 		await appendEntry(defaultGitExec, f.root, f.n, decisionComment({ point: "tags", subject: u.id, digest, source: "rule", outcome: u.tags, reason: "rule" }));
 		await appendEntry(defaultGitExec, f.root, f.n, decisionComment({ point: "difficulty", subject: u.id, digest, source: "rule", outcome: u.difficulty, reason: "rule" }));
@@ -147,7 +160,7 @@ async function seedClassification(f: Fixture): Promise<void> {
 
 /** An approved plan gate locking the current units. */
 async function seedLock(f: Fixture): Promise<void> {
-	const locked = Object.fromEntries(parseChange(await f.world.bodyOf(f.n)).units.map((u) => [u.id, unitDigest(u)]));
+	const locked = Object.fromEntries((await changeOf(f)).units.map((u) => [u.id, unitDigest(u)]));
 	const data = { phase: "plan", outcome: "approved", notes: "", by: "alice", at: AT, adapter: "in-session", head_sha: f.head, waivers: [], locked };
 	await f.world.postComment(f.n, BOT_LOGIN, writeMarked("gate", "plan.self-1", data));
 }
@@ -180,7 +193,7 @@ describe("completion engine", () => {
 		const out = await completeAnswer(await ctxOf(f), record, answer());
 		expect(out.status).toBe("completed");
 		const gate = ofKind(await markedOf(f), "gate").at(-1)?.data as { locked: Record<string, string>; agent_skills: string };
-		const units = parseChange(await f.world.bodyOf(f.n)).units;
+		const units = (await changeOf(f)).units;
 		expect(gate.locked).toEqual({ U1: unitDigest(units[0]!), U3: unitDigest(units[1]!) });
 		expect(gate.agent_skills).toBe(AGENT_SKILLS);
 	});
@@ -311,11 +324,11 @@ describe("completion engine", () => {
 	test("Crash while applying", async () => {
 		const f = await fixture("build");
 		await seedLock(f);
-		const before = await f.world.bodyOf(f.n);
-		const u3 = parseChange(before).units[1]!;
+		const before = (await changeOf(f)).units;
+		const u3 = before[1]!;
 		const lines = renderUnit({ id: "U3", title: u3.title, covers: u3.covers, difficulty: "medium", tags: ["security", "api"], files: u3.files, done_means: u3.doneMeans, scenarios: u3.scenarios, depends: ["U1"], verify: "npm test -- ratelimit-v2" });
 		const snapshot: AmendSnapshot = { action: "edit", unit: "U3", oldDigest: unitDigest(u3), oldDone: false, lines, records: [] };
-		const newDigest = unitDigest(parseChange(amendedBody(before, snapshot)).units[1]!);
+		const newDigest = unitDigest(amendedUnits(before, snapshot)[1]!);
 		snapshot.records = [
 			{ point: "tags", subject: "U3", digest: newDigest, source: "rule", outcome: ["security", "api"], reason: "rule" },
 			{ point: "difficulty", subject: "U3", digest: newDigest, source: "rule", outcome: "medium", reason: "rule" },
@@ -323,7 +336,7 @@ describe("completion engine", () => {
 		const record = await prepare(f, "gate", "amend:1", snapshot);
 		const crashing = failingOnce(f.world.forge, commentOfKind("amendment"));
 		await expect(completeAnswer(await ctxOf(f, crashing), record, answer())).rejects.toThrow("injected");
-		expect(parseChange(await f.world.bodyOf(f.n)).units[1]?.verify).toBe("npm test -- ratelimit-v2");
+		expect((await changeOf(f)).units[1]?.verify).toBe("npm test -- ratelimit-v2");
 
 		const finished = await finishApplying(await ctxOf(f));
 		expect(finished.errors).toEqual([]);
@@ -334,17 +347,17 @@ describe("completion engine", () => {
 		expect(amendments[0]?.data).toMatchObject({ action: "edit", unit: "U3", old: unitDigest(u3), new: newDigest, outcome: "approved" });
 		expect((amendments[0]?.data as { superseded?: boolean }).superseded).toBeUndefined();
 		expect(ofKind(marked, "decision")).toHaveLength(2);
-		expect(deriveLocks(parseChange(await f.world.bodyOf(f.n)), marked).frozen).toEqual([]);
+		expect(deriveLocks(await changeOf(f), marked).frozen).toEqual([]);
 	});
 
 	test("amendment retry keeps its override current", async () => {
 		const f = await fixture("build");
 		await seedLock(f);
-		const before = await f.world.bodyOf(f.n);
-		const u3 = parseChange(before).units[1]!;
+		const before = (await changeOf(f)).units;
+		const u3 = before[1]!;
 		const lines = renderUnit({ id: "U3", title: u3.title, covers: u3.covers, difficulty: "medium", tags: ["security", "api"], files: u3.files, done_means: u3.doneMeans, scenarios: u3.scenarios, depends: ["U1"], verify: "npm test -- ratelimit-v2" });
 		const snapshot: AmendSnapshot = { action: "edit", unit: "U3", oldDigest: unitDigest(u3), oldDone: false, lines, records: [] };
-		const newDigest = unitDigest(parseChange(amendedBody(before, snapshot)).units[1]!);
+		const newDigest = unitDigest(amendedUnits(before, snapshot)[1]!);
 		snapshot.records = [{ point: "difficulty", subject: "U3", digest: newDigest, source: "rule", outcome: "medium", reason: "rule" }];
 		const record = await prepare(f, "gate", "amend:1", snapshot);
 		const crashing = failingOnce(f.world.forge, commentOfKind("amendment"));
@@ -359,35 +372,34 @@ describe("completion engine", () => {
 	test("Unit finished while the drop was pending", async () => {
 		const f = await fixture("build");
 		await seedLock(f);
-		const u3 = parseChange(await f.world.bodyOf(f.n)).units[1]!;
+		const u3 = (await changeOf(f)).units[1]!;
 		const record = await prepare(f, "gate", "amend:1", { action: "drop", unit: "U3", oldDigest: unitDigest(u3), oldDone: false, records: [] });
 		const approver = createForgeApprover(f.world.forge, createLedger(defaultGitExec, f.root), f.n);
 		await approver.request(envelope(record));
-		await f.world.editBodyBehindBack(f.n, u3Done(await f.world.bodyOf(f.n)));
+		await seedDone(f, "U3");
 		await f.world.setPermission("alice", "write");
 		await f.world.postComment(f.n, "alice", "/livespec approve");
 		const polled = await matchedAnswer(f.world.forge, f.n, record.id);
 		if (!polled) throw new Error("not answered");
 		const out = await completeAnswer(await ctxOf(f), record, polled);
 		expect(out.status).toBe("superseded");
-		const body = await f.world.bodyOf(f.n);
-		expect(parseChange(body).units.map((u) => u.id)).toEqual(["U1", "U3"]);
+		const change = await changeOf(f);
+		expect(change.units.map((u) => u.id)).toEqual(["U1", "U3"]);
 		const marked = await markedOf(f);
 		expect((ofKind(marked, "amendment")[0]?.data as { superseded?: boolean }).superseded).toBe(true);
-		expect(Object.keys(deriveLocks(parseChange(body), marked).locked ?? {})).toEqual(["U1", "U3"]);
+		expect(Object.keys(deriveLocks(change, marked).locked ?? {})).toEqual(["U1", "U3"]);
 	});
 
 	test("Unit id taken while the add was pending", async () => {
 		const f = await fixture("build");
 		await seedLock(f);
-		const before = await f.world.bodyOf(f.n);
 		const lines = renderUnit({ id: "U4", title: "Burst", covers: [REQUIREMENT], difficulty: "low", tags: [], files: ["src/b.ts"], done_means: [{ label: "b", text: "burst" }], scenarios: [{ label: "b", ref: "test/ratelimit.test.ts › rejects 101st request" }], depends: [], verify: "npm test" });
 		const record = await prepare(f, "gate", "amend:1", { action: "add", unit: "U4", lines, records: [] });
 		const other = renderUnit({ id: "U4", title: "Other", covers: [REQUIREMENT], difficulty: "low", tags: [], files: ["src/o.ts"], done_means: [{ label: "o", text: "other" }], scenarios: [{ label: "o", ref: "test/ratelimit.test.ts › rejects 101st request" }], depends: [], verify: "npm test" });
-		await f.world.editBodyBehindBack(f.n, amendedBody(before, { action: "add", unit: "U4", lines: other, records: [] }));
+		await appendEntry(defaultGitExec, f.root, f.n, { kind: "unit-plan", id: "U4", data: { unit: "U4", title: "Other", block: other.slice(1) } });
 		const out = await completeAnswer(await ctxOf(f), record, answer());
-		expect(out.result).toContain(`${untrusted("U4")} is already in the body`);
-		const units = parseChange(await f.world.bodyOf(f.n)).units;
+		expect(out.result).toContain(`${untrusted("U4")} is already a unit of the plan`);
+		const units = (await changeOf(f)).units;
 		expect(units.find((u) => u.id === "U4")?.title).toBe("Other");
 	});
 
@@ -408,15 +420,16 @@ describe("completion engine", () => {
 		const f = await fixture("define", q1Open);
 		const record = await prepare(f, "question", "question:Q1", { id: "Q1", text: "header?" });
 		await completeAnswer(await ctxOf(f), record, answer({ answer: "X-Forwarded-For" }));
-		expect(ofKind((await stateOf(f)).state.marked, "question")[0]?.data).toMatchObject({ class: "blocking", answer: "X-Forwarded-For" });
-		expect(await f.world.bodyOf(f.n)).toContain("- [x] Q1 (blocking): ");
+		expect(ofKind((await stateOf(f)).state.marked, "question").find((m) => m.id.startsWith("Q1."))?.data).toMatchObject({ class: "blocking", answer: "X-Forwarded-For" });
+		expect((await changeOf(f)).questions.find((q) => q.id === "Q1")).toMatchObject({ checked: true, answer: "X-Forwarded-For" });
+		expect(await f.world.bodyOf(f.n)).not.toContain("## Questions");
 	});
 
 	test("an old answer that stored a questionClass still completes with it", async () => {
 		const f = await fixture("define", q1Open);
 		const record = await prepare(f, "question", "question:Q1", { id: "Q1", text: "header?" });
 		await completeAnswer(await ctxOf(f), record, answer({ answer: "X-Forwarded-For", questionClass: "non-blocking" }));
-		expect(ofKind((await stateOf(f)).state.marked, "question")[0]?.data).toMatchObject({ class: "non-blocking" });
+		expect(ofKind((await stateOf(f)).state.marked, "question").find((m) => m.id.startsWith("Q1."))?.data).toMatchObject({ class: "non-blocking" });
 	});
 
 	test("A stored snapshot that still carries requirements completes", async () => {
@@ -424,7 +437,7 @@ describe("completion engine", () => {
 		const legacy = { id: "Q1", text: "header?", requirements: [REQUIREMENT] } as unknown as RequestSnapshot;
 		const record = await prepare(f, "question", "question:Q1", legacy);
 		await completeAnswer(await ctxOf(f), record, answer({ answer: "X-Forwarded-For" }));
-		expect(ofKind((await stateOf(f)).state.marked, "question")).toHaveLength(1);
+		expect(ofKind((await stateOf(f)).state.marked, "question").filter((m) => m.id.startsWith("Q1."))).toHaveLength(1);
 	});
 
 	test("Override recorded", async () => {
@@ -432,22 +445,25 @@ describe("completion engine", () => {
 		await seedClassification(f);
 		const record = await prepare(f, "gate", "gate:plan", gateSnapshot("plan"));
 		await completeAnswer(await ctxOf(f), record, answer({ overrides: [{ unit: "U3", difficulty: "high" }] }));
-		expect(parseChange(await f.world.bodyOf(f.n)).units[1]?.difficulty).toBe("high");
+		expect((await changeOf(f)).units[1]?.difficulty).toBe("high");
 		const latest = latestDecisions(await markedOf(f)).get("difficulty.U3");
 		expect(latest).toMatchObject({ source: "human", outcome: "high", overridden_by: { by: "alice", from: "medium" } });
 	});
 
-	test("override keeps other lines byte-identical", async () => {
+	test("Override recorded: a unit-plan entry with the new difficulty, the same block otherwise, and the body unchanged", async () => {
 		const f = await fixture("plan", undefined, { crlf: true });
 		await seedClassification(f);
-		const before = splitLines(await f.world.bodyOf(f.n));
+		const before = await f.world.bodyOf(f.n);
+		const old = (await changeOf(f)).units[1]!;
 		const record = await prepare(f, "gate", "gate:plan", gateSnapshot("plan"));
 		await completeAnswer(await ctxOf(f), record, answer({ overrides: [{ unit: "U3", difficulty: "high" }] }));
-		const after = splitLines(await f.world.bodyOf(f.n));
-		expect(after).toHaveLength(before.length);
-		const changed = after.flatMap((l, i) => (l.text === before[i]?.text && l.eol === before[i]?.eol ? [] : [i]));
-		expect(changed).toHaveLength(1);
-		expect(after[changed[0]!]).toEqual({ text: "Difficulty: high", eol: "\r\n" });
+		expect(await f.world.bodyOf(f.n)).toBe(before);
+		const plans = (await createLedger(defaultGitExec, f.root).read(f.n)).entries.filter((e) => e.kind === "unit-plan" && e.id === "U3");
+		expect(plans).toHaveLength(2);
+		const latest = plans.at(-1)?.data as { difficulty: string; block: string[]; amends: string };
+		expect(latest).toMatchObject({ difficulty: "high", amends: record.id });
+		expect(latest.block).toEqual((old.block ?? []).slice(1).map((l) => (l.startsWith("Difficulty:") ? "Difficulty: high" : l)));
+		expect(unitDigest((await changeOf(f)).units[1]!)).toBe(unitDigest(old));
 	});
 
 	test("Choice recorded", async () => {
@@ -478,9 +494,11 @@ describe("completion engine", () => {
 		const f = await fixture("plan");
 		await seedClassification(f);
 		const record = await prepare(f, "gate", "gate:plan", gateSnapshot("plan"));
-		const crashing = failingOnce(createLedger(defaultGitExec, f.root), (op) => op === "append");
+		// The second append: the override's unit-plan entry lands, its decision record does not.
+		let appends = 0;
+		const crashing = failingOnce(createLedger(defaultGitExec, f.root), (op) => op === "append" && ++appends === 2);
 		await expect(completeAnswer(await ctxOf(f, f.world.forge, crashing), record, answer({ overrides: [{ unit: "U3", difficulty: "high" }] }))).rejects.toThrow("injected");
-		expect(parseChange(await f.world.bodyOf(f.n)).units[1]?.difficulty).toBe("high");
+		expect((await changeOf(f)).units[1]?.difficulty).toBe("high");
 
 		expect((await finishApplying(await ctxOf(f))).errors).toEqual([]);
 		const marked = await markedOf(f);
@@ -695,10 +713,8 @@ describe("completion engine", () => {
 		expect(out.result).toContain(`Answer: ${untrusted("use X-Real-IP")}`);
 	});
 
-	const STEPS: [name: string, failsOn: (op: string, args: unknown[]) => boolean][] = [
-		["body write", (op) => op === "updateIssueBody"],
-		["result comment", commentOfKind("question")],
-	];
+	// An answer writes no body (questions-and-stuck "Question answers"): the result comment is its only step.
+	const STEPS: [name: string, failsOn: (op: string, args: unknown[]) => boolean][] = [["result comment", commentOfKind("question")]];
 
 	test.each(STEPS)("completion resumes after each failing step (%s)", async (_name, failsOn) => {
 		const f = await fixture("build", (b) => u3Done(q1Open(b)));
@@ -710,7 +726,7 @@ describe("completion engine", () => {
 		expect(finished.errors).toEqual([]);
 		const { state } = await stateOf(f);
 		expect(ofKind(state.marked, "stale")).toHaveLength(0);
-		expect(ofKind(state.marked, "question")).toHaveLength(1);
+		expect(ofKind(state.marked, "question").filter((m) => m.id.startsWith("Q1."))).toHaveLength(1);
 		expect(state.issue.labels.filter((l) => l.startsWith("livespec:phase/"))).toEqual(["livespec:phase/build"]);
 		expect(readRequests(state.marked).applying).toEqual([]);
 		expect(await finishApplying(await ctxOf(f))).toEqual({ finished: [], errors: [] });
@@ -790,7 +806,7 @@ describe("named gate seam", () => {
 		registerGate("new-dependency", { checks: [], proposer: "new_dependency" });
 		await writeIn(f.root, "src/lane.ts", "wip\n");
 		const record = await prepare(f, "gate", "gate:new-dependency", gateSnapshot("new-dependency"));
-		await f.world.editBodyBehindBack(f.n, u3Done(await f.world.bodyOf(f.n)));
+		await seedDone(f, "U3");
 		commitAll(f.root, "unit done");
 		await writeIn(f.root, "src/more.ts", "wip\n");
 		const out = await completeAnswer(await ctxOf(f), record, answer());
@@ -991,7 +1007,7 @@ describe("prose gate completion", () => {
 		const record = await prepare(f, "gate", "gate:plan", { ...gateSnapshot("plan"), requirements, requirement_scope: ["rate-limit"] });
 		await postProse(f, record);
 		await completeAnswer(await ctxOf(f), record, answer());
-		const units = parseChange(await f.world.bodyOf(f.n)).units;
+		const units = (await changeOf(f)).units;
 		expect((await gateEntries(f, "gate-result"))[0]?.data).toMatchObject({ locked: { U1: unitDigest(units[0]!), U3: unitDigest(units[1]!) }, agent_skills: AGENT_SKILLS, requirements, requirement_scope: ["rate-limit"] });
 		expect(validApproval((await stateOf(f)).state.lock.gates.plan)).toBe(true);
 	});

@@ -7,6 +7,7 @@ import { setHeaderLine } from "../core/sections.ts";
 import { parkedRecord } from "../engine/parked.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import type { MarkedComment } from "../forge/markers.ts";
+import type { UnitPlanData } from "../ledger/records.ts";
 import { openRequestFor } from "../interaction/requests.ts";
 import { openLanes } from "../subagents/state.ts";
 
@@ -14,6 +15,7 @@ export type Capabilities = { new: string[]; modified: string[] };
 
 export type SplitPlan = {
 	moved: Unit[];
+	/** #N's body with the kept Capabilities; the moved units leave #N's ledger as `dropped` entries. */
 	keptBody: string;
 	newCapabilities: Capabilities;
 	keptCapabilities: Capabilities;
@@ -91,15 +93,9 @@ function partition(declared: Capabilities, moved: Unit[], kept: Unit[]): { newCa
 
 export const capabilitiesValue = (c: Capabilities): string => `new [${c.new.join(", ")}], modified [${c.modified.join(", ")}]`;
 
-/** The body without the moved blocks, each with the blank line that separated it, and with the kept Capabilities. */
-function keptBodyOf(change: Change, moved: Unit[], caps: Capabilities): string {
-	const drop = new Set<number>();
-	for (const u of moved) {
-		for (let i = u.startLine; i <= u.endLine; i++) drop.add(i);
-		if (change.lines[u.startLine - 1]?.text.trim() === "") drop.add(u.startLine - 1);
-	}
-	const body = joinLines(change.lines.filter((_, i) => !drop.has(i)));
-	return setHeaderLine(body, "Capabilities", capabilitiesValue(caps));
+/** The body with the kept Capabilities. */
+function keptBodyOf(change: Change, caps: Capabilities): string {
+	return setHeaderLine(joinLines(change.lines), "Capabilities", capabilitiesValue(caps));
 }
 
 /** The split of `units` out of `change`, or why it is refused; nothing is written. */
@@ -117,16 +113,20 @@ export function planSplit(change: Change, state: ChangeState, units: string[]): 
 	const keptIds = new Set(kept.map((u) => u.id));
 	return {
 		moved,
-		keptBody: keptBodyOf(change, moved, keptCapabilities),
+		keptBody: keptBodyOf(change, keptCapabilities),
 		newCapabilities,
 		keptCapabilities,
 		dependsOnN: moved.some((u) => u.depends.some((d) => keptIds.has(d))),
 	};
 }
 
-/** The moved block lines of `change`, heading to status line, with the status reset to pending. */
-export function pendingBlock(change: Change, unit: Unit): string[] {
-	const lines = change.lines.slice(unit.startLine, unit.endLine + 1).map((l) => l.text);
-	if (unit.statusLine >= 0) lines[unit.statusLine - unit.startLine] = "- [ ] pending";
-	return lines;
+/** The `unit-plan` data of a moved unit: its field lines, for the new change's ledger (not done there). */
+export function movedPlan(unit: Unit): UnitPlanData {
+	return {
+		unit: unit.id,
+		title: unit.title,
+		...(unit.difficulty === undefined ? {} : { difficulty: unit.difficulty }),
+		...(unit.tags === undefined ? {} : { tags: unit.tags }),
+		block: (unit.block ?? []).slice(1),
+	};
 }
