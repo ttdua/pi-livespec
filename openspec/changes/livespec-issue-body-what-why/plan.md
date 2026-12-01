@@ -16,8 +16,8 @@
 | Name | new / modified | Shape | public |
 |---|---|---|---|
 | `LedgerKind` | modified | adds `"unit-plan" \| "unit-done" \| "question-open"` (12 kinds) | no |
-| `unit-plan` data | new | `{ title: string; difficulty?: string; tags?: string[]; block: string[]; dropped?: true; amends?: string }`, entry id `<U>`, file `units/<U>.yaml`; `block` = body lines after the heading and before the status line, every field line included; no digest stored | no |
-| `unit-done` data | new | `{ done: boolean }`, entry id `<U>`, file `units/<U>.yaml` | no |
+| `unit-plan` data | new | `{ unit: string; title: string; difficulty?: string; tags?: string[]; block: string[]; dropped?: true; amends?: string }`, entry id `<U>` and `unit` equals it, file `units/<U>.yaml`; `block` = body lines after the heading and before the status line, every field line included; no digest stored | no |
+| `unit-done` data | new | `{ unit: string; done: boolean }`, entry id `<U>` and `unit` equals it, file `units/<U>.yaml` | no |
 | `question-open` data | new | `{ class: "blocking" \| "non-blocking"; text: string }`, entry id `Q<n>`, file `questions.jsonl`; latest entry per id wins | no |
 | `latestUnitPlans(entries)` / `unitDoneState(entries)` / `latestQuestions(entries)` | new | `Map<string, UnitPlanData>` / `Map<string, boolean>` / `Map<string, QuestionOpenData>` in `src/ledger/records.ts` | no |
 | `unitFromBlock(id: string, title: string, block: string[]): Unit` | new | `src/core/unit-parse.ts`, wraps the existing field parser moved from `change.ts` | no |
