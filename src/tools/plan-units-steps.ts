@@ -4,6 +4,7 @@
 
 import { formatResults } from "../commands/validate.ts";
 import { parseChange } from "../core/change.ts";
+import { readChange } from "../core/read-change.ts";
 import { messageOf } from "../core/messages.ts";
 import type { Result } from "../core/result.ts";
 import { replaceSection, sectionText, setHeaderLine } from "../core/sections.ts";
@@ -73,7 +74,7 @@ export function renderUnitsSection(units: RenderableUnit[]): string {
 /** The body with the rendered units, or the LS-02 unit validator errors that refuse it. */
 export function validatePlan(body: string, units: RenderableUnit[]): { ok: true; body: string } | { ok: false; message: string } {
 	const next = replaceSection(body, UNITS, renderUnitsSection(units));
-	const change = parseChange(next);
+	const change = readChange(next, []);
 	const errors: Result[] = [...validateUnits(change), ...checkDoneMapsScenarios(change)].filter((r) => r.severity === "error");
 	if (errors.length === 0) return { ok: true, body: next };
 	return { ok: false, message: `plan_units refused: the units are invalid, so nothing was merged or written.\n${formatResults(errors)}` };

@@ -41,6 +41,7 @@ export function parseUnit(lines: Line[], start: number, end: number, withStatus 
 		startLine: start,
 		endLine: end,
 		raw: {},
+		source: "body",
 	};
 	let list: "Done means" | "Scenarios" | undefined;
 	for (let i = start + 1; i <= end; i++) {
@@ -100,5 +101,5 @@ function applyField(unit: Unit, name: string, value: string): void {
 /** The `Unit` of a `unit-plan` entry: `block` is the body lines after the heading, no status line. */
 export function unitFromBlock(id: string, title: string, block: string[]): Unit {
 	const lines: Line[] = [`### ${id} — ${title}`, ...block].map((text) => ({ text, eol: "\n" }));
-	return parseUnit(lines, 0, lines.length - 1, false);
+	return { ...parseUnit(lines, 0, lines.length - 1, false), source: "ledger" };
 }

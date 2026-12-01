@@ -22,7 +22,7 @@
 | `latestUnitPlans(entries)` / `unitDoneState(entries)` / `latestQuestions(entries)` | new | `Map<string, UnitPlanData>` / `Map<string, boolean>` / `Map<string, QuestionOpenData>` in `src/ledger/records.ts` | no |
 | `unitFromBlock(id: string, title: string, block: string[]): Unit` | new | `src/core/unit-parse.ts`, wraps the existing field parser moved from `change.ts` | no |
 | `readChange(body: string, entries: LedgerEntry[], records?: MarkedComment[]): Change` | new | `src/core/read-change.ts`; same `Change` as `parseChange`; units/questions from entries, legacy fallback when body has blocks and the ledger has none. `records` (own marked records, default none) added in Task 4: "answered" comes from own `question` result comments, which are not ledger entries (D2) | no |
-| `Unit` | modified | keeps `raw` and parsed fields; removes `statusLine`, `statusText`, `startLine`, `endLine` in Task 5 step 5 only | no |
+| `Unit` | modified | adds optional `source: "body" \| "ledger"` (Task 4 fix round 1: lets `units-format` read a ledger unit's own `block` and skip the status-line check); keeps `raw` and parsed fields; removes `statusLine`, `statusText`, `startLine`, `endLine` in Task 5 step 5 only | no |
 | status region | new | `<!-- livespec:status -->` … `<!-- /livespec:status -->` after the ownership lines, before the first `##` | yes (issue format) |
 | `StatusFacts` | new | `{ phase: string; unitsDone?: number; unitsTotal?: number; pr?: { number: number; url: string }; next: string; closed?: boolean }` | no |
 | `refreshStatus(forge: Forge, issue: number, snapshot: ChangeState): Promise<void>` / `statusFacts(snapshot: ChangeState): StatusFacts` | new | `src/core/status-refresh.ts`; builds the facts and writes the note | no |

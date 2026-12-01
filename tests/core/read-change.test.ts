@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { parseChange } from "../../src/core/change.ts";
 import { unitDigest } from "../../src/core/digest.ts";
+import { isLegacyBody } from "../../src/core/legacy-body.ts";
 import { readChange, unitLines, unitsText } from "../../src/core/read-change.ts";
 import { FIXTURE_BODY } from "../helpers/change-state.ts";
 import { entry, FIXTURE_ENTRIES, ledgerFixtureChange, NEW_BODY, questionAnswer, questionOpen, unitDone, unitPlan } from "../helpers/ledger-change.ts";
@@ -61,5 +62,38 @@ describe("readChange", () => {
 		expect(unitsText(c)).toContain("### U3 — Rate limit per IP\nCovers: rate-limit/Requirement: Per-IP cap");
 		const legacy = parseChange(FIXTURE_BODY);
 		expect(unitLines(legacy, legacy.units[0]!).at(-1)).toBe("- [x] done");
+	});
+});
+
+describe("readChange on a half-migrated legacy body", () => {
+	test("a unit-plan for U1 only keeps U2.. from the body and replaces U1", () => {
+		const c = readChange(FIXTURE_BODY, [unitPlan("U1", { title: "Request context v2" })]);
+		expect(c.units.map((u) => [u.id, u.title, u.done])).toEqual([["U1", "Request context v2", true], ["U3", "Rate limit per IP", false]]);
+		expect(c.units[0]!.source).toBe("ledger");
+		expect(c.units[1]!.source).toBe("body");
+	});
+
+	test("unit-plan entries only keep the body questions", () => {
+		const c = readChange(FIXTURE_BODY, [unitPlan("U1"), unitPlan("U3")]);
+		expect(c.questions).toEqual(parseChange(FIXTURE_BODY).questions);
+		expect(c.questions.length).toBeGreaterThan(0);
+	});
+
+	test("a question-open entry replaces the class and text of the body question", () => {
+		const c = readChange(FIXTURE_BODY, [questionOpen("Q1", "non-blocking", "new text")]);
+		expect(c.questions.find((q) => q.id === "Q1")).toMatchObject({ kind: "non-blocking", text: "new text" });
+		expect(c.units.map((u) => u.id)).toEqual(["U1", "U3"]);
+	});
+
+	test("a dropped entry removes a body unit; the others stay", () => {
+		const c = readChange(FIXTURE_BODY, [entry("unit-plan", "U3", { unit: "U3", title: "x", block: [], dropped: true })]);
+		expect(c.units.map((u) => u.id)).toEqual(["U1"]);
+	});
+
+	test("a new body ignores body blocks", () => {
+		const withBlocks = `${NEW_BODY}\n## Units\n\n${parseChange(FIXTURE_BODY).lines.map((l) => l.text).join("\n")}\n`;
+		expect(isLegacyBody(NEW_BODY)).toBe(false);
+		expect(readChange(NEW_BODY, [unitPlan("U1")]).units.map((u) => u.id)).toEqual(["U1"]);
+		expect(readChange(withBlocks, [unitPlan("U1")]).units.length).toBeGreaterThan(0);
 	});
 });

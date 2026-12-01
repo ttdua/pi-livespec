@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseChange } from "../../src/core/change.ts";
 import { checkDoneMapsScenarios, validateUnits } from "../../src/core/validate-units.ts";
-
+import { readChange } from "../../src/core/read-change.ts";
+import { fixtureBlock, ledgerFixtureChange, NEW_BODY, unitPlan } from "../helpers/ledger-change.ts";
 const fixture = readFileSync("tests/fixtures/change-body.md", "utf8");
 const U3 = fixture.slice(fixture.indexOf("### U3"), fixture.indexOf("## Durable docs"));
 const U1 = fixture.slice(fixture.indexOf("### U1"), fixture.indexOf("### U3"));
@@ -131,5 +132,17 @@ describe("validate-units grammar regressions", () => {
 		)));
 		expect(checkDoneMapsScenarios(c)).toEqual([]);
 		expect(validateUnits(c)).toEqual([]);
+	});
+});
+
+describe("validate-units on ledger units", () => {
+	it("a unit from a unit-plan entry passes units-format", () => {
+		expect(validateUnits(ledgerFixtureChange())).toEqual([]);
+	});
+
+	it("a ledger unit with a bad Verify still fails with a correct message", () => {
+		const bad = unitPlan("U3", { block: fixtureBlock("U3").block.map((l) => (l.startsWith("Verify:") ? "Verify: npm test" : l)) });
+		const out = validateUnits(readChange(NEW_BODY, [unitPlan("U1"), bad]));
+		expect(out.map((r) => r.message)).toEqual(["U3: Verify must be exactly one command in backticks"]);
 	});
 });

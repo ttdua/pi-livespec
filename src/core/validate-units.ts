@@ -22,9 +22,10 @@ function issue(code: string, u: Unit, message: string): Result {
 function badListLines(c: Change, u: Unit): { line: number; message: string }[] {
 	const bad: { line: number; message: string }[] = [];
 	let list: ListName | undefined;
+	const own = u.source === "ledger" ? u.block : undefined;
 	for (let i = u.startLine + 1; i <= u.endLine; i++) {
 		if (i === u.statusLine) continue;
-		const text = c.lines[i]?.text ?? "";
+		const text = (own ? own[i] : c.lines[i]?.text) ?? "";
 		const field = FIELD_NAME.exec(text);
 		if (field) {
 			list = field[1] === "Done means" || field[1] === "Scenarios" ? field[1] : undefined;
@@ -60,7 +61,7 @@ function checkFields(c: Change, u: Unit, out: Result[]): void {
 	for (const b of badListLines(c, u)) {
 		out.push({ ...issue("units-format", u, b.message), line: b.line });
 	}
-	if (u.statusText !== "- [ ] pending" && u.statusText !== "- [x] done") {
+	if (u.source !== "ledger" && u.statusText !== "- [ ] pending" && u.statusText !== "- [x] done") {
 		out.push(issue("units-format", u, "status line must be '- [ ] pending' or '- [x] done'"));
 	}
 }

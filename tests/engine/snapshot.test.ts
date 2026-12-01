@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import * as readChangeModule from "../../src/core/read-change.ts";
 import { parseChange, type Unit } from "../../src/core/change.ts";
 import { unitDigest } from "../../src/core/digest.ts";
 import { CommentsCache } from "../../src/engine/comments-cache.ts";
@@ -23,6 +24,11 @@ import { MemoryWorld } from "../forge/memory-forge.ts";
 import { BOT_LOGIN, OTHER_LOGIN } from "../forge/world.ts";
 
 const BUILD_LABELS = ["livespec", "livespec:phase/build"];
+
+vi.mock("../../src/core/read-change.ts", async (original) => {
+	const real = await original<typeof import("../../src/core/read-change.ts")>();
+	return { ...real, readChange: vi.fn(real.readChange) };
+});
 
 let dir: string;
 let world: MemoryWorld;
@@ -573,7 +579,9 @@ describe("units and questions from the ledger", () => {
 	test("the snapshot reads units, done state and questions from the ledger once", async () => {
 		const n = await seedNew();
 		await world.postComment(n, BOT_LOGIN, writeMarked("question", "Q2.question-Q2.1", { request: "question-Q2.1", class: "non-blocking", answer: "yes" }));
+		vi.mocked(readChangeModule.readChange).mockClear();
 		const state = await readChangeSnapshot(deps(), n);
+		expect(readChangeModule.readChange).toHaveBeenCalledTimes(1);
 		expect(state.change.units.map((u) => [u.id, u.done])).toEqual([["U1", true], ["U3", false]]);
 		expect(state.change.questions.map((q) => [q.id, q.kind, q.checked, q.answer])).toEqual([["Q1", "blocking", false, undefined], ["Q2", "non-blocking", true, "yes"]]);
 		expect(state.sections).toEqual({ Capabilities: true, Proposal: true, Design: true, Units: true });

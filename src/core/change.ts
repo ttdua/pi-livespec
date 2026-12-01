@@ -41,7 +41,9 @@ export type Unit = {
 	endLine: number;
 	/** Field name to its raw value lines (trimmed), in source order; feeds the digest. */
 	raw: Record<string, string[]>;
-	/** A unit read from a `unit-plan` entry: its heading and block lines (no status line); the body line indexes above then index into these lines. */
+	/** Where the unit was read from: a body `### U<n>` block or a ledger `unit-plan` entry; absent reads as "body". */
+	source?: "body" | "ledger";
+	/** Ledger units only: the heading and block lines (no status line). `statusLine`, `startLine` and `endLine` do not index `Change.lines` for them. */
 	block?: string[];
 };
 
