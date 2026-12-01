@@ -35,8 +35,12 @@ A merge conflict MUST be aborted and refused.
 - **THEN** `Base` equals the merged integration commit, `git merge-base --is-ancestor <Base> HEAD` succeeds, and the branch's `livespecBase` config holds the same commit
 
 #### Scenario: Unknown outcome with an unchanged base
-- **WHEN** the integration branch has not moved, so `Base` is unchanged, the body write throws a transport error, and the re-read shows the old units
-- **THEN** the tool does not report success and says that rerunning `plan_units` will reconcile
+- **WHEN** the integration branch has not moved, so `Base` is unchanged, and the `unit-plan` entries are appended
+- **THEN** `plan_units` succeeds without a body write, because there is no `Base` to write (this replaces the former body-write-failure case, which no longer exists: the units are in the ledger)
+
+#### Scenario: Unknown outcome with a moved base
+- **WHEN** the integration branch moved so `Base` changes, the `unit-plan` entries are appended, the body write throws a transport error, and the re-read shows the old `Base`
+- **THEN** the tool does not report success and says that rerunning `plan_units` will reconcile, and the rerun appends no entry again
 
 #### Scenario: Write conflict keeps the base consistent
 - **WHEN** the merge succeeds, the `unit-plan` entries are appended, and the issue write returns a conflict

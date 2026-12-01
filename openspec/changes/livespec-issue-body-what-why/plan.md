@@ -460,6 +460,7 @@ One row per `#### Scenario:` of the delta specs. Files marked (new) are created 
 - unit-evidence / Unit finish tool / Receipted unit outside a per-unit phase → `tests/tools/unit-finish.test.ts`
 - unit-planning / Plan units tool / Units written with classification → `tests/tools/plan-units.test.ts`
 - unit-planning / Plan units tool / Base is an ancestor of HEAD → `tests/tools/plan-units.test.ts`
+- unit-planning / Plan units tool / Unknown outcome with a moved base → `tests/tools/plan-units.test.ts`
 - unit-planning / Plan units tool / Unknown outcome with an unchanged base → `tests/tools/plan-units.test.ts`
 - unit-planning / Plan units tool / Write conflict keeps the base consistent → `tests/tools/plan-units.test.ts`
 - unit-planning / Plan units tool / Change start still reconciles → `tests/tools/plan-units.test.ts`
