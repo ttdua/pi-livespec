@@ -24,7 +24,7 @@ const TEMPLATES: Record<TemplateName, Template> = {
 const SLOT = /\{(\w+)\}/g;
 const ZWSP = "\u200b";
 // A line that could pass as a title, a settlement line, a fence or an item id.
-const FORGEABLE = /^\s*(<!--\s*livespec:|##|Answered by|Dismissed by|Superseded:|`{3,}|~{3,}|[A-Z]+\d+\b)/;
+const FORGEABLE = /^\s*(##|Answered by|Dismissed by|Superseded:|`{3,}|~{3,}|[A-Z]+\d+\b)/;
 
 /** Agent text as a block quote: neutralised by the existing rules, then no line can act as structure and none escapes the quote. */
 export function quoteAgentText(text: string): string {
