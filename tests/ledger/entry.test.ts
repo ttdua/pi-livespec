@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type LedgerEntry, entryVersion, fileFor, newRef } from "../../src/ledger/entry.ts";
+import { type LedgerEntry, entryVersion, fileFor, newRef, parseFile } from "../../src/ledger/entry.ts";
 
 const entry: LedgerEntry = {
 	ref: "progress.U1~0123abcd",
@@ -64,5 +64,37 @@ describe("fileFor", () => {
 describe("gate kinds", () => {
 	it("live in gates.jsonl", () => {
 		for (const k of ["gate-request", "gate-answer", "gate-result"] as const) expect(fileFor(k, {})).toBe("gates.jsonl");
+	});
+});
+
+describe("unit and question kinds", () => {
+	it("files them", () => {
+		expect(fileFor("unit-plan", { unit: "U2" })).toBe("units/U2.yaml");
+		expect(fileFor("unit-done", { unit: "U2" })).toBe("units/U2.yaml");
+		expect(fileFor("question-open", {})).toBe("questions.jsonl");
+	});
+
+	const e = (kind: string, id: string, data: unknown) => ({ ref: `${id}~0123abcd`, kind, id, seq: 1, at: "t", data });
+	const read = (path: string, entry: unknown) => parseFile(path, `${JSON.stringify(entry)}\n`.replace(/^/, path.endsWith(".jsonl") ? "" : "")).entries;
+
+	it("refuses an entry of a wrong shape", () => {
+		const bad = [
+			e("unit-plan", "U1", { unit: "U1", title: "t", block: "x" }),
+			e("unit-plan", "U1", { unit: "U1", block: [] }),
+			e("unit-done", "U1", { unit: "U1", done: "yes" }),
+			e("question-open", "Q1", { class: "maybe", text: "t" }),
+			e("question-open", "Q1", { class: "blocking" }),
+		];
+		for (const b of bad) {
+			const path = b.kind === "question-open" ? "questions.jsonl" : "units/U1.yaml";
+			expect(parseFile(path, path.endsWith(".jsonl") ? JSON.stringify(b) : JSON.stringify([b])).entries).toEqual([]);
+		}
+	});
+
+	it("accepts a well-formed entry", () => {
+		const good = e("question-open", "Q1", { class: "blocking", text: "t" });
+		expect(read("questions.jsonl", good)).toHaveLength(1);
+		const plan = e("unit-plan", "U1", { unit: "U1", title: "t", block: ["Covers: a"], tags: ["x"] });
+		expect(parseFile("units/U1.yaml", JSON.stringify([plan])).entries).toHaveLength(1);
 	});
 });

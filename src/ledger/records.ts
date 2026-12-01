@@ -130,3 +130,33 @@ async function currentLogin(forge: Forge): Promise<string | undefined> {
 		throw error;
 	}
 }
+
+/** Data of a `unit-plan` entry; `unit` names the unit file and repeats the entry id. */
+export type UnitPlanData = { unit: string; title: string; difficulty?: string; tags?: string[]; block: string[]; dropped?: true; amends?: string };
+export type QuestionOpenData = { class: "blocking" | "non-blocking"; text: string };
+
+/** Latest `unit-plan` per unit id (append order); a `dropped` latest entry removes the unit. */
+export function latestUnitPlans(entries: LedgerEntry[]): Map<string, UnitPlanData> {
+	const out = new Map<string, UnitPlanData>();
+	for (const e of entries) {
+		if (e.kind !== "unit-plan") continue;
+		const d = e.data as UnitPlanData;
+		if (d.dropped === true) out.delete(e.id);
+		else out.set(e.id, d);
+	}
+	return out;
+}
+
+/** Done state per unit id from the latest `unit-done` entry. */
+export function unitDoneState(entries: LedgerEntry[]): Map<string, boolean> {
+	const out = new Map<string, boolean>();
+	for (const e of entries) if (e.kind === "unit-done") out.set(e.id, (e.data as { done: boolean }).done);
+	return out;
+}
+
+/** Latest `question-open` per question id. */
+export function latestQuestions(entries: LedgerEntry[]): Map<string, QuestionOpenData> {
+	const out = new Map<string, QuestionOpenData>();
+	for (const e of entries) if (e.kind === "question-open") out.set(e.id, e.data as QuestionOpenData);
+	return out;
+}

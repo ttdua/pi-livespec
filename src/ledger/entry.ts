@@ -49,6 +49,7 @@ const JSONL_FILES: Partial<Record<LedgerKind, string>> = {
 	"gate-request": "gates.jsonl",
 	"gate-answer": "gates.jsonl",
 	"gate-result": "gates.jsonl",
+	"question-open": "questions.jsonl",
 };
 
 /** A fresh unique entry id `<id>~<8 lowercase hex>`. */
@@ -73,7 +74,7 @@ function canonicalJson(value: unknown): string {
 /** The ledger file an entry of `kind` with `data` belongs to; throws `LedgerError("kind")` when it has none. */
 export function fileFor(kind: LedgerKind, data: unknown): string {
 	if (kind === "counter") return "change.yaml";
-	if (kind === "unit-start" || kind === "receipt") return `units/${unitOf(kind, data)}.yaml`;
+	if (kind === "unit-start" || kind === "receipt" || kind === "unit-plan" || kind === "unit-done") return `units/${unitOf(kind, data)}.yaml`;
 	const file = JSONL_FILES[kind];
 	if (!file) throw new LedgerError("kind", `\`${kind}\` is not a ledger kind`);
 	return file;
@@ -177,14 +178,36 @@ function entryProblem(value: unknown): string | undefined {
 	if (value.from !== undefined && typeof value.from !== "string") return "invalid `from`";
 	// `undefined` data is dropped by both encoders, so the entry would read back without `data`.
 	if (!Object.hasOwn(value, "data") || value.data === undefined) return "missing `data`";
-	return dataProblem(value.data);
+	return dataProblem(value.kind, value.data);
 }
 
 /** Every payload is an object; `items` and `findings`, when present, are arrays (consumers dereference them). */
-function dataProblem(data: unknown): string | undefined {
+function dataProblem(kind: LedgerKind, data: unknown): string | undefined {
 	if (!isObject(data)) return "`data` is not an object";
+	const own = kindDataProblem(kind, data);
+	if (own) return own;
 	if (data.items !== undefined && !Array.isArray(data.items)) return "`data.items` is not an array";
 	if (data.findings !== undefined && !Array.isArray(data.findings)) return "`data.findings` is not an array";
+	return undefined;
+}
+
+const isStrings = (v: unknown): boolean => Array.isArray(v) && v.every((x) => typeof x === "string");
+
+/** The shape of `unit-plan`, `unit-done` and `question-open` data (`unit` names the unit file, see `fileFor`). */
+function kindDataProblem(kind: LedgerKind, d: Record<string, unknown>): string | undefined {
+	if (kind === "unit-plan") {
+		if (typeof d.title !== "string") return "`data.title` is not a string";
+		if (!isStrings(d.block)) return "`data.block` is not an array of strings";
+		if (d.difficulty !== undefined && typeof d.difficulty !== "string") return "`data.difficulty` is not a string";
+		if (d.tags !== undefined && !isStrings(d.tags)) return "`data.tags` is not an array of strings";
+		if (d.dropped !== undefined && d.dropped !== true) return "`data.dropped` is not true";
+		if (d.amends !== undefined && typeof d.amends !== "string") return "`data.amends` is not a string";
+	}
+	if (kind === "unit-done" && typeof d.done !== "boolean") return "`data.done` is not a boolean";
+	if (kind === "question-open") {
+		if (d.class !== "blocking" && d.class !== "non-blocking") return "`data.class` is not blocking or non-blocking";
+		if (typeof d.text !== "string") return "`data.text` is not a string";
+	}
 	return undefined;
 }
 
