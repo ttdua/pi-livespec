@@ -4,7 +4,8 @@
 // the rendered unit's digest. Nothing is posted here; the caller posts the records
 // it needs once the plan is valid (plan_units only rule ones, unit_amend all).
 
-import { parseChange, type Unit } from "../core/change.ts";
+import type { Unit } from "../core/change.ts";
+import { readChange } from "../core/read-change.ts";
 import { unitDigest } from "../core/digest.ts";
 import { type RenderableUnit, renderUnit, type UnitInput } from "../core/unit-blocks.ts";
 import { type Decided, decide } from "../decide/seam.ts";
@@ -47,7 +48,7 @@ export type ClassifyResult = ({ status: "classified" } & ClassifiedUnits) | Pend
 
 /** The unit as the body would parse it, for its digest; Difficulty and Tags do not affect the digest. */
 function parsedUnit(u: RenderableUnit): Unit {
-	const unit = parseChange(`## Units\n${renderUnit(u).join("\n")}\n`).units[0];
+	const unit = readChange(`## Units\n${renderUnit(u).join("\n")}\n`, []).units[0];
 	if (!unit) throw new Error(`unit ${u.id} does not render as a unit block`);
 	return unit;
 }

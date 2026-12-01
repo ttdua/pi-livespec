@@ -2,7 +2,7 @@
 // amendment gate (design D10): a byte-preserving line rewrite plus a `decision`
 // record with `source: human` and `overridden_by`. Both steps are idempotent.
 
-import { parseChange } from "../core/change.ts";
+import { readChange } from "../core/read-change.ts";
 import { unitDigest } from "../core/digest.ts";
 import { setUnitField } from "../core/unit-blocks.ts";
 import { decisionComment, type DecisionRecord, latestDecisions } from "../decide/records.ts";
@@ -25,7 +25,7 @@ function fieldsOf(o: Override): Field[] {
 function previous(run: Run, f: Field, unit: string, body: string): unknown {
 	const latest = latestDecisions(run.marked).get(`${f.point}.${unit}`);
 	if (latest) return latest.outcome;
-	const u = parseChange(body).units.find((x) => x.id === unit);
+	const u = readChange(body, []).units.find((x) => x.id === unit);
 	return f.point === "tags" ? u?.tags : u?.difficulty;
 }
 
@@ -41,7 +41,7 @@ function hasOverride(run: Run, id: string, answer: Answered): boolean {
 }
 
 async function recordOverride(run: Run, f: Field, unit: string, answer: Answered, from: unknown): Promise<void> {
-	const u = parseChange((await readIssue(run)).body).units.find((x) => x.id === unit);
+	const u = readChange((await readIssue(run)).body, []).units.find((x) => x.id === unit);
 	const record: DecisionRecord = {
 		point: f.point,
 		subject: unit,
@@ -59,7 +59,7 @@ export async function applyOverrides(run: Run, answer: Answered): Promise<void> 
 	for (const o of answer.overrides ?? []) {
 		for (const f of fieldsOf(o)) {
 			const body = (await readIssue(run)).body;
-			if (!parseChange(body).units.some((u) => u.id === o.unit)) continue;
+			if (!readChange(body, []).units.some((u) => u.id === o.unit)) continue;
 			if (hasOverride(run, `${f.point}.${o.unit}`, answer)) continue;
 			const from = previous(run, f, o.unit, body);
 			await editBody(run, (b) => setUnitField(b, o.unit, f.field, f.text));

@@ -11,7 +11,7 @@ import type { AggregateFinding, FindingSummaryData } from "../../src/subagents/r
 import { MemoryWorld } from "../forge/memory-forge.ts";
 import { BOT_LOGIN } from "../forge/world.ts";
 import { stateFor } from "../helpers/change-state.ts";
-import { ledgerRecord } from "../helpers/ledger.ts";
+import { emptyLedger, ledgerRecord } from "../helpers/ledger.ts";
 import { changeBody } from "../tools/unit-helpers.ts";
 import { agg, aggregate, verifier } from "./review-fixtures.ts";
 
@@ -48,7 +48,7 @@ async function world(findings: AggregateFinding[], extra: (key: (i: number) => s
 	});
 	const state = async () => stateFor("review", { marked: [...marked, ...filterMarked(await w.forge.listComments(n), BOT_LOGIN).comments, ...entries] }, await w.bodyOf(n));
 	const deps = (over: Partial<EffectDeps> = {}): EffectDeps => ({
-		forge, issue: n, branch: BRANCH, afterWrite: async () => undefined,
+		forge, ledger: emptyLedger(), issue: n, branch: BRANCH, afterWrite: async () => undefined,
 		reask: async (p) => {
 			params.push(p);
 			return undefined;

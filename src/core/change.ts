@@ -41,6 +41,8 @@ export type Unit = {
 	endLine: number;
 	/** Field name to its raw value lines (trimmed), in source order; feeds the digest. */
 	raw: Record<string, string[]>;
+	/** A unit read from a `unit-plan` entry: its heading and block lines (no status line); the body line indexes above then index into these lines. */
+	block?: string[];
 };
 
 export const declaredCapabilities = (change: Change): string[] => [...(change.header.capabilities?.new ?? []), ...(change.header.capabilities?.modified ?? [])];

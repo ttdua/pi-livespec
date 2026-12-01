@@ -1,13 +1,13 @@
 // The body an amendment produces (design D9a), pure: edit replaces the unit's
 // block, add appends a block, drop removes it. Every other line is kept.
 
-import { parseChange } from "../core/change.ts";
+import { readChange } from "../core/read-change.ts";
 import { insertUnitBlock, removeUnitBlock, replaceUnitBlock } from "../core/unit-blocks.ts";
 import type { AmendSnapshot } from "./approver.ts";
 
 /** The block's current lines, heading to status line, without line endings. */
 function blockLines(body: string, unit: string): string[] | undefined {
-	const change = parseChange(body);
+	const change = readChange(body, []);
 	const u = change.units.find((x) => x.id === unit);
 	return u ? change.lines.slice(u.startLine, u.endLine + 1).map((l) => l.text) : undefined;
 }

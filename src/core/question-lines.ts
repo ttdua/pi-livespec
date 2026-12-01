@@ -1,4 +1,5 @@
-import { type Question, parseChange } from "./change.ts";
+import type { Question } from "./change.ts";
+import { readChange } from "./read-change.ts";
 import { type Line, joinLines } from "./lines.ts";
 import { replaceSection } from "./sections.ts";
 
@@ -25,7 +26,7 @@ function formatLine(q: { id: string; checked: boolean; text: string; answer?: st
 const CLASS_TOKEN = /^- \[[ x]\] (Q\d+) \((?:non-blocking|blocking)\): /;
 
 function rewriteRaw(body: string, id: string, next: (raw: string, q: Question) => string): string {
-	const change = parseChange(body);
+	const change = readChange(body, []);
 	const q = findQuestion(change.questions, id);
 	const out = change.lines.slice();
 	out[q.line] = { text: next(change.lines[q.line]!.text, q), eol: change.lines[q.line]!.eol };
@@ -35,7 +36,7 @@ function rewriteRaw(body: string, id: string, next: (raw: string, q: Question) =
 /** Adds an open question numbered after the highest existing Q; creates `## Questions` when absent. */
 export function appendQuestion(body: string, cls: QuestionClass, text: string): { body: string; id: string } {
 	const clean = singleLine(text, "question text");
-	const change = parseChange(body);
+	const change = readChange(body, []);
 	const highest = Math.max(0, ...change.questions.map((q) => Number(q.id.slice(1))));
 	const id = `Q${highest + 1}`;
 	const line = formatLine({ id, checked: false, text: clean }, cls);

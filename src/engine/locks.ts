@@ -3,7 +3,8 @@
 // Comment order is time order: the forge lists comments oldest first.
 
 import { createHash } from "node:crypto";
-import { type Change, parseChange } from "../core/change.ts";
+import type { Change } from "../core/change.ts";
+import { readChange } from "../core/read-change.ts";
 import { unitDigest } from "../core/digest.ts";
 import type { MarkedComment } from "../forge/markers.ts";
 import type { Outcome } from "../interaction/approver.ts";
@@ -178,7 +179,23 @@ function lockOf(facts: Fact[], base: Extract<Fact, { kind: "gate" }> | undefined
 	return locked;
 }
 
-/** Units in the body with no locked digest or a different current digest; none without a lock. */
+/**
+ * Units whose latest `unit-plan` record is `dropped`: out of the plan, so out of the lock (unit-planning "Digest lock
+ * and frozen units"). A `unit-plan` that changes a unit without an approved amendment keeps the old locked digest,
+ * so the unit reads as frozen below.
+ */
+function droppedUnits(marked: MarkedComment[]): Set<string> {
+	const latest = new Map<string, boolean>();
+	for (const m of marked) if (m.kind === "unit-plan" && isObject(m.data)) latest.set(m.id, m.data.dropped === true);
+	return new Set([...latest].filter(([, dropped]) => dropped).map(([id]) => id));
+}
+
+function withoutDropped(locked: Record<string, string> | undefined, dropped: Set<string>): Record<string, string> | undefined {
+	if (locked === undefined || dropped.size === 0) return locked;
+	return Object.fromEntries(Object.entries(locked).filter(([id]) => !dropped.has(id)));
+}
+
+/** Units of the change with no locked digest or a different current digest; none without a lock. */
 function frozenOf(change: Change, locked: Record<string, string> | undefined): string[] {
 	if (!locked) return [];
 	return change.units.filter((u) => locked[u.id] !== unitDigest(u)).map((u) => u.id);
@@ -219,7 +236,7 @@ function validGatesOf(facts: Fact[]): Record<string, GateResult | undefined> {
 export function deriveLocks(change: Change, marked: MarkedComment[]): LockState {
 	const facts = readFacts(marked);
 	const gate = lockGateOf(facts);
-	const locked = lockOf(facts, gate);
+	const locked = withoutDropped(lockOf(facts, gate), droppedUnits(marked));
 	const baseline = baselineOf(gate);
 	return {
 		locked,
@@ -265,7 +282,8 @@ function prLineIndex(texts: string[]): number {
  * `ignorePr` also leaves out the header `PR:` line, the one line `change_ship` writes itself.
  */
 export function gateDigest(body: string, o: { ignorePr?: boolean } = {}): string {
-	const change = parseChange(body);
+	// The body's own units: the status lines to blank are body lines (writers still write them until plan Task 5).
+	const change = readChange(body, []);
 	const texts = change.lines.map((l) => l.text);
 	const skip = questionLines(texts);
 	if (o.ignorePr === true) {

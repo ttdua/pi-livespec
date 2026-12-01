@@ -2,7 +2,8 @@
 // A `Run` keeps the own marked comments seen so far plus every comment this run
 // wrote, so each effect can tell whether it is already applied.
 
-import { parseChange } from "../core/change.ts";
+import type { Change } from "../core/change.ts";
+import { readChange } from "../core/read-change.ts";
 import type { Git } from "../engine/git.ts";
 import type { Pack } from "../engine/pack-types.ts";
 import type { ChangeState, PhaseState } from "../engine/state-types.ts";
@@ -126,6 +127,8 @@ export function phasesAfter(pack: Pack, phase: string): string[] {
 	return pack.phases.map((p) => p.id).filter((id) => after.has(id));
 }
 
-export async function currentChange(run: Run) {
-	return parseChange((await readIssue(run)).body);
+/** The change as it is now: the issue body read fresh, units and questions from its ledger and the run's records. */
+export async function currentChange(run: Run, issue?: Issue): Promise<Change> {
+	const [read, ledger] = await Promise.all([issue === undefined ? readIssue(run) : Promise.resolve(issue), run.ctx.ledger.read(run.ctx.issue)]);
+	return readChange(read.body, ledger.entries, run.marked);
 }

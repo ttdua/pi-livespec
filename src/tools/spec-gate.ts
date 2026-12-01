@@ -6,7 +6,8 @@
 // `nextStep` and applied by `Session.refresh`.
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { type Change, isDifficulty, parseChange } from "../core/change.ts";
+import { type Change, isDifficulty } from "../core/change.ts";
+import { readChange } from "../core/read-change.ts";
 import { unitDigest } from "../core/digest.ts";
 import { GATE_ESCALATION_POINT } from "../decide/rules/gate-escalation.ts";
 import { decide } from "../decide/seam.ts";
@@ -177,7 +178,7 @@ async function buildRequest(w: WriteContext, state: ChangeState, target: string,
 	const payload = gatePayload(state, w.pack, target, withLink);
 	const summary = extras.summary === undefined ? payload.summary : `${payload.summary}\n\n${extras.summary}`;
 	// The scope comes from the body bound as `gate_digest`, not `state.change`, which may predate an edit.
-	const requirements = await planRecord(w, state, target, parseChange(issue.body));
+	const requirements = await planRecord(w, state, target, readChange(issue.body, (await w.ledger.read(state.issue.number)).entries, state.marked));
 	return gateRequest(state, w.pack, target, plan, { body: issue.body, payload: { ...payload, summary }, now: new Date(), drafts: extras.drafts, briefing: extras.briefing, requirements });
 }
 

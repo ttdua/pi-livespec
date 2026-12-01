@@ -3,7 +3,7 @@
 // (ignoring the request itself), for every adapter alike; an amendment checks the affected unit's digest and done state and the
 // validity of the resulting plan. Other kinds are always valid.
 
-import { parseChange } from "../core/change.ts";
+import { readChange } from "../core/read-change.ts";
 import { unitDigest } from "../core/digest.ts";
 import { checkDoneMapsScenarios, validateUnits } from "../core/validate-units.ts";
 import { runChecks } from "../engine/checks.ts";
@@ -26,7 +26,7 @@ const superseded = (reason: string): Verdict => ({ verdict: "superseded", reason
 
 /** The change state as `spec_gate` would see it now, from the issue, own comments and git. */
 async function stateNow(ctx: CompletionCtx, issue: Issue): Promise<ChangeState> {
-	const change = parseChange(issue.body);
+	const change = readChange(issue.body, (await ctx.ledger.read(ctx.issue)).entries, ctx.marked);
 	const facts = deriveCommentFacts(ctx.marked, change, { iterations: ctx.pack.loops.change_iterations, unitAttempts: ctx.pack.loops.unit_attempts, reviewRounds: ctx.pack.loops.review_rounds, discoveredDeps: ctx.pack.loops.discovered_deps, childQuestions: ctx.pack.loops.child_questions });
 	const git = await readGitFacts(ctx.git, change.header.base);
 	const snapshot: Omit<ChangeState, "checks"> = {
@@ -76,14 +76,14 @@ function validateAmend(req: RequestRecord, issue: Issue): Verdict {
 	if (typed.kind !== "amend") throw new Error(`${req.subject} is not an amendment request`);
 	const s = typed.snapshot;
 	const name = untrusted(s.unit);
-	const unit = parseChange(issue.body).units.find((u) => u.id === s.unit);
+	const unit = readChange(issue.body, []).units.find((u) => u.id === s.unit);
 	if (s.action === "add" && unit) return superseded(`${name} is already in the body`);
 	if (s.action !== "add") {
 		if (!unit) return superseded(`${name} is no longer in the body`);
 		if (s.oldDigest !== undefined && unitDigest(unit) !== s.oldDigest) return superseded(`${name} changed since the request`);
 		if (s.oldDone !== undefined && unit.done !== s.oldDone) return superseded(`${name} was ${unit.done ? "ticked done" : "unticked"} since the request`);
 	}
-	const after = parseChange(amendedBody(issue.body, s));
+	const after = readChange(amendedBody(issue.body, s), []);
 	const errors = [...validateUnits(after), ...checkDoneMapsScenarios(after)].filter((r) => r.severity === "error");
 	return errors.length === 0 ? VALID : superseded(`the amended plan is invalid: ${untrusted(errors.map((e) => e.message).join("; "))}`);
 }

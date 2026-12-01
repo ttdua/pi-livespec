@@ -1,4 +1,5 @@
-import { type Unit, parseChange } from "./change.ts";
+import type { Unit } from "./change.ts";
+import { readChange } from "./read-change.ts";
 import { type Eol, type Line, joinLines } from "./lines.ts";
 import { replaceSection } from "./sections.ts";
 
@@ -62,7 +63,7 @@ function findUnit(units: Unit[], id: string): Unit {
 
 /** Replaces the unit's block (heading to status line); every other line stays byte-identical. */
 export function replaceUnitBlock(body: string, id: string, lines: string[]): string {
-	const change = parseChange(body);
+	const change = readChange(body, []);
 	const u = findUnit(change.units, id);
 	const eol = eolOf(change.lines);
 	const keepEol = change.lines[u.endLine]!.eol || eol;
@@ -73,7 +74,7 @@ export function replaceUnitBlock(body: string, id: string, lines: string[]): str
 
 /** Appends a block after the last unit; splices into an existing `## Units` section, creating it only when absent. */
 export function insertUnitBlock(body: string, lines: string[]): string {
-	const change = parseChange(body);
+	const change = readChange(body, []);
 	const eol = eolOf(change.lines);
 	const last = change.units[change.units.length - 1];
 	const at = last ? last.endLine + 1 : emptySectionInsertPoint(change.lines);
@@ -95,14 +96,14 @@ function emptySectionInsertPoint(lines: Line[]): number | undefined {
 
 /** Removes exactly the unit's lines (heading to status line); the suffix stays byte-identical. */
 export function removeUnitBlock(body: string, id: string): string {
-	const change = parseChange(body);
+	const change = readChange(body, []);
 	const u = findUnit(change.units, id);
 	return joinLines([...change.lines.slice(0, u.startLine), ...change.lines.slice(u.endLine + 1)]);
 }
 
 /** Rewrites one `Difficulty:` or `Tags:` line inside the unit's block. */
 export function setUnitField(body: string, id: string, field: "Difficulty" | "Tags", value: string): string {
-	const change = parseChange(body);
+	const change = readChange(body, []);
 	const u = findUnit(change.units, id);
 	for (let i = u.startLine + 1; i <= u.endLine; i++) {
 		const line = change.lines[i]!;

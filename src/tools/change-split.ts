@@ -6,7 +6,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { changeBody } from "../core/change-body.ts";
-import { parseChange } from "../core/change.ts";
+import { readChange } from "../core/read-change.ts";
 import { appendChange, initiativeBody, insertChangeAfter } from "../core/initiative.ts";
 import { messageOf } from "../core/messages.ts";
 import { isKebabName } from "../core/names.ts";
@@ -149,7 +149,7 @@ export async function runChangeSplit(p: ChangeSplitParams, ctx: ToolCtx): Promis
 	const { state } = change;
 	if (state.issue.number !== p.issue) return refuse(`run it on the branch of #${p.issue}; the current change is #${state.issue.number}.`);
 	const read = await w.forge.getIssue(p.issue);
-	const current = parseChange(read.body);
+	const current = readChange(read.body, []);
 	const plan = planSplit(current, state, Array.isArray(p.units) ? p.units.map(String) : []);
 	if ("refused" in plan) return refuse(plan.refused);
 	const initiative = initiativeNumber(state.change);

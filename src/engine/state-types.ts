@@ -31,6 +31,8 @@ export type ChangeState = {
 	phase: PhaseState;
 	change: Change;
 	sections: Record<SectionName, boolean>;
+	/** The body still holds `## Units` or `## Questions` (change-issue-format "Legacy body refusal"). */
+	legacyBody?: boolean;
 	counters: Record<string, number>;
 	/** Ids (`<phase>.<skill>`) of own `skill-note` comments. */
 	skillNotes: string[];

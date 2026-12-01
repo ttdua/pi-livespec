@@ -11,6 +11,7 @@ import type { Unit } from "../core/change.ts";
 // Side effect: registers the `regression` marker kind, so `writeMarked` accepts it outside the extension entry.
 import "../deps/markers.ts";
 import { parseChange } from "../core/change.ts";
+import { readChange } from "../core/read-change.ts";
 import { setHeaderLine } from "../core/sections.ts";
 import { untickUnit } from "../core/tick.ts";
 import { advancePhase } from "../engine/advance.ts";
@@ -130,7 +131,7 @@ async function markStale(s: Synced, units: string[]): Promise<string | undefined
 	const reason = `regression after syncing to ${REMOTE} ${s.base}`;
 	await postOnce(s, "stale", id, staleComment(id, { reason, phases: past ? later : [], units }));
 	const issue = await forge.getIssue(n);
-	const done = new Set(parseChange(issue.body).units.filter((u) => u.done).map((u) => u.id));
+	const done = new Set(readChange(issue.body, []).units.filter((u) => u.done).map((u) => u.id));
 	const body = units.filter((u) => done.has(u)).reduce((b, unit) => untickUnit(b, unit), issue.body);
 	if (body !== issue.body) {
 		const written = await forge.updateIssueBody(n, body, issue.version);

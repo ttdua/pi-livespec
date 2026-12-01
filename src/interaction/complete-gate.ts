@@ -2,12 +2,11 @@
 // `stale` comment on changes requested, then the gate result, which the
 // dispatcher's record writer writes last. The phase advance is derived by `nextStep`.
 
-import { parseChange } from "../core/change.ts";
 import { unitDigest } from "../core/digest.ts";
 import { gateEffects } from "../engine/gates.ts";
 import { validApproval } from "../engine/locks.ts";
 import type { AdapterName, Answered, GateSnapshot, RequestRecord } from "./approver.ts";
-import { type ApplyFn, phasesAfter, postOnce, readIssue, type Run } from "./complete-effects.ts";
+import { type ApplyFn, currentChange, phasesAfter, postOnce, readIssue, type Run } from "./complete-effects.ts";
 import { applyOverrides } from "./complete-overrides.ts";
 import { type AnswerData, snapshotOf } from "./requests.ts";
 import { staleComment } from "./stale.ts";
@@ -65,7 +64,7 @@ async function writeStale(run: Run, request: RequestRecord, target: string): Pro
 }
 
 async function lockedDigests(run: Run): Promise<Record<string, string>> {
-	const units = parseChange((await readIssue(run)).body).units;
+	const units = (await currentChange(run)).units;
 	return Object.fromEntries(units.map((u) => [u.id, unitDigest(u)]));
 }
 

@@ -5,7 +5,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { unitDigest } from "../core/digest.ts";
-import { parseChange } from "../core/change.ts";
+import { readChange } from "../core/read-change.ts";
 import { TickError, tickUnit } from "../core/tick.ts";
 import { decisionComment } from "../decide/records.ts";
 import { decide } from "../decide/seam.ts";
@@ -44,7 +44,7 @@ const DONE_STATUS = "- [x] done";
 
 /** Whether the body shows `unit` ticked with a well-formed status line; a missing unit throws. */
 function isDone(body: string, unit: string): boolean {
-	const found = parseChange(body).units.find((u) => u.id === unit);
+	const found = readChange(body, []).units.find((u) => u.id === unit);
 	if (found === undefined) throw new TickError(`unit ${unit} not found`);
 	return found.statusText === DONE_STATUS;
 }

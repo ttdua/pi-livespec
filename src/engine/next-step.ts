@@ -218,6 +218,10 @@ function missingOutputSentence(output: PhaseOutput, state: ChangeState): string 
 	return section === "Units" ? UNITS_SENTENCE : `Write ${section} with spec_write.`;
 }
 
+/** Rule 9a (change-issue-format "Legacy body refusal"): a legacy body is migrated before any phase step. */
+const legacyBody: Rule = ({ state }) =>
+	state.legacyBody === true ? { next: `The issue body is in the old format: run /livespec migrate-comments #${state.issue.number} before continuing.` } : undefined;
+
 /** Rule 7: frozen units first, then stale units, in the lock scope. */
 const changedUnit: Rule = ({ state, changed }) => {
 	const frozen = changed.frozen[0];
@@ -376,6 +380,7 @@ const RULES: Rule[] = [
 	followUp,
 	capBlocking,
 	blockingQuestion,
+	legacyBody,
 	changedUnit,
 	missingOutput,
 	failingCheck,

@@ -5,6 +5,9 @@ import { deriveLocks, gateDigest, validApproval } from "../../src/engine/locks.t
 import type { MarkedComment } from "../../src/forge/markers.ts";
 import { FIXTURE_BODY } from "../helpers/change-state.ts";
 import { projectedGate } from "../helpers/gate-entries.ts";
+import { ledgerRecord } from "../helpers/ledger.ts";
+import { fixtureBlock, NEW_BODY } from "../helpers/ledger-change.ts";
+import { readChange } from "../../src/core/read-change.ts";
 
 const U2_BLOCK = `### U2 — Header parsing
 Covers: request-context/Requirement: Client IP
@@ -318,5 +321,35 @@ describe("gateDigest region and changelog", () => {
 		const withLog = BODY.replace("## Design", "## Changelog\n- 2026-12-02 — x\n\n## Design");
 		expect(gateDigest(withLog)).toBe(gateDigest(BODY));
 		expect(gateDigest(`${BODY.trimEnd()}\n\n## Changelog\n- 2026-12-02 — Amended U2\n`)).toBe(gateDigest(`${BODY.trimEnd()}\n\n## Changelog\n- other\n`));
+	});
+});
+
+describe("lock from ledger units", () => {
+	const plan = (id: string, block = fixtureBlock(id).block, extra: object = {}) => ledgerRecord({ kind: "unit-plan", id, data: { unit: id, title: fixtureBlock(id).title, block, ...extra } });
+	const changeOf = (records: MarkedComment[]) => readChange(NEW_BODY, records.filter((r) => r.kind.startsWith("unit-")).map((r, i) => ({ ref: r.ref, kind: r.kind as "unit-plan", id: r.id, seq: i, at: "t", data: r.data })));
+
+	test("Web edit freezes a unit: a unit-plan with a new Verify and no amends", () => {
+		const before = [plan("U1"), plan("U3")];
+		const locked = digests(changeOf(before));
+		const edited = plan("U3", fixtureBlock("U3").block.map((l) => (l.startsWith("Verify:") ? "Verify: `npm test -- ratelimit --run`" : l)));
+		const records = [...before, planGate(locked), edited];
+		const lock = deriveLocks(changeOf(records), records);
+		expect(lock.frozen).toEqual(["U3"]);
+	});
+
+	test("Tick does not freeze: a unit-done entry after the lock", () => {
+		const before = [plan("U1"), plan("U3")];
+		const records = [...before, planGate(digests(changeOf(before))), ledgerRecord({ kind: "unit-done", id: "U1", data: { unit: "U1", done: true } })];
+		const change = changeOf(records);
+		expect(change.units.find((u) => u.id === "U1")?.done).toBe(true);
+		expect(deriveLocks(change, records).frozen).toEqual([]);
+	});
+
+	test("a dropped unit leaves the lock and is not frozen", () => {
+		const before = [plan("U1"), plan("U3")];
+		const records = [...before, planGate(digests(changeOf(before))), plan("U3", [], { dropped: true })];
+		const lock = deriveLocks(changeOf(records), records);
+		expect(Object.keys(lock.locked ?? {})).toEqual(["U1"]);
+		expect(lock.frozen).toEqual([]);
 	});
 });

@@ -2,7 +2,9 @@
 // and git into a plain ChangeState, without checks. Nothing here is a source
 // of truth: every call rebuilds the state.
 
-import { type Change, parseChange } from "../core/change.ts";
+import type { Change } from "../core/change.ts";
+import { isLegacyBody, LEGACY_BODY_GATE } from "../core/legacy-body.ts";
+import { readChange } from "../core/read-change.ts";
 import { sectionText } from "../core/sections.ts";
 import { phaseLabel } from "../forge/labels.ts";
 import type { MarkedComment } from "../forge/markers.ts";
@@ -39,7 +41,7 @@ export type Caps = { iterations: number | undefined; unitAttempts: number | unde
 export type SnapshotDeps = { forge: Forge; ledger: Ledger; fetch: boolean; isReadOnly(): boolean; git: Git; comments: CommentsCache; selfPhases?: ReadonlySet<string>; caps?: { iterations?: number; unitAttempts?: number; reviewRounds?: number; discoveredDeps?: number; childQuestions?: number } };
 
 const PHASE_PREFIX = phaseLabel("");
-const BODY_SECTIONS = ["Proposal", "Design", "Units"] as const;
+const BODY_SECTIONS = ["Proposal", "Design"] as const;
 const SPECS_PATH = "specs/";
 
 /** Phase ids from `livespec:phase/<id>` labels, in label order. */
@@ -50,7 +52,10 @@ export function phaseFromLabels(labels: string[]): PhaseState {
 	return { kind: "ok", id: ids[0] as string };
 }
 
-/** `Capabilities` counts when the line declares at least one capability; H2 sections when non-empty. */
+/**
+ * `Capabilities` counts when the line declares at least one capability; `Proposal` (`## What changes`) and `Design`
+ * when non-empty; `Units` when the change holds a unit (from the ledger), or a legacy body a non-empty `## Units`.
+ */
 export function sectionPresence(body: string, change: Change): Record<SectionName, boolean> {
 	const caps = change.header.capabilities;
 	const presence: Record<SectionName, boolean> = {
@@ -60,6 +65,7 @@ export function sectionPresence(body: string, change: Change): Record<SectionNam
 		Units: false,
 	};
 	for (const name of BODY_SECTIONS) presence[name] = (sectionText(body, name)?.trim() ?? "") !== "";
+	presence.Units = change.units.length > 0 || (isLegacyBody(body) && (sectionText(body, "Units")?.trim() ?? "") !== "");
 	return presence;
 }
 
@@ -79,7 +85,7 @@ const attemptCounters = (attempts: Record<string, number>): Record<string, numbe
 
 type DerivedFacts = Pick<ChangeState, "counters" | "skillNotes" | "incomplete" | "marked" | "requests" | "lock" | "iterations" | "evidence" | "subagents" | "parkedCore">;
 
-type CommentFacts = DerivedFacts & { gateComments: GateCommentRef[]; stale: boolean; warnings: string[]; fetchState?: FetchState };
+type CommentFacts = DerivedFacts & { change: Change; gateComments: GateCommentRef[]; stale: boolean; warnings: string[]; fetchState?: FetchState };
 
 const invalidWarnings = (marked: MarkedComment[]): string[] => [...invalidRecords(marked), ...invalidLanes(marked)];
 
@@ -127,8 +133,11 @@ function pendingOf(marked: MarkedComment[], change: Change, cap: number | undefi
 	return { ...(p.unit === undefined ? {} : { unit: p.unit }), agentId: p.agentId, question: p.question, asked, overBudget: overBudget, stuckSent: overBudget && stuckAfter(marked, latestQuestionIndex(marked, p.agentId)), ...(topic === undefined ? {} : { topic }) };
 }
 
-/** Own records from the cached comments and the local ledger, after the first fetch when `d.fetch`. */
-async function readCommentFacts(d: SnapshotDeps, issue: Issue, change: Change): Promise<CommentFacts> {
+/**
+ * Own records from the cached comments and the local ledger, after the first fetch when `d.fetch`, and the change
+ * read once from the body and those entries (design D5).
+ */
+async function readCommentFacts(d: SnapshotDeps, issue: Issue): Promise<CommentFacts> {
 	const fetchState = d.fetch ? await d.ledger.ensureFetched(issue.number) : undefined;
 	const fetched = fetchState === undefined ? [] : fetchWarnings(fetchState, issue.number);
 	const read = await d.comments.list(d.forge, issue);
@@ -140,7 +149,9 @@ async function readCommentFacts(d: SnapshotDeps, issue: Issue, change: Change): 
 		return comments;
 	};
 	const own = await readOwnRecords(d.forge, d.ledger, issue.number, { comments: read.comments, surfaceComments, ...(d.selfPhases === undefined ? {} : { selfPhases: d.selfPhases }) });
+	const change = readChange(issue.body, own.entries, own.records);
 	return {
+		change,
 		...deriveCommentFacts(own.records, change, { iterations: d.caps?.iterations, unitAttempts: d.caps?.unitAttempts, reviewRounds: d.caps?.reviewRounds, discoveredDeps: d.caps?.discoveredDeps, childQuestions: d.caps?.childQuestions }),
 		stale: read.stale || own.stale,
 		gateComments: own.gateComments,
@@ -169,8 +180,8 @@ export async function readGitFacts(git: Git, base: string | undefined): Promise<
 
 export async function readChangeSnapshot(d: SnapshotDeps, n: number): Promise<Omit<ChangeState, "checks">> {
 	const issue = await d.forge.getIssue(n);
-	const change = parseChange(issue.body);
-	const comments = await readCommentFacts(d, issue, change);
+	const comments = await readCommentFacts(d, issue);
+	const { change } = comments;
 	const git = await readGitFacts(d.git, change.header.base);
 	const pull = await readPullRequest(d.forge, d.git, change.header, change.header.branch, d.isReadOnly());
 	const unpushed = await unpushedUnits(d.git, change, comments.evidence, pull.pr?.pushedHead);
@@ -179,6 +190,7 @@ export async function readChangeSnapshot(d: SnapshotDeps, n: number): Promise<Om
 		phase: phaseFromLabels(issue.labels),
 		change,
 		sections: sectionPresence(issue.body, change),
+		...(LEGACY_BODY_GATE && isLegacyBody(issue.body) ? { legacyBody: true } : {}),
 		counters: comments.counters,
 		skillNotes: comments.skillNotes,
 		incomplete: comments.incomplete,

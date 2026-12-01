@@ -8,7 +8,8 @@
 // Completion lives in `complete-question.ts`.
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { type Change, parseChange, type Question } from "../core/change.ts";
+import type { Change, Question } from "../core/change.ts";
+import { readChange } from "../core/read-change.ts";
 import { appendQuestion, reclassifyQuestion } from "../core/question-lines.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import type { CachedForge } from "../forge/cache.ts";
@@ -134,7 +135,7 @@ async function resolveQuestion(w: WriteContext, state: ChangeState, form: Questi
 		return "refused" in appended ? appended : { id: appended.id, text: form.text, class: form.class, body: appended.body, candidates };
 	}
 	const body = (await w.forge.getIssue(n)).body;
-	const q = reaskTarget(parseChange(body), form.id);
+	const q = reaskTarget(readChange(body, []), form.id);
 	if ("refused" in q) return q;
 	const candidates = candidateRequest(p, q.text);
 	if ("refused" in candidates) return refusal(candidates.refused);

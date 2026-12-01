@@ -14,7 +14,7 @@ import { ledgerAsRecord, mergeRecords } from "./merge.ts";
  * `stale`: the current login is unknown or a gate surface could not be read, so some own records were not read.
  * `login` is the account the read used (absent when unknown); `gateComments` are its own prose gate comments on every surface read.
  */
-export type OwnRecords = { records: MarkedComment[]; warnings: string[]; stale: boolean; login?: string; gateComments: GateCommentRef[] };
+export type OwnRecords = { records: MarkedComment[]; warnings: string[]; stale: boolean; login?: string; gateComments: GateCommentRef[]; /** The ledger entries read, in read order. */ entries: LedgerEntry[] };
 
 export type OwnRecordsOptions = {
 	comments?: Comment[];
@@ -48,6 +48,7 @@ export async function readOwnRecords(forge: Forge, ledger: Ledger, n: number, o:
 		stale: own.stale || gates.warnings.length > 0,
 		...(own.login === undefined ? {} : { login: own.login }),
 		gateComments: gates.refs,
+		entries: read.entries,
 	};
 }
 

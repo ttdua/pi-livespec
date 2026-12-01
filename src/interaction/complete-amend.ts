@@ -2,14 +2,13 @@
 // on approval, the body change, the decision records of the edited or added
 // unit, any overrides, then the `amendment` result comment, written last.
 
-import { parseChange } from "../core/change.ts";
 import { unitDigest } from "../core/digest.ts";
 import { currentDecision, decisionComment, type DecisionRecord } from "../decide/records.ts";
 import { validApproval } from "../engine/locks.ts";
 import { writeMarked } from "../forge/markers.ts";
 import { amendedBody } from "./amend-body.ts";
 import { snapshotOf } from "./requests.ts";
-import { type ApplyFn, appendRecord, editBody, readIssue, type Run } from "./complete-effects.ts";
+import { type ApplyFn, appendRecord, currentChange, editBody, readIssue, type Run } from "./complete-effects.ts";
 import { applyOverrides } from "./complete-overrides.ts";
 
 /** Same point, subject, digest, outcome and source: posting `r` again would change nothing. */
@@ -40,7 +39,7 @@ async function postRecords(run: Run, requestId: string, records: DecisionRecord[
 }
 
 async function newDigest(run: Run, unit: string): Promise<string | undefined> {
-	const u = parseChange((await readIssue(run)).body).units.find((x) => x.id === unit);
+	const u = (await currentChange(run)).units.find((x) => x.id === unit);
 	return u ? unitDigest(u) : undefined;
 }
 

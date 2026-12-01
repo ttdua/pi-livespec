@@ -7,7 +7,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { formatResults } from "../commands/validate.ts";
 import { messageOf } from "../core/messages.ts";
-import { isDifficulty, parseChange, type Unit } from "../core/change.ts";
+import { isDifficulty, type Unit } from "../core/change.ts";
+import { readChange } from "../core/read-change.ts";
 import { unitDigest } from "../core/digest.ts";
 import type { UnitInput } from "../core/unit-blocks.ts";
 import { renderUnit } from "../core/unit-blocks.ts";
@@ -145,7 +146,7 @@ async function contractSnapshot(form: Exclude<AmendForm, { action: "drop" }>, un
 
 /** The current block of `unit`, heading to status line. */
 function blockOf(body: string, unit: Unit): string[] {
-	return parseChange(body).lines.slice(unit.startLine, unit.endLine + 1).map((l) => l.text);
+	return readChange(body, []).lines.slice(unit.startLine, unit.endLine + 1).map((l) => l.text);
 }
 
 const SEPARATOR = "--- becomes ---";
@@ -160,7 +161,7 @@ function summaryOf(n: number, s: AmendSnapshot, current: string[] | undefined): 
 
 /** The resulting plan must pass the LS-02 unit validators. */
 function planErrors(body: string, s: AmendSnapshot): string | undefined {
-	const after = parseChange(amendedBody(body, s));
+	const after = readChange(amendedBody(body, s), []);
 	const errors = [...validateUnits(after), ...checkDoneMapsScenarios(after)].filter((r) => r.severity === "error");
 	return errors.length === 0 ? undefined : `${TOOL} refused: the amended plan is invalid, so no request was sent.\n${formatResults(errors)}`;
 }
@@ -170,7 +171,7 @@ function planErrors(body: string, s: AmendSnapshot): string | undefined {
  * decision may ask the approver (a `decide:` request, or a recorded human answer), as the asker does.
  */
 export async function planAmend(state: ChangeState, body: string, form: AmendForm, decisions: Pack["decisions"], ask?: DecisionAsker): Promise<AmendPlan | { refused: string }> {
-	const units = parseChange(body).units;
+	const units = readChange(body, []).units;
 	let snapshot: AmendSnapshot;
 	let current: AmendPlan["current"];
 	if (form.action === "drop") {

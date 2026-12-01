@@ -3,6 +3,7 @@
 // initiative needs the current change in `shape`; an amendment edits the initiative the change names.
 
 import { parseChange } from "../core/change.ts";
+import { readChange } from "../core/read-change.ts";
 import { type Initiative, parseInitiative } from "../core/initiative.ts";
 import { isKebabName } from "../core/names.ts";
 import { sectionText } from "../core/sections.ts";
@@ -122,7 +123,7 @@ const sameSet = (a: DraftDep[], b: DraftDep[]): boolean => a.length === b.length
 function proposalEdit(issue: Issue, e: InitiativeEntryInput): string | undefined {
 	if (e.proposal.trim() === "" || e.proposal.trim() === (sectionText(issue.body, "Proposal") ?? "").trim()) return undefined;
 	checkProposal(e);
-	if (parseChange(issue.body).units.length > 0) refuse(`${name(e.name)} already has units: change its plan with change_split or unit_amend instead.`);
+	if (readChange(issue.body, []).units.length > 0) refuse(`${name(e.name)} already has units: change its plan with change_split or unit_amend instead.`);
 	return e.proposal;
 }
 

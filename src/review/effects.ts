@@ -2,13 +2,14 @@
 // a `question` finding raises one non-blocking question, and every non-`DISPUTED` finding but `record` becomes
 // one pull request review comment when a pull request is open. Each effect is skipped when already applied.
 
-import { parseChange } from "../core/change.ts";
+import { readChange } from "../core/read-change.ts";
 import { untickUnit } from "../core/tick.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import { asReceiptRecord, asStartRecord, rebuildComment } from "../evidence/records.ts";
 import { isSubject } from "../interaction/approver.ts";
 import { openRequestFor } from "../interaction/requests.ts";
 import type { Forge } from "../forge/types.ts";
+import type { Ledger } from "../ledger/index.ts";
 import { type AggregateFinding, type FindingSummaryData, findingKey } from "../subagents/records.ts";
 import type { Finding } from "../subagents/roles.ts";
 import { untrusted } from "../hooks/phase-card.ts";
@@ -20,6 +21,8 @@ export type Aggregate = { commentId: string; data: FindingSummaryData };
 
 export type EffectDeps = {
 	forge: Pick<Forge, "getIssue" | "updateIssueBody" | "createComment" | "listPullRequests" | "listReviewComments" | "createReviewComment">;
+	/** The change ledgers: the questions of the change are read from them. */
+	ledger: Pick<Ledger, "read">;
 	issue: number;
 	/** The change branch, whose open pull request gets the review comments. */
 	branch: string | undefined;
@@ -53,7 +56,7 @@ async function postOnce(deps: EffectDeps, state: ChangeState, id: string, body: 
 async function untick(deps: EffectDeps, unit: string, out: RouteEffects): Promise<void> {
 	for (let i = 0; i < UNTICK_TRIES; i++) {
 		const issue = await deps.forge.getIssue(deps.issue);
-		if (parseChange(issue.body).units.find((u) => u.id === unit)?.done !== true) return;
+		if (readChange(issue.body, []).units.find((u) => u.id === unit)?.done !== true) return;
 		const written = await deps.forge.updateIssueBody(deps.issue, untickUnit(issue.body, unit), issue.version);
 		if (written.status === "written") {
 			await deps.afterWrite();
@@ -101,15 +104,15 @@ export const ROUTING_CANDIDATES = {
 } as const satisfies SpecQuestionParams;
 
 /** What raising one routing question needs: the issue, and the `spec_question` calls. */
-export type QuestionDeps = Pick<EffectDeps, "forge" | "issue" | "ask" | "reask">;
+export type QuestionDeps = Pick<EffectDeps, "forge" | "ledger" | "issue" | "ask" | "reask">;
 
 /**
  * Raises the routing question of finding `key` (finding-routing "Route effects"): once per key; a question already
  * added for it is sent again unless it is answered or has an open request. Returns the tool's error text, if any.
  */
 export async function raiseQuestion(deps: QuestionDeps, state: ChangeState, key: string, f: Finding, out: RouteEffects): Promise<string | undefined> {
-	const body = (await deps.forge.getIssue(deps.issue)).body;
-	const asked = parseChange(body).questions.find((q) => namesFinding(q.text, key));
+	const [issue, ledger] = await Promise.all([deps.forge.getIssue(deps.issue), deps.ledger.read(deps.issue)]);
+	const asked = readChange(issue.body, ledger.entries, state.marked).questions.find((q) => namesFinding(q.text, key));
 	if (asked !== undefined) {
 		if (asked.checked || hasOpenRequest(state, asked.id)) return undefined;
 		const again = await deps.reask({ reask: asked.id, ...ROUTING_CANDIDATES });

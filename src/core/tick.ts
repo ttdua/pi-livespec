@@ -1,4 +1,4 @@
-import { parseChange } from "./change.ts";
+import { readChange } from "./read-change.ts";
 import { CHANGE_ENTRY, parseInitiative } from "./initiative.ts";
 import { type Line, joinLines } from "./lines.ts";
 
@@ -19,7 +19,7 @@ const PENDING = "- [ ] pending";
 const DONE = "- [x] done";
 
 function flipUnit(body: string, id: string, from: "pending" | "done"): string {
-	const change = parseChange(body);
+	const change = readChange(body, []);
 	const unit = change.units.find((u) => u.id === id);
 	if (!unit) throw new TickError(`unit ${id} not found`);
 	if (unit.statusLine === -1) throw new TickError(`unit ${id} has no status line`);

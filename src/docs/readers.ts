@@ -5,8 +5,8 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { parseDecision } from "../core/decision.ts";
 import { parseGlossary } from "../core/glossary.ts";
-import { joinLines } from "../core/lines.ts";
-import { declaredCapabilities, readText, sectionText, sha256 } from "../subagents/source-kit.ts";
+import { unitLines, unitsText } from "../core/read-change.ts";
+import { declaredCapabilities, readText, sha256 } from "../subagents/source-kit.ts";
 import { registerPacketSourceOnce } from "../subagents/sources.ts";
 import type { PacketContext, PacketSource, SourceProvider, Target } from "../subagents/source-types.ts";
 
@@ -20,10 +20,10 @@ const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\
 /** Case-insensitive, on word boundaries where `-` is a word character. */
 export const mentions = (text: string, term: string): boolean => new RegExp(`(?<![\\w-])${escapeRegExp(term)}(?![\\w-])`, "i").test(text);
 
-/** The unit's block for a unit-scoped target, the `## Units` section otherwise. */
+/** The unit's block for a unit-scoped target, every unit otherwise. */
 function scopeText(ctx: PacketContext, target: Target | undefined): string {
 	const unit = target?.unit;
-	return unit === undefined ? sectionText(ctx.state.change, "Units") : joinLines(ctx.state.change.lines.slice(unit.startLine, unit.endLine + 1));
+	return unit === undefined ? unitsText(ctx.state.change) : unitLines(ctx.state.change, unit).join("\n");
 }
 
 export const glossaryReader: SourceProvider = async (ctx, target) => {

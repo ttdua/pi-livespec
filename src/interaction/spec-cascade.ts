@@ -2,7 +2,8 @@
 // applies one plan in the order `stale` comment, one versioned untick, move back to define, then re-reads and
 // plans once more. Single-flight per session; never throws: errors go to `session.record`.
 
-import { type Change, parseChange } from "../core/change.ts";
+import type { Change } from "../core/change.ts";
+import { readChange } from "../core/read-change.ts";
 import { untickUnit } from "../core/tick.ts";
 import { advancePhase } from "../engine/advance.ts";
 import { type Git, integrationBranch } from "../engine/git.ts";
@@ -82,8 +83,8 @@ async function readCascadeInput(t: Target, pinned: Pinned): Promise<CascadeInput
 	const git = t.session.git;
 	// The own records are read from the forge directly, merged with the ledger (a self plan gate's baseline lives
 	// there). The comments cache is dropped only after a write, so a session that goes offline later still has its cached copy.
-	const [issue, { records: marked }] = await Promise.all([t.forge.getIssue(n), readOwnRecords(t.forge, t.session.ledger, n, { selfPhases: selfPhases(t.pack) })]);
-	const change = parseChange(issue.body);
+	const [issue, { records: marked, entries }] = await Promise.all([t.forge.getIssue(n), readOwnRecords(t.forge, t.session.ledger, n, { selfPhases: selfPhases(t.pack) })]);
+	const change = readChange(issue.body, entries, marked);
 	if (!onChangeBranch(t, change, pinned)) return undefined;
 	const lock = deriveLocks(change, marked);
 	const baseline = await baselineOf(git, lock, change);
@@ -114,7 +115,7 @@ async function postStale(r: Run, marked: MarkedComment[], plan: Extract<SpecCasc
 async function untickUnits(r: Run, units: string[]): Promise<boolean> {
 	const n = r.state.issue.number;
 	const issue = await r.forge.getIssue(n);
-	const done = new Set(parseChange(issue.body).units.filter((u) => u.done).map((u) => u.id));
+	const done = new Set(readChange(issue.body, []).units.filter((u) => u.done).map((u) => u.id));
 	const body = units.filter((u) => done.has(u)).reduce((b, unit) => untickUnit(b, unit), issue.body);
 	if (body === issue.body) return true;
 	const written = await r.forge.updateIssueBody(n, body, issue.version);
