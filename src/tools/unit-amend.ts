@@ -25,6 +25,7 @@ import { amendRequestSubjects, prepareRequest } from "../interaction/requests.ts
 import type { ApproverCtx } from "./approver-for.ts";
 import { blockingStateRefusal } from "../engine/gates.ts";
 import { blockingRequests } from "../engine/request-mode.ts";
+import type { LedgerEntry } from "../ledger/entry.ts";
 import { answeredFindingKeys, changeLevelFindings, fixReference } from "../subagents/records.ts";
 import { classifyUnits, normalizeUnitInput } from "./classify-units.ts";
 import { createDecisionAsker, type DecisionAsker } from "./decide-ask.ts";
@@ -101,8 +102,12 @@ const UNIT_ID = /^U(\d+)$/;
  * Unit ids named by own comments: decision subjects, amendment units and locked digests, so a dropped id stays taken.
  * The answer of a rule ask (a `decision` naming its `request`) reserves no id, so an add that asked a human keeps its id on rerun.
  */
-export function historyUnitIds(marked: MarkedComment[]): string[] {
-	const ids: string[] = [];
+export function historyUnitIds(marked: MarkedComment[], entries: LedgerEntry[] = []): string[] {
+	const ids = entries.flatMap((entry) => {
+		if (UNIT_ID.test(entry.id)) return [entry.id];
+		if (entry.kind === "decision" || typeof entry.data !== "object" || entry.data === null || !("unit" in entry.data)) return [];
+		return typeof entry.data.unit === "string" ? [entry.data.unit] : [];
+	});
 	for (const m of marked) {
 		const d = (typeof m.data === "object" && m.data !== null ? m.data : {}) as Record<string, unknown>;
 		if (m.kind === "decision" && typeof d.subject === "string" && typeof d.request !== "string") ids.push(d.subject);
@@ -166,7 +171,7 @@ function planErrors(change: Change, s: AmendSnapshot): string | undefined {
  * Builds and validates the amendment. No amendment gate request is sent and nothing is applied; a classification
  * decision may ask the approver (a `decide:` request, or a recorded human answer), as the asker does.
  */
-export async function planAmend(state: ChangeState, change: Change, form: AmendForm, decisions: Pack["decisions"], ask?: DecisionAsker): Promise<AmendPlan | { refused: string }> {
+export async function planAmend(state: ChangeState, change: Change, form: AmendForm, decisions: Pack["decisions"], ask?: DecisionAsker, entries: LedgerEntry[] = []): Promise<AmendPlan | { refused: string }> {
 	const units = change.units;
 	let snapshot: AmendSnapshot;
 	let current: AmendPlan["current"];
@@ -177,7 +182,7 @@ export async function planAmend(state: ChangeState, change: Change, form: AmendF
 		if (refused) return refused;
 		snapshot = { action: "drop", unit: target.id, oldDigest: unitDigest(target), oldDone: target.done, records: [] };
 	} else {
-		const contract = await contractSnapshot(form, units, historyUnitIds(state.marked), decisions, ask);
+		const contract = await contractSnapshot(form, units, historyUnitIds(state.marked, entries), decisions, ask);
 		if ("refused" in contract) return contract;
 		({ snapshot, current } = contract);
 	}
@@ -226,8 +231,9 @@ export async function runUnitAmend(p: UnitAmendParams, ctx: ApproverCtx): Promis
 	const body = (await w.forge.getIssue(n)).body;
 	const legacy = legacyBodyRefusal(TOOL, body, n);
 	if (legacy) return toolResult(legacy, undefined, true);
-	const current = readChange(body, (await w.ledger.read(n)).entries, state.marked);
-	const plan = await planAmend(state, current, form, w.pack.decisions, createDecisionAsker(w, state, ctx, { proposal: true }));
+	const { entries } = await w.ledger.read(n);
+	const current = readChange(body, entries, state.marked);
+	const plan = await planAmend(state, current, form, w.pack.decisions, createDecisionAsker(w, state, ctx, { proposal: true }), entries);
 	if ("refused" in plan) return toolResult(plan.refused, undefined, true);
 	const request = amendRequest(state, plan, body, new Date(), checked.briefing);
 	return sendRequest(w, state, request, ctx, { tool: TOOL, retry: "run unit_amend again" });

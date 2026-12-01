@@ -220,6 +220,15 @@ describe("unit_amend", () => {
 		expect(await h.world.bodyOf(h.n)).not.toContain("## Units");
 	});
 
+	test("Add skips ids that only survive in the raw ledger", async () => {
+		const h = await planned();
+		await appendSeed(h, { kind: "unit-plan", id: "U5", data: { unit: "U5", title: "Former unit", block: [], dropped: true } });
+		await appendSeed(h, { kind: "decision", id: "difficulty.U7", data: { point: "difficulty", subject: "U7", source: "human", request: "decide:difficulty.U7", outcome: "medium" } });
+		const out = await h.amend({ add: true, replacement: unit("Burst", "src/limits/burst.ts", "b") });
+		expect(out.isError, textOf(out)).toBe(false);
+		expect((await units(h)).map((u) => u.id)).toEqual(["U1", "U2", "U6"]);
+	});
+
 	test("Add and drop", async () => {
 		const h = await planned();
 		const added = await h.amend({ add: true, replacement: unit("Burst", "src/limits/burst.ts", "b") });

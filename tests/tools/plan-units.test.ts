@@ -164,7 +164,7 @@ describe("plan_units", () => {
 		expect(h.git("status", "--porcelain")).toBe("");
 	});
 
-	test("Unknown outcome with an unchanged base", async () => {
+	test("Unknown outcome with a moved base", async () => {
 		// The units are ledger entries now, so only a moved Base needs a body write: the Base write is lost and the
 		// re-read shows the old Base, so the tool does not report success and keeps livespecBase.
 		const h = await planning();
@@ -177,6 +177,10 @@ describe("plan_units", () => {
 		expect(await issueBody(h)).toBe(before);
 		expect(baseConfig(h)).toBe(h.base);
 		expect((await unitPlans(h)).map((e) => e.id)).toEqual(["U1", "U2"]);
+		const beforeRetry = (await h.session.ledger.read(h.n)).entries;
+		const retry = await h.plan();
+		expect(retry.isError, textOf(retry)).toBe(false);
+		expect((await h.session.ledger.read(h.n)).entries).toEqual(beforeRetry);
 	});
 
 	test("an unchanged base needs no body write: the units are recorded and the plan succeeds", async () => {
@@ -227,10 +231,22 @@ describe("plan_units", () => {
 		expect(baseConfig(h)).toBe(h.base);
 		// The entries stay; a rerun appends no entry again and writes Base.
 		expect((await unitPlans(h)).map((e) => e.id)).toEqual(["U1", "U2"]);
+		const originalDecisions = await decisions(h);
 		await h.session.refresh();
 		expect((await h.plan()).isError).toBe(false);
+		expect(await decisions(h)).toEqual(originalDecisions);
 		expect((await unitPlans(h)).map((e) => e.id)).toEqual(["U1", "U2"]);
 		expect(parseChange(await issueBody(h)).header.base).not.toBe(h.base);
+	});
+
+	test("a rerun records a changed decision for the same contract", async () => {
+		const h = await planning();
+		const input = (tag: string) => [{ ...U1, extra_tags: [tag] }];
+		for (const tag of ["first", "second", "first"]) expect((await h.plan(input(tag))).isError).toBe(false);
+		const tags = (await decisions(h)).filter((record) => record.id === "tags.U1");
+		expect(tags.map((record) => (record.data as { outcome: string[] }).outcome)).toEqual([
+			expect.arrayContaining(["first"]), expect.arrayContaining(["second"]), expect.arrayContaining(["first"]),
+		]);
 	});
 
 	test("a rerun with a changed plan appends only the changed unit and drops a removed one", async () => {

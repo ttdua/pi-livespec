@@ -2,6 +2,7 @@
 // that can fail returns a refusal or an outcome instead of throwing, so the
 // tool can stop before the first write and settle an unknown write outcome.
 
+import { isDeepStrictEqual } from "node:util";
 import { formatResults } from "../commands/validate.ts";
 import { type Change, parseChange } from "../core/change.ts";
 import { readChange } from "../core/read-change.ts";
@@ -10,13 +11,14 @@ import type { Result } from "../core/result.ts";
 import { setHeaderLine } from "../core/sections.ts";
 import { type RenderableUnit, renderedUnit, renderUnitBlock, type UnitInput } from "../core/unit-render.ts";
 import { checkDoneMapsScenarios, validateUnits } from "../core/validate-units.ts";
-import { decisionComment, type DecisionRecord } from "../decide/records.ts";
+import { currentDecision, decisionComment, type DecisionRecord } from "../decide/records.ts";
 import type { Git } from "../engine/git.ts";
 import type { Pack } from "../engine/pack-types.ts";
 import type { CachedForge } from "../forge/cache.ts";
 import type { Ledger } from "../ledger/index.ts";
 import { latestUnitPlans, type UnitPlanData } from "../ledger/records.ts";
-import type { LedgerEntry } from "../ledger/entry.ts";
+import { type LedgerEntry, LedgerError } from "../ledger/entry.ts";
+import { ledgerAsRecord } from "../ledger/merge.ts";
 import { appendUnitPlan, samePlan } from "../ledger/unit-entries.ts";
 import type { Issue } from "../forge/types.ts";
 import { untrusted } from "../hooks/phase-card.ts";
@@ -104,14 +106,27 @@ export async function mergeIntegration(git: Git, integration: string): Promise<{
 
 /**
  * One `decision` ledger entry per unit and point, before the body write (records are keyed by unit digest).
- * A failure is a refusal: the merge commit stays, the body and Base are untouched, and a rerun appends again.
+ * A failure leaves the merge and earlier entries intact; a rerun skips identical effective decisions.
  */
 export async function postDecisionRecords(ledger: Ledger, n: number, records: DecisionRecord[], after?: string): Promise<string | undefined> {
 	try {
-		for (const r of records) await ledger.append(n, { ...decisionComment(r), ...(after === undefined ? {} : { after }) });
+		for (const r of records) await appendPlanDecision(ledger, n, r, after);
 		return undefined;
 	} catch (error) {
 		return `plan_units refused: appending the decision records to #${n} failed (${untrusted(messageOf(error))}). The units and Base were not written; the merge commit stays on the branch. Rerun plan_units to finish.`;
+	}
+}
+
+async function appendPlanDecision(ledger: Ledger, n: number, record: DecisionRecord, after?: string): Promise<void> {
+	const refuseIf = (entries: LedgerEntry[]): boolean => {
+		if (record.digest === undefined) return false;
+		const latest = currentDecision(entries.filter((entry) => entry.kind === "decision").map(ledgerAsRecord), record.point, record.subject, record.digest);
+		return latest?.source === record.source && isDeepStrictEqual(latest.outcome, record.outcome);
+	};
+	try {
+		await ledger.append(n, { ...decisionComment(record), refuseIf, ...(after === undefined ? {} : { after }) });
+	} catch (error) {
+		if (!(error instanceof LedgerError && error.code === "refused")) throw error;
 	}
 }
 
