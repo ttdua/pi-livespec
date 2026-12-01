@@ -18,6 +18,9 @@ export function emptyLedger(): Ledger {
 		append: async () => {
 			throw new Error("emptyLedger does not take appends");
 		},
+		appendMigrated: async () => {
+			throw new Error("emptyLedger does not take appends");
+		},
 		ensureFetched: async () => "fetched",
 		sync: async () => ({ status: "synced" }),
 		pending: async () => false,

@@ -6,19 +6,24 @@ import { type Change } from "../core/change.ts";
 import { readChange } from "../core/read-change.ts";
 import type { LedgerKind } from "../core/record-kinds.ts";
 import { phaseFromLabels } from "../engine/snapshot.ts";
-import { LABEL_LIVESPEC, LABEL_PARKED } from "../forge/labels.ts";
+import { LABEL_LIVESPEC } from "../forge/labels.ts";
 import { isLedgerKind } from "../core/record-kinds.ts";
-import { parseMarked } from "../forge/markers.ts";
+import { type MarkedComment, parseMarked } from "../forge/markers.ts";
 import type { Comment, Forge, Issue } from "../forge/types.ts";
 import { openRequests, readRequests } from "../interaction/requests.ts";
-import { type LedgerEntry, LedgerError } from "../ledger/entry.ts";
+import { type AppendInput, type LedgerEntry, LedgerError, type MigratedAppendInput } from "../ledger/entry.ts";
 import type { Ledger } from "../ledger/index.ts";
 import { readOwnRecords } from "../ledger/records.ts";
 import { needsRewrite, rewriteBody } from "./migrate-comments-body.ts";
 import type { StatusFacts } from "../core/status-note.ts";
+import { nextHumanAction, prOf } from "../core/status-refresh.ts";
+import { parkedRecord } from "../engine/parked.ts";
+import { deriveIterations } from "../engine/iterations.ts";
 
 export type MigrateDeps = { forge: Forge; ledger: Ledger; writable: boolean; now?: () => Date; warn?: (message: string) => void };
-export type MigrateResult = { appended: Record<string, number>; bodyRewritten: boolean };
+/** A comment that could not become a valid entry: its forge comment id and why. */
+export type SkippedComment = { id: string; reason: string };
+export type MigrateResult = { appended: Record<string, number>; bodyRewritten: boolean; skipped: SkippedComment[] };
 
 /** Thrown for a refusal or a body conflict; the message says what to do. */
 export class MigrateRefusal extends Error {
@@ -33,17 +38,19 @@ const MIGRATED_KINDS: readonly LedgerKind[] = [...COMMENT_KINDS, "unit-plan", "u
 const ISSUE_PATH = /\/issues\/\d+\/?$/;
 const isCommentKind = (k: string): boolean => (COMMENT_KINDS as readonly string[]).includes(k);
 
-type Run = { n: number; d: MigrateDeps; appended: Record<string, number> };
+type Run = { n: number; d: MigrateDeps; appended: Record<string, number>; skipped: SkippedComment[] };
 
 export async function runMigrateComments(n: number, d: MigrateDeps): Promise<MigrateResult> {
 	const issue = await refuseUnlessMigratable(n, d);
 	const { login } = await d.forge.whoami();
 	const comments = await d.forge.listComments(n);
 	await refuseWhenRequestPending(n, d, comments, login);
-	const run: Run = { n, d, appended: Object.fromEntries(MIGRATED_KINDS.map((k) => [k, 0])) };
+	const run: Run = { n, d, appended: Object.fromEntries(MIGRATED_KINDS.map((k) => [k, 0])), skipped: [] };
 	await appendCommentEntries(run, comments, login);
 	await appendBodyEntries(run, issue.body);
-	return { appended: run.appended, bodyRewritten: await rewriteIssueBody(run, issue) };
+	// A skipped comment is a record the ledger does not hold yet; the body stays so the change can be migrated again once it is fixed.
+	const bodyRewritten = run.skipped.length === 0 && (await rewriteIssueBody(run, issue));
+	return { appended: run.appended, bodyRewritten, skipped: run.skipped };
 }
 
 async function refuseUnlessMigratable(n: number, d: MigrateDeps): Promise<Issue> {
@@ -63,20 +70,24 @@ async function refuseWhenRequestPending(n: number, d: MigrateDeps, comments: Com
 	throw new MigrateRefusal(`#${n} has an open request (${open.map((r) => r.subject).join(", ")}): answer it or wait for it, then rerun; nothing was written`);
 }
 
-/** Appends one entry; false when `refuseIf` found it already held (a concurrent or earlier run). */
-async function appendOnce(run: Run, kind: LedgerKind, id: string, data: unknown, extra: { after?: string; from?: string; at?: string }, held: (e: LedgerEntry[]) => boolean): Promise<boolean> {
+/** Appends one entry; false when `refuseIf` found it already held (a concurrent or earlier run). An invalid entry is returned as its reason. */
+async function appendOnce(run: Run, input: AppendInput | MigratedAppendInput): Promise<boolean | string> {
 	try {
-		await run.d.ledger.append(run.n, { kind, id, data, ...extra, refuseIf: held });
+		if ("from" in input) await run.d.ledger.appendMigrated(run.n, input);
+		else await run.d.ledger.append(run.n, input);
 	} catch (error) {
 		if (error instanceof LedgerError && error.code === "refused") return false;
-		if (error instanceof LedgerError && error.code === "kind") {
-			run.d.warn?.(`skipped ${kind} ${id}: ${error.message}`);
-			return false;
-		}
+		if (error instanceof LedgerError && error.code === "kind") return error.message;
 		throw error;
 	}
-	run.appended[kind] = (run.appended[kind] ?? 0) + 1;
+	run.appended[input.kind] = (run.appended[input.kind] ?? 0) + 1;
 	return true;
+}
+
+/** The creation time as ISO 8601 UTC, or undefined when the forge gave none that reads. */
+function isoOf(createdAt: string): string | undefined {
+	const time = Date.parse(createdAt);
+	return Number.isNaN(time) ? undefined : new Date(time).toISOString();
 }
 
 /** Step 2: own marked comments of the six ledger kinds, in comment order, each after the latest own marked comment before it. */
@@ -92,14 +103,31 @@ async function appendCommentEntries(run: Run, comments: Comment[], login: string
 			continue;
 		}
 		if (held.has(c.id)) continue;
-		await appendOnce(run, parsed.kind as LedgerKind, parsed.id, parsed.data, { from: c.id, at: c.createdAt, ...(after === undefined ? {} : { after }) }, (es) => es.some((e) => e.from === c.id));
+		const at = isoOf(c.createdAt);
+		if (at === undefined) {
+			skip(run, c.id, `its creation time ${JSON.stringify(c.createdAt)} is not a date`);
+			continue;
+		}
+		const outcome = await appendOnce(run, { kind: parsed.kind as LedgerKind, id: parsed.id, data: parsed.data, from: c.id, at, ...(after === undefined ? {} : { after }), refuseIf: (es) => es.some((e) => e.from === c.id) });
+		if (typeof outcome === "string") skip(run, c.id, outcome);
 	}
+}
+
+function skip(run: Run, id: string, reason: string): void {
+	run.skipped.push({ id, reason });
+	run.d.warn?.(`skipped comment ${id}: ${reason}`);
 }
 
 /** Block lines of a legacy unit: after the heading, before the status line. */
 function blockOf(change: Change, u: Change["units"][number]): string[] {
 	const end = u.statusLine >= 0 ? u.statusLine : u.endLine + 1;
 	return change.lines.slice(u.startLine + 1, end).map((l) => l.text);
+}
+
+/** A body entry that is invalid is a bug of the body, not of a comment; it stops the run with its reason. */
+async function appendBody(run: Run, kind: LedgerKind, id: string, data: unknown, held: (e: LedgerEntry[]) => boolean): Promise<void> {
+	const outcome = await appendOnce(run, { kind, id, data, refuseIf: held });
+	if (typeof outcome === "string") throw new MigrateRefusal(`${kind} ${id} cannot be written to the ledger: ${outcome}`);
 }
 
 /** Step 3: unit and question entries from the legacy body sections, each only when the ledger holds none of its kind and id. */
@@ -111,27 +139,22 @@ async function appendBodyEntries(run: Run, body: string): Promise<void> {
 	for (const u of change.units) {
 		if (!held("unit-plan", u.id)) {
 			const data = { unit: u.id, title: u.title, ...(u.difficulty === undefined ? {} : { difficulty: u.difficulty }), ...(u.tags === undefined ? {} : { tags: u.tags }), block: blockOf(change, u) };
-			await appendOnce(run, "unit-plan", u.id, data, {}, has("unit-plan", u.id));
+			await appendBody(run, "unit-plan", u.id, data, has("unit-plan", u.id));
 		}
-		if (u.done && !held("unit-done", u.id)) await appendOnce(run, "unit-done", u.id, { unit: u.id, done: true }, {}, has("unit-done", u.id));
+		if (u.done && !held("unit-done", u.id)) await appendBody(run, "unit-done", u.id, { unit: u.id, done: true }, has("unit-done", u.id));
 	}
 	for (const q of change.questions) {
-		if (!held("question-open", q.id)) await appendOnce(run, "question-open", q.id, { class: q.kind, text: q.text }, {}, has("question-open", q.id));
+		if (!held("question-open", q.id)) await appendBody(run, "question-open", q.id, { class: q.kind, text: q.text }, has("question-open", q.id));
 	}
 }
 
-/** The pull request of a `PR: #<n>` header line, linked through the issue path of the repository. */
-function prFact(issue: Issue, change: Change): StatusFacts["pr"] {
-	const number = /^#?(\d+)$/.exec(change.header.pr ?? "")?.[1];
-	if (number === undefined || issue.url === undefined || !ISSUE_PATH.test(issue.url)) return undefined;
-	return { number: Number(number), url: issue.url.replace(ISSUE_PATH, `/issues/${number}`) };
-}
-
-function statusFactsOf(issue: Issue, change: Change): StatusFacts {
+/** The facts of the status note, from the same derivations the refresh uses (pull request link and next human action). */
+function statusFactsOf(issue: Issue, change: Change, records: MarkedComment[]): StatusFacts {
 	const phase = phaseFromLabels(issue.labels);
-	const asked = change.questions.find((q) => q.kind === "blocking" && !q.checked);
-	const next = asked !== undefined ? `answer ${asked.id}` : issue.labels.includes(LABEL_PARKED) ? "merge the dependencies this change waits for, then resume it" : "none; the agent continues";
-	const pr = prFact(issue, change);
+	const number = /^#?(\d+)$/.exec(change.header.pr ?? "")?.[1];
+	const pr = prOf({ issue, ...(number === undefined ? {} : { pr: { number: Number(number) } }) });
+	const parkedCore = parkedRecord(records);
+	const next = nextHumanAction({ change, issue: { ...issue, number: issue.number }, requests: { pending: [], applying: [] }, iterations: deriveIterations(records), ...(parkedCore === undefined ? {} : { parkedCore }) } as Parameters<typeof nextHumanAction>[0]);
 	return { phase: phase.kind === "ok" ? phase.id : "unknown", unitsDone: change.units.filter((u) => u.done).length, unitsTotal: change.units.length, ...(pr === undefined ? {} : { pr }), next };
 }
 
@@ -143,7 +166,7 @@ async function rewriteIssueBody(run: Run, issue: Issue): Promise<boolean> {
 	const own = await readOwnRecords(forge, ledger, run.n, { comments });
 	const change = readChange(issue.body, own.entries, own.records);
 	const repoUrl = issue.url !== undefined && ISSUE_PATH.test(issue.url) ? issue.url.replace(ISSUE_PATH, "") : undefined;
-	const body = rewriteBody({ body: issue.body, change, ...(repoUrl === undefined ? {} : { repoUrl }), facts: statusFactsOf(issue, change), alerts: forge.supportsAlerts(), date: now().toISOString().slice(0, 10) });
+	const body = rewriteBody({ body: issue.body, change, ...(repoUrl === undefined ? {} : { repoUrl }), facts: statusFactsOf(issue, change, own.records), alerts: forge.supportsAlerts(), date: now().toISOString().slice(0, 10) });
 	const written = await forge.updateIssueBody(run.n, body, issue.version);
 	if (written.status === "written") return true;
 	throw new MigrateRefusal(`the body of #${run.n} changed while it was migrated (${written.changed.join(", ")}); the ledger entries are kept, rerun to rewrite the body`);
@@ -153,5 +176,9 @@ async function rewriteIssueBody(run: Run, issue: Issue): Promise<boolean> {
 export function formatMigrateComments(issue: number, r: MigrateResult): string {
 	const rows = Object.entries(r.appended).filter(([, count]) => count > 0).map(([kind, count]) => `- ${kind}: ${count}`);
 	const head = rows.length === 0 ? `migrate-comments #${issue}: no entry to append` : `migrate-comments #${issue} appended:\n${rows.join("\n")}`;
+	if (r.skipped.length > 0) {
+		const lines = r.skipped.map((s) => `- comment ${s.id}: ${s.reason}`);
+		return `${head}\n${r.skipped.length} comment(s) were skipped and the body was not rewritten:\n${lines.join("\n")}\nFix or remove them on the forge, then rerun \`/livespec migrate-comments #${issue}\`.`;
+	}
 	return `${head}\n${r.bodyRewritten ? "The body was rewritten." : "The body needed no rewrite."}`;
 }

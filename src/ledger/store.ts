@@ -9,6 +9,7 @@ import { isLedgerKind } from "../core/record-kinds.ts";
 import type { GitExec } from "../engine/git-exec.ts";
 import {
 	type AppendInput,
+	type MigratedAppendInput,
 	LEDGER_META_FILE,
 	LEDGER_SCHEMA,
 	type LedgerEntry,
@@ -79,10 +80,10 @@ export async function commitEntries(exec: GitExec, root: string, n: number, base
 }
 
 /** Appends one entry to the ledger of change `n` by compare-and-swap, retrying a lost swap up to 5 times. */
-export async function appendEntry(exec: GitExec, root: string, n: number, input: AppendInput, now: () => Date = () => new Date()): Promise<LedgerEntry> {
+export async function appendEntry(exec: GitExec, root: string, n: number, input: AppendInput | MigratedAppendInput, now: () => Date = () => new Date()): Promise<LedgerEntry> {
 	const ref = ledgerRef(n);
 	if (!isLedgerKind(input.kind)) throw new LedgerError("kind", `\`${String(input.kind)}\` is not a ledger kind`);
-	const identity = { ref: newRef(input.id), at: input.at ?? now().toISOString() };
+	const identity = { ref: newRef(input.id), at: "at" in input ? input.at : now().toISOString() };
 	assertEntry(buildEntry(input, identity, 1));
 	let lastFailure = "";
 	for (let attempt = 0; attempt <= CAS_RETRIES; attempt++) {
@@ -218,10 +219,10 @@ function commitMessage(entries: LedgerEntry[]): string {
 	return entries.length === 1 && first ? `livespec: ${first.kind} ${first.id}` : `livespec: ${entries.length} entries`;
 }
 
-function buildEntry(input: AppendInput, identity: { ref: string; at: string }, seq: number): LedgerEntry {
+function buildEntry(input: AppendInput | MigratedAppendInput, identity: { ref: string; at: string }, seq: number): LedgerEntry {
 	const entry: LedgerEntry = { ref: identity.ref, kind: input.kind, id: input.id, seq, at: identity.at, data: input.data };
 	if (input.after !== undefined) entry.after = input.after;
-	if (input.from !== undefined) entry.from = input.from;
+	if ("from" in input) entry.from = input.from;
 	return entry;
 }
 

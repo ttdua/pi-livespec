@@ -20,7 +20,7 @@ export class StatusConflict extends Error {
 }
 
 /** The next human action the state waits for. */
-function nextHumanAction(s: ChangeState): string {
+export function nextHumanAction(s: Pick<ChangeState, "change" | "issue" | "requests" | "iterations" | "parkedCore" | "pr">): string {
 	const asked = s.change.questions.find((q) => q.kind === "blocking" && !q.checked);
 	if (s.issue.state === "closed") return "nothing; the change is closed";
 	if (s.requests.pending.length > 0) return `answer ${s.requests.pending.map((r) => r.subject).join(", ")}`;
@@ -32,7 +32,7 @@ function nextHumanAction(s: ChangeState): string {
 }
 
 /** The pull request link: the issue path of the repository, which every forge redirects to the pull request. */
-function prOf(s: ChangeState): StatusFacts["pr"] {
+export function prOf(s: { issue: { url?: string }; pr?: { number: number } }): StatusFacts["pr"] {
 	const url = s.issue.url;
 	if (s.pr === undefined || url === undefined || !ISSUE_PATH.test(url)) return undefined;
 	return { number: s.pr.number, url: url.replace(ISSUE_PATH, `/issues/${s.pr.number}`) };
