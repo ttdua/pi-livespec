@@ -4,6 +4,7 @@
 
 import type { GateTitleState } from "../forge/markers.ts";
 import { parseGateComment } from "../forge/markers.ts";
+import { renderTemplate } from "../forge/templates.ts";
 import type { ApprovalRequest, Briefing, RequestRecord } from "./approver.ts";
 import { neutralise } from "./briefing.ts";
 import { gateChoices } from "./describe-actions.ts";
@@ -198,7 +199,7 @@ export function renderGateComment(r: ApprovalRequest, links: GateLinks): string 
 		footer(r, links),
 	];
 	const [marker, ...body] = sections.filter((s) => s.length > 0).map((s) => s.join("\n"));
-	return `${marker}\n${body.join("\n\n")}`;
+	return renderTemplate("gate", { marker: marker ?? "", body: body.join("\n\n") });
 }
 
 // --- settlement -------------------------------------------------------------------------------

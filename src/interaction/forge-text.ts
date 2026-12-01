@@ -4,6 +4,7 @@
 // neither a section nor a command. Pure.
 
 import type { ApprovalRequest, Briefing } from "./approver.ts";
+import { renderTemplate } from "../forge/templates.ts";
 import { neutralise } from "./briefing.ts";
 import { gateChoices } from "./describe-actions.ts";
 import { briefingHeading } from "./menu.ts";
@@ -174,8 +175,9 @@ function details(r: ApprovalRequest): string[] {
 /** The plain text of a forge `request` comment for `r`. */
 export function renderForgeRequest(r: ApprovalRequest): string {
 	const sections = [heading(r), facts(r), checks(r), briefing(r), answers(r), details(r)];
-	return sections
+	const body = sections
 		.filter((s) => s.length > 0)
 		.map((s) => s.join("\n"))
 		.join("\n\n");
+	return renderTemplate("blocked", { body });
 }
