@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { parseChange, serializeChange } from "../../src/core/change.ts";
+import { type Unit, parseChange, serializeChange } from "../../src/core/change.ts";
 import { unitDigest } from "../../src/core/digest.ts";
 import { unitFromBlock } from "../../src/core/unit-parse.ts";
 import { tickUnit } from "../../src/core/tick.ts";
@@ -41,7 +41,7 @@ describe("digest", () => {
 	});
 
 	it("unitFromBlock gives the digest of the body-parsed unit, with and without Fixes", () => {
-		const bodyUnit = (text: string) => parseChange(text).units.find((x) => x.id === "U3") as ReturnType<typeof parseChange>["units"][number];
+		const bodyUnit = (text: string) => parseChange(text).units.find((x) => x.id === "U3") as Unit;
 		const blockOf = (text: string) => {
 			const lines = text.split("\n");
 			const start = lines.findIndex((l) => l.startsWith("### U3"));

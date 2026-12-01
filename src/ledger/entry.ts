@@ -178,13 +178,13 @@ function entryProblem(value: unknown): string | undefined {
 	if (value.from !== undefined && typeof value.from !== "string") return "invalid `from`";
 	// `undefined` data is dropped by both encoders, so the entry would read back without `data`.
 	if (!Object.hasOwn(value, "data") || value.data === undefined) return "missing `data`";
-	return dataProblem(value.kind, value.data);
+	return dataProblem(value.kind, value.data, value.id);
 }
 
 /** Every payload is an object; `items` and `findings`, when present, are arrays (consumers dereference them). */
-function dataProblem(kind: LedgerKind, data: unknown): string | undefined {
+function dataProblem(kind: LedgerKind, data: unknown, id: string): string | undefined {
 	if (!isObject(data)) return "`data` is not an object";
-	const own = kindDataProblem(kind, data);
+	const own = kindDataProblem(kind, data, id);
 	if (own) return own;
 	if (data.items !== undefined && !Array.isArray(data.items)) return "`data.items` is not an array";
 	if (data.findings !== undefined && !Array.isArray(data.findings)) return "`data.findings` is not an array";
@@ -194,7 +194,8 @@ function dataProblem(kind: LedgerKind, data: unknown): string | undefined {
 const isStrings = (v: unknown): boolean => Array.isArray(v) && v.every((x) => typeof x === "string");
 
 /** The shape of `unit-plan`, `unit-done` and `question-open` data (`unit` names the unit file, see `fileFor`). */
-function kindDataProblem(kind: LedgerKind, d: Record<string, unknown>): string | undefined {
+function kindDataProblem(kind: LedgerKind, d: Record<string, unknown>, id: string): string | undefined {
+	if ((kind === "unit-plan" || kind === "unit-done") && d.unit !== id) return "`data.unit` differs from the entry `id`";
 	if (kind === "unit-plan") {
 		if (typeof d.title !== "string") return "`data.title` is not a string";
 		if (!isStrings(d.block)) return "`data.block` is not an array of strings";

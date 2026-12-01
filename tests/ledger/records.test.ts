@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { defaultGitExec } from "../../src/engine/git-exec.ts";
 import { createLedger } from "../../src/ledger/index.ts";
-import type { LedgerEntry } from "../../src/ledger/entry.ts";
+import { type LedgerEntry, newRef } from "../../src/ledger/entry.ts";
 import { latestQuestions, latestUnitPlans, readOwnRecords, unitDoneState } from "../../src/ledger/records.ts";
 import { makeRepo } from "../helpers/repo.ts";
 import { cleanupDirs } from "../tools/helpers.ts";
@@ -109,7 +109,7 @@ describe("readOwnRecords gate projection", () => {
 });
 
 describe("unit and question records", () => {
-	const at = (kind: LedgerEntry["kind"], id: string, data: unknown): LedgerEntry => ({ ref: `${id}~${String(Math.random()).slice(2, 10).padEnd(8, "0")}`, kind, id, seq: 1, at: "t", data });
+	const at = (kind: LedgerEntry["kind"], id: string, data: unknown): LedgerEntry => ({ ref: newRef(id), kind, id, seq: 1, at: "t", data });
 	const plan = (id: string, title: string, extra: object = {}) => at("unit-plan", id, { unit: id, title, block: [], ...extra });
 
 	test("latest unit-plan wins and dropped removes the unit", () => {

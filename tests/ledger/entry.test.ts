@@ -75,7 +75,7 @@ describe("unit and question kinds", () => {
 	});
 
 	const e = (kind: string, id: string, data: unknown) => ({ ref: `${id}~0123abcd`, kind, id, seq: 1, at: "t", data });
-	const read = (path: string, entry: unknown) => parseFile(path, `${JSON.stringify(entry)}\n`.replace(/^/, path.endsWith(".jsonl") ? "" : "")).entries;
+	const read = (path: string, entry: unknown) => parseFile(path, `${JSON.stringify(entry)}\n`).entries;
 
 	it("refuses an entry of a wrong shape", () => {
 		const bad = [
@@ -84,10 +84,14 @@ describe("unit and question kinds", () => {
 			e("unit-done", "U1", { unit: "U1", done: "yes" }),
 			e("question-open", "Q1", { class: "maybe", text: "t" }),
 			e("question-open", "Q1", { class: "blocking" }),
+			e("unit-plan", "U1", { unit: "U2", title: "t", block: [] }),
+			e("unit-done", "U1", { unit: "U2", done: true }),
 		];
 		for (const b of bad) {
-			const path = b.kind === "question-open" ? "questions.jsonl" : "units/U1.yaml";
-			expect(parseFile(path, path.endsWith(".jsonl") ? JSON.stringify(b) : JSON.stringify([b])).entries).toEqual([]);
+			const path = b.kind === "question-open" ? "questions.jsonl" : `units/${(b.data as { unit: string }).unit}.yaml`;
+			const r = parseFile(path, path.endsWith(".jsonl") ? JSON.stringify(b) : JSON.stringify([b]));
+			expect(r.entries).toEqual([]);
+			expect(r.warnings.join("\n")).toContain("skipped entry");
 		}
 	});
 
