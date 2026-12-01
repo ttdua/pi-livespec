@@ -17,13 +17,17 @@ const TEMPLATE = [
 	"Capabilities: new [], modified []",
 	"Product impact: —",
 	"",
-	"## Proposal",
+	"## Why",
+	"",
+	"## What changes",
+	"",
+	"## Out of scope",
+	"",
+	"## Affected specs",
 	"",
 	"## Design",
 	"",
-	"## Questions",
-	"",
-	"## Units",
+	"## Changelog",
 	"",
 	"## Durable docs",
 	"",
@@ -257,5 +261,16 @@ describe("change_new from_fix failure after the issue exists", () => {
 		expect(textOf(out)).toContain(`git config branch.livespec/retry-budget.livespecBase ${base}`);
 		expect(textOf(out)).not.toContain("git branch -m");
 		expect(h.git("branch", "--show-current")).toBe("livespec/retry-budget");
+	});
+});
+
+describe("change_new body", () => {
+	test("has the seven sections, no Questions or Units, and no status region before the first status write", async () => {
+		const h = await toolHarness();
+		await h.call("change_new", { name: "rate-limit" });
+		const [issue] = await h.world.forge.searchIssues({ state: "all" });
+		const headings = (issue?.body ?? "").split("\n").filter((l) => l.startsWith("## "));
+		expect(headings).toEqual(["## Why", "## What changes", "## Out of scope", "## Affected specs", "## Design", "## Changelog", "## Durable docs"]);
+		expect(issue?.body).not.toContain("livespec:status");
 	});
 });

@@ -252,6 +252,8 @@ class MemoryState {
 	/** Body/title/labels/state seen at each version, to name what changed on a stale write. */
 	readonly snapshots = new Map<string, ComparableIssue>();
 	unreachable = false;
+	/** What `supportsAlerts()` reports; the memory forge plays Gitea 1.22 or later. */
+	alerts = true;
 	nextNumber = 1;
 	private nextCommentId = 1;
 	private clock = 0;
@@ -331,6 +333,10 @@ class MemoryForge implements Forge {
 		if (this.s.unreachable) {
 			throw new ForgeError({ code: "unreachable", operation, message: `${operation}: connection refused` });
 		}
+	}
+
+	supportsAlerts(): boolean {
+		return this.s.alerts;
 	}
 
 	async whoami(): Promise<{ login: string }> {

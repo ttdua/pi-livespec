@@ -57,7 +57,7 @@ async function liveDefine(label: string): Promise<{ h: ToolHarness; n: number }>
 	let body = setHeaderLine(setHeaderLine(CHANGE_BODY_TEMPLATE, "Base", h.head), "Branch", branch);
 	body = body.replace("Capabilities: new [], modified []", "Capabilities: new [rate-limit], modified []");
 	body = body.replace("Product impact: —", "Product impact: updated");
-	body = body.replace("## Proposal\n", "## Proposal\nCap API requests at 100 per minute per user.\n");
+	body = body.replace("## What changes\n", "## What changes\nCap API requests at 100 per minute per user.\n");
 	const issue = await h.forge.createIssue({ title: `E2E ${label}`, body, labels: ["livespec", "livespec:phase/define"] });
 	await h.session.refresh();
 	return { h, n: issue.number };

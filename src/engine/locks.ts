@@ -239,6 +239,21 @@ function questionLines(texts: string[]): Set<number> {
 	return skip;
 }
 
+/** Line indices of the status region, markers included. */
+function regionLines(change: Change): number[] {
+	const r = change.statusRegion;
+	return r ? Array.from({ length: r.end - r.start + 1 }, (_, k) => r.start + k) : [];
+}
+
+/** Line indices of the `## Changelog` section, heading included, up to the next H2. */
+function changelogLines(texts: string[]): number[] {
+	const start = texts.indexOf("## Changelog");
+	if (start === -1) return [];
+	const out = [start];
+	for (let i = start + 1; i < texts.length && !texts[i]?.startsWith("## "); i++) out.push(i);
+	return out;
+}
+
 /** Index of the header `PR:` line (before the first H2), or -1. */
 function prLineIndex(texts: string[]): number {
 	const end = texts.findIndex((t) => t.startsWith("## "));
@@ -246,7 +261,7 @@ function prLineIndex(texts: string[]): number {
 }
 
 /**
- * sha256 hex of the body without `## Questions`, with unit status lines blanked and line endings normalized.
+ * sha256 hex of the body without `## Questions`, the status region and `## Changelog`, with unit status lines blanked and line endings normalized.
  * `ignorePr` also leaves out the header `PR:` line, the one line `change_ship` writes itself.
  */
 export function gateDigest(body: string, o: { ignorePr?: boolean } = {}): string {
@@ -257,6 +272,8 @@ export function gateDigest(body: string, o: { ignorePr?: boolean } = {}): string
 		const pr = prLineIndex(texts);
 		if (pr !== -1) skip.add(pr);
 	}
+	for (const i of regionLines(change)) skip.add(i);
+	for (const i of changelogLines(texts)) skip.add(i);
 	const status = new Set(change.units.map((u) => u.statusLine).filter((i) => i >= 0));
 	const kept = texts.flatMap((t, i) => (skip.has(i) ? [] : [status.has(i) ? "" : t]));
 	return createHash("sha256").update(kept.join("\n")).digest("hex");

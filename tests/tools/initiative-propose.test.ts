@@ -25,7 +25,7 @@ afterEach(async () => {
 });
 
 const FORGE_CHAIN = "integrationBranch: main\ninteraction: { adapter: [forge] }\n";
-const SHAPE_BODY = "Depends: —\nCapabilities: new [], modified []\nProduct impact: —\n\n## Proposal\nCap each IP.\n\n## Design\n\n## Questions\n\n## Units\n\n## Durable docs\n";
+const SHAPE_BODY = "Depends: —\nCapabilities: new [], modified []\nProduct impact: —\n\n## What changes\nCap each IP.\n\n## Design\n\n## Durable docs\n";
 
 /** A scripted in-session human: the gate summary picks `pick`; follow-ups answer "no". */
 function human(pick: string, input?: string): FakeUI {

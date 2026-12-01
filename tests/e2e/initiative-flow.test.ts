@@ -90,7 +90,7 @@ async function plannedChange(pick: { current: string }, count: number): Promise<
 	await writeIn(h.root, "specs/rate-limit/spec.md", SPEC);
 	commitAll(h.root, "spec");
 	let body = setHeaderLine(setHeaderLine(CHANGE_BODY_TEMPLATE, "Base", h.head), "Branch", CHANGE_BRANCH);
-	body = body.replace("Capabilities: new [], modified []", "Capabilities: new [rate-limit], modified []").replace("## Proposal\n", "## Proposal\nLimit each client IP.\n");
+	body = body.replace("Capabilities: new [], modified []", "Capabilities: new [rate-limit], modified []").replace("## What changes\n", "## What changes\nLimit each client IP.\n");
 	const n = await h.world.seedIssue({ title: "per-ip-cap", body, labels: ["livespec", "livespec:phase/plan"] });
 	await h.session.refresh();
 	ok(await h.call("plan_units", { units: Array.from({ length: count }, (_, i) => unit(i + 1)) }), "plan_units");

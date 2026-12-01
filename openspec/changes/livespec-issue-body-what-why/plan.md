@@ -33,7 +33,7 @@
 | body sections | modified | `## Why`, `## What changes`, `## Out of scope`, `## Affected specs`, `## Design`, `## Changelog`, `## Durable docs`; no `## Questions`/`## Units` | yes (issue format) |
 | Changelog line | new | `- <YYYY-MM-DD> — <one line>` | yes |
 | `Forge.supportsAlerts(): boolean` | new | GitHub true; Gitea true from 1.22.0, false when unknown | no |
-| `renderAlert(kind: "note" \| "warning", text: string, alerts: boolean): string` | new | `> [!NOTE]` or `> **Note:**` | no |
+| `renderAlert(kind: "note" \| "warning", text: string, alerts: boolean): string` | new | `src/forge/alerts.ts`; `> [!NOTE]` or `> **Note:**` | no |
 | `renderTemplate(name: TemplateName, slots: Record<string, string>): string` / `quoteAgentText(text: string): string` | new | `src/forge/templates.ts`; unknown slot throws; `quoteAgentText` applies `neutralizeClosing` first | no |
 | `TemplateName` | new | `"gate" \| "question" \| "blocked" \| "close-summary" \| "initiative-summary" \| "status"` | no |
 | `/livespec migrate-comments <#issue>` | new | result `{ appended: Record<string, number>; bodyRewritten: boolean }` | yes (CLI) |

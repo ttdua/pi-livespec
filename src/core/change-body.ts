@@ -1,5 +1,5 @@
 // The body of a new change issue: the fixed template, and the template filled with an initiative,
-// its Depends and a short Proposal.
+// its Depends and a short `What changes`.
 
 import { replaceSection, setHeaderLine } from "./sections.ts";
 
@@ -8,13 +8,17 @@ export const CHANGE_BODY_TEMPLATE = [
 	"Capabilities: new [], modified []",
 	"Product impact: —",
 	"",
-	"## Proposal",
+	"## Why",
+	"",
+	"## What changes",
+	"",
+	"## Out of scope",
+	"",
+	"## Affected specs",
 	"",
 	"## Design",
 	"",
-	"## Questions",
-	"",
-	"## Units",
+	"## Changelog",
 	"",
 	"## Durable docs",
 	"",
@@ -29,5 +33,5 @@ export function dependsValue(depends: number[]): string {
 export function changeBody(o: { initiative?: number; depends: number[]; proposal: string }): string {
 	const withDepends = setHeaderLine(CHANGE_BODY_TEMPLATE, "Depends", dependsValue(o.depends));
 	const head = o.initiative === undefined ? withDepends : `Initiative: #${o.initiative}\n${withDepends}`;
-	return replaceSection(head, "Proposal", o.proposal);
+	return replaceSection(head, "What changes", o.proposal);
 }

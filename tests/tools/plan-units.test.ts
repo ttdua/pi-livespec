@@ -373,7 +373,7 @@ describe("plan_units", () => {
 
 	/** Adds `line` under `## Questions` in the issue body, behind the bot's back, then refreshes the session. */
 	async function addQuestion(h: Plan, line: string): Promise<void> {
-		await h.world.editBodyBehindBack(h.n, (await issueBody(h)).replace("## Questions", `## Questions\n\n${line}`));
+		await h.world.editBodyBehindBack(h.n, `${await issueBody(h)}\n## Questions\n\n${line}\n`);
 		await h.session.refresh();
 	}
 

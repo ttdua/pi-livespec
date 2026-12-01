@@ -126,8 +126,8 @@ async function seed(h: Amend, kind: string, id: string, data: unknown): Promise<
 	await h.session.refresh();
 }
 
-/** Adds a question line under `## Questions` through a web edit. */
-const addQuestion = (h: Amend, line: string) => webEdit(h, (b) => b.replace("## Questions", `## Questions\n\n${line}`));
+/** Adds a `## Questions` section with one question line through a web edit (the template no longer has one). */
+const addQuestion = (h: Amend, line: string) => webEdit(h, (b) => `${b}\n## Questions\n\n${line}\n`);
 
 /** A request record as plan_units stores it; `mode` is the stored mode, not the question's current class. */
 const requestRecord = (id: string, subject: Subject, mode: "async" | "blocking") => ({

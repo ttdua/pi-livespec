@@ -123,7 +123,7 @@ describe("gates and decisions", () => {
 		let body = setHeaderLine(setHeaderLine(CHANGE_BODY_TEMPLATE, "Base", h.head), "Branch", CHANGE_BRANCH);
 		body = body.replace("Capabilities: new [], modified []", "Capabilities: new [rate-limit], modified []");
 		body = body.replace("Product impact: —", "Product impact: updated");
-		body = body.replace("## Proposal\n", "## Proposal\nLimit each client IP.\n");
+		body = body.replace("## What changes\n", "## What changes\nLimit each client IP.\n");
 		const n = await h.world.seedIssue({ title: "per-ip-cap", body, labels: ["livespec", "livespec:phase/define"] });
 		await h.session.refresh();
 
@@ -203,7 +203,7 @@ describe("gates and decisions", () => {
 		let body = setHeaderLine(setHeaderLine(CHANGE_BODY_TEMPLATE, "Base", h.head), "Branch", CHANGE_BRANCH);
 		body = body.replace("Capabilities: new [], modified []", "Capabilities: new [rate-limit], modified []");
 		body = body.replace("Product impact: —", "Product impact: updated");
-		body = body.replace("## Proposal\n", "## Proposal\nLimit each client IP.\n");
+		body = body.replace("## What changes\n", "## What changes\nLimit each client IP.\n");
 		const n = await h.world.seedIssue({ title: "per-ip-cap", body, labels: ["livespec", "livespec:phase/define"] });
 		await h.session.refresh();
 		expect((await h.call("spec_gate", { target: "define", briefing: BRIEFING })).isError).toBe(false);
@@ -264,7 +264,7 @@ describe("gates and decisions", () => {
 		let body = setHeaderLine(setHeaderLine(CHANGE_BODY_TEMPLATE, "Base", h.head), "Branch", CHANGE_BRANCH);
 		body = body.replace("Capabilities: new [], modified []", "Capabilities: new [rate-limit], modified []");
 		body = body.replace("Product impact: —", "Product impact: updated");
-		body = body.replace("## Proposal\n", "## Proposal\nLimit each client IP.\n");
+		body = body.replace("## What changes\n", "## What changes\nLimit each client IP.\n");
 		const n = await h.world.seedIssue({ title: "per-ip-cap", body, labels: ["livespec", "livespec:phase/define"] });
 		await h.session.refresh();
 		expect((await h.call("spec_gate", { target: "define", briefing: BRIEFING })).isError).toBe(false);

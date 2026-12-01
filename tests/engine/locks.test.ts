@@ -302,3 +302,21 @@ describe("deriveLocks on projected gate records", () => {
 		expect(validApproval(gate)).toBe(false);
 	});
 });
+
+describe("gateDigest region and changelog", () => {
+	test("ignores the status region and the Changelog, and nothing else", () => {
+		const base = gateDigest(BODY);
+		const note = "<!-- livespec:status -->\n> [!NOTE]\n> - **Phase:** build\n<!-- /livespec:status -->\n";
+		const withRegion = BODY.replace("PR: #41\n", `PR: #41\n${note}`);
+		expect(withRegion).not.toBe(BODY);
+		expect(gateDigest(withRegion)).toBe(base);
+		expect(gateDigest(withRegion.replace("Phase:** build", "Phase:** ship"))).toBe(base);
+		expect(gateDigest(BODY.replace("Limit each client IP.", "Other."))).not.toBe(base);
+	});
+
+	test("a Changelog section between other sections is skipped", () => {
+		const withLog = BODY.replace("## Design", "## Changelog\n- 2026-12-02 — x\n\n## Design");
+		expect(gateDigest(withLog)).toBe(gateDigest(BODY));
+		expect(gateDigest(`${BODY.trimEnd()}\n\n## Changelog\n- 2026-12-02 — Amended U2\n`)).toBe(gateDigest(`${BODY.trimEnd()}\n\n## Changelog\n- other\n`));
+	});
+});

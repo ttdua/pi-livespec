@@ -1,4 +1,5 @@
 import { type Line, joinLines, splitLines } from "./lines.ts";
+import { statusRegionOf } from "./sections.ts";
 import { UNIT_HEADING, parseUnit, splitList } from "./unit-parse.ts";
 
 export type Question = {
@@ -57,6 +58,8 @@ export type Change = {
 	questions: Question[];
 	units: Unit[];
 	durableDocs: { file: string; status: string }[];
+	/** Line indices of the status region markers (header only); absent when the body has none. */
+	statusRegion?: { start: number; end: number };
 	lines: Line[];
 };
 
@@ -164,7 +167,8 @@ export function parseChange(text: string): Change {
 		if (row) durableDocs.push(row);
 	}
 	const [us, ue] = range("Units");
-	return { header: parseHeader(lines, firstH2), questions, units: parseUnits(lines, us, ue), durableDocs, lines };
+	const statusRegion = statusRegionOf(lines);
+	return { header: parseHeader(lines, firstH2), questions, units: parseUnits(lines, us, ue), durableDocs, ...(statusRegion ? { statusRegion } : {}), lines };
 }
 
 export function serializeChange(c: Change): string {

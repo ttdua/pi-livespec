@@ -106,6 +106,10 @@ export class CachedForge implements Forge {
 		);
 	}
 
+	supportsAlerts(): boolean {
+		return this.inner.supportsAlerts();
+	}
+
 	isReadOnly(): boolean {
 		return this.readOnly;
 	}

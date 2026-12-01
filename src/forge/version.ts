@@ -42,3 +42,14 @@ function sameLabels(a: string[], b: string[]): boolean {
 	const right = [...new Set(b)].sort();
 	return left.length === right.length && left.every((label, i) => label === right[i]);
 }
+
+/** First Gitea release that renders GitHub-style alerts. */
+const ALERTS_MIN = [1, 22] as const;
+
+/** Whether a Gitea server of `version` renders alerts; an unreadable or missing version counts as no. */
+export function alertsFromVersion(version: string | undefined): boolean {
+	const m = /^v?(\d+)\.(\d+)/.exec(version ?? "");
+	if (!m) return false;
+	const [major, minor] = [Number(m[1]), Number(m[2])];
+	return major > ALERTS_MIN[0] || (major === ALERTS_MIN[0] && minor >= ALERTS_MIN[1]);
+}

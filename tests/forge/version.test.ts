@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ForgeError } from "../../src/forge/errors.ts";
-import { bodyVersion, changedFields, type ComparableIssue } from "../../src/forge/version.ts";
+import { alertsFromVersion, bodyVersion, changedFields, type ComparableIssue } from "../../src/forge/version.ts";
 
 const base: ComparableIssue = { title: "t", body: "b", labels: ["livespec"], state: "open" };
 
@@ -68,5 +68,17 @@ describe("ForgeError", () => {
 		expect(err.operation).toBe("updateIssueBody");
 		expect(err.status).toBe(500);
 		expect(err.message).toBe("boom");
+	});
+});
+
+describe("alertsFromVersion", () => {
+	it("is false below 1.22.0, true from it, false when unknown", () => {
+		expect(alertsFromVersion("1.21.5")).toBe(false);
+		expect(alertsFromVersion("1.22.0")).toBe(true);
+		expect(alertsFromVersion("1.22.0+dev-12-gabc")).toBe(true);
+		expect(alertsFromVersion("v2.0.1")).toBe(true);
+		expect(alertsFromVersion("1.9.9")).toBe(false);
+		expect(alertsFromVersion("nightly")).toBe(false);
+		expect(alertsFromVersion(undefined)).toBe(false);
 	});
 });

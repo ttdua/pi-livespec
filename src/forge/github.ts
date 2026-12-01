@@ -245,6 +245,11 @@ export class GitHubForge implements Forge, LabelRepo {
 		this.base = `repos/${opts.repo.owner}/${opts.repo.repo}`;
 	}
 
+	/** GitHub always renders alerts. */
+	supportsAlerts(): boolean {
+		return true;
+	}
+
 	// --- identity ---------------------------------------------------------
 
 	async whoami(): Promise<{ login: string }> {

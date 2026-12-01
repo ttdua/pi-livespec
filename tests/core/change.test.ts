@@ -129,3 +129,21 @@ describe("change", () => {
 		expect(u?.statusLine).toBe(-1);
 	});
 });
+
+describe("what-and-why body", () => {
+	it("a legacy body with Proposal, Questions and Units still parses", () => {
+		const c = parseChange(fixture);
+		expect(c.units.length).toBeGreaterThan(0);
+		expect(c.questions.length).toBeGreaterThan(0);
+		expect(c.statusRegion).toBeUndefined();
+		expect(serializeChange(c)).toBe(fixture);
+	});
+
+	it("finds the status region and still reads the ownership lines", () => {
+		const body = "Depends: —\nCapabilities: new [], modified [a]\n<!-- livespec:status -->\n> x\n<!-- /livespec:status -->\n\n## Why\n";
+		const c = parseChange(body);
+		expect(c.statusRegion).toEqual({ start: 2, end: 4 });
+		expect(c.header.capabilities).toEqual({ new: [], modified: ["a"] });
+		expect(serializeChange(c)).toBe(body);
+	});
+});
