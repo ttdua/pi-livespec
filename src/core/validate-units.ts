@@ -14,18 +14,18 @@ const ITEM_HINT: Record<ListName, string> = {
 	Scenarios: 'Scenarios item must be "- [label] test reference"',
 };
 
+/** `line` is 1-based within the unit's block, the heading being line 1. */
 function issue(code: string, u: Unit, message: string): Result {
-	return { code, severity: "error", section: u.id, line: u.startLine + 1, message: `${u.id}: ${message}` };
+	return { code, severity: "error", section: u.id, line: 1, message: `${u.id}: ${message}` };
 }
 
 /** Every non-empty line of a Done means / Scenarios list that is not a `- [label] text` item, one entry per line. */
-function badListLines(c: Change, u: Unit): { line: number; message: string }[] {
+function badListLines(u: Unit): { line: number; message: string }[] {
 	const bad: { line: number; message: string }[] = [];
 	let list: ListName | undefined;
-	const own = u.source === "ledger" ? u.block : undefined;
-	for (let i = u.startLine + 1; i <= u.endLine; i++) {
-		if (i === u.statusLine) continue;
-		const text = (own ? own[i] : c.lines[i]?.text) ?? "";
+	const block = u.block ?? [];
+	for (let i = 1; i < block.length; i++) {
+		const text = block[i] ?? "";
 		const field = FIELD_NAME.exec(text);
 		if (field) {
 			list = field[1] === "Done means" || field[1] === "Scenarios" ? field[1] : undefined;
@@ -37,7 +37,7 @@ function badListLines(c: Change, u: Unit): { line: number; message: string }[] {
 	return bad;
 }
 
-function checkFields(c: Change, u: Unit, out: Result[]): void {
+function checkFields(u: Unit, out: Result[]): void {
 	for (const name of REQUIRED) {
 		if (!(name in u.raw)) out.push(issue("units-format", u, `missing field ${name}`));
 	}
@@ -58,11 +58,8 @@ function checkFields(c: Change, u: Unit, out: Result[]): void {
 	if ("Kind" in u.raw && u.kind === undefined) out.push(issue("units-format", u, "Kind must be refactor"));
 	if ("Done means" in u.raw && u.doneMeans.length === 0) out.push(issue("units-format", u, "Done means has no labelled item"));
 	if ("Scenarios" in u.raw && u.scenarios.length === 0) out.push(issue("units-format", u, "Scenarios has no labelled line"));
-	for (const b of badListLines(c, u)) {
+	for (const b of badListLines(u)) {
 		out.push({ ...issue("units-format", u, b.message), line: b.line });
-	}
-	if (u.source !== "ledger" && u.statusText !== "- [ ] pending" && u.statusText !== "- [x] done") {
-		out.push(issue("units-format", u, "status line must be '- [ ] pending' or '- [x] done'"));
 	}
 }
 
@@ -74,7 +71,7 @@ export function validateUnits(c: Change): Result[] {
 	for (const u of c.units) {
 		if (seen.has(u.id)) out.push(issue("units-format", u, `duplicate unit id ${u.id}`));
 		seen.add(u.id);
-		checkFields(c, u, out);
+		checkFields(u, out);
 		for (const d of u.depends) {
 			if (!ids.has(d)) out.push(issue("units-format", u, `Depends names missing unit ${d}`));
 		}

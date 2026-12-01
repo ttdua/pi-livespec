@@ -1,22 +1,16 @@
-// Applying a question answer, in this order, each step skipped when already applied: one body write
-// (the answer line), then the `question` result comment. An answer never moves the change (design D8).
+// Applying a question answer (design D2, D8): the `question` result comment, which records the human's answer and
+// the class the question's latest `question-open` entry holds. The issue body is not written; an answer never moves
+// the change.
 
 import type { Change } from "../core/change.ts";
-import { readChange } from "../core/read-change.ts";
-import { answerQuestion } from "../core/question-lines.ts";
 import { writeMarked } from "../forge/markers.ts";
 import type { Answered, QuestionClass } from "./approver.ts";
 import { snapshotOf } from "./requests.ts";
-import { type ApplyFn, currentChange, editBody } from "./complete-effects.ts";
+import { type ApplyFn, currentChange } from "./complete-effects.ts";
 
-/** The class the `## Questions` line holds; an answer stored before the class choice was removed may name it. */
+/** The class of the question's latest `question-open` entry; an answer stored before the class choice was removed may name it. */
 function classOf(change: Change, id: string, answer: Answered): QuestionClass {
 	return answer.questionClass ?? change.questions.find((q) => q.id === id)?.kind ?? "blocking";
-}
-
-/** The answer line, as one body edit. */
-function answeredBody(body: string, id: string, answer: Answered): string {
-	return answerQuestion(body, id, classOf(readChange(body, []), id, answer), answer.answer ?? "");
 }
 
 export const applyQuestion: ApplyFn = async (run, record) => {
@@ -25,9 +19,6 @@ export const applyQuestion: ApplyFn = async (run, record) => {
 	if (typed.kind !== "question") throw new Error(`${request.subject} is not a question request`);
 	const id = typed.snapshot.id;
 	const answered = answer.outcome !== "dismissed";
-	if (answered) {
-		await editBody(run, (body) => answeredBody(body, id, answer));
-	}
 	const change = await currentChange(run);
 	const data: Record<string, unknown> = { request: request.id, class: classOf(change, id, answer), answer: answered ? (answer.answer ?? "") : "" };
 	Object.assign(data, { by: answer.by, at: answer.at, adapter: answer.adapter });

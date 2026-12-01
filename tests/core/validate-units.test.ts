@@ -48,9 +48,8 @@ describe("validate-units.test", () => {
 		expect(codes(units(u3("Verify: `npm test -- ratelimit`", "Verify: npm test")))).toEqual(["units-format"]);
 	});
 
-	it("malformed status", () => {
-		expect(codes(units(u3("- [ ] pending", "- [ ] todo")))).toEqual(["units-format"]);
-		expect(codes(units(u3("- [ ] pending", "- [x] pending")))).toEqual(["units-format"]);
+	it("a status line is not part of the unit: done state is a ledger entry", () => {
+		expect(codes(units(u3("- [ ] pending", "- [ ] todo")))).toEqual([]);
 	});
 
 	it("done item without label", () => {

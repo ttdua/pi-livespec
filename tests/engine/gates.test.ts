@@ -5,7 +5,8 @@ import { ledgerRecord } from "../helpers/ledger.ts";
 import { registerBuiltinRules } from "../../src/decide/registry.ts";
 import { unitDigest } from "../../src/core/digest.ts";
 import { registerBuiltinChecks } from "../../src/engine/checks.ts";
-import { gatePayload, type ReviewFacts } from "../../src/engine/gate-payload.ts";
+import { gatePayload, type ReviewFacts, unitTable } from "../../src/engine/gate-payload.ts";
+import { FIXTURE_ENTRIES, unitPlan } from "../helpers/ledger-change.ts";
 import { untrusted } from "../../src/hooks/phase-card.ts";
 import "../../src/deps/markers.ts";
 import {
@@ -161,8 +162,10 @@ describe("gatePayload", () => {
 				"Gate plan for #7 per-ip-cap.",
 				"",
 				"Units:",
-				"- U1 — Request context · Difficulty: low · Tags: [] · Covers: request-context/Requirement: Client IP",
-				"- U3 — Rate limit per IP · Difficulty: medium · Tags: [security, api] · Covers: rate-limit/Requirement: Per-IP cap",
+				"| Unit | Title | Difficulty | Tags | Covers | Depends | State |",
+				"|---|---|---|---|---|---|---|",
+				"| U1 | Request context | low | [] | request-context/Requirement: Client IP | — | done |",
+				"| U3 | Rate limit per IP | medium | [security, api] | rate-limit/Requirement: Per-IP cap | U1 | pending |",
 				"",
 				"Decisions:",
 				"- tags.U1: no path or keyword matched",
@@ -172,6 +175,14 @@ describe("gatePayload", () => {
 			].join("\n"),
 		);
 		expect(payload.links).toEqual([FACTS.issueUrl]);
+	});
+
+	test("the plan payload shows the unit table from the ledger entries", () => {
+		const entries = [...FIXTURE_ENTRIES, unitPlan("U3", { dropped: true })];
+		const payload = gatePayload(ready("plan"), pack, "plan", { ...FACTS, entries });
+		expect(payload.summary).toContain("| U1 | Request context | low | [] | request-context/Requirement: Client IP | — | done |");
+		expect(payload.summary).not.toContain("| U3 |");
+		expect(unitTable(FIXTURE_ENTRIES)).toContain("| U3 | Rate limit per IP | medium | [security, api] | rate-limit/Requirement: Per-IP cap | U1 | pending |");
 	});
 
 	test("Define payload", () => {

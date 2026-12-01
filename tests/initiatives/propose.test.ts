@@ -174,6 +174,13 @@ describe("planInitiative: amendments", () => {
 		expect(refused).toMatch(/change_split|unit_amend/);
 	});
 
+	test("a change whose ledger holds unit-plan entries counts as planned", () => {
+		const { state, ctx } = amendCtx();
+		const refused = refusedOf(planInitiative(input([entry("request-context", [], "New proposal.")]), state, { ...ctx, planned: new Set([34]) }));
+		expect(refused).toContain("request-context");
+		expect(refused).toMatch(/change_split|unit_amend/);
+	});
+
 	test("the Proposal of an unplanned change may change", () => {
 		const { state, ctx } = amendCtx();
 		const drafts = draftsOf(planInitiative(input([entry("request-context", [], "New proposal.")]), state, ctx));

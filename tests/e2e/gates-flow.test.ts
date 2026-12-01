@@ -1,3 +1,4 @@
+import { ledgerChange, seedChange } from "../helpers/legacy-to-ledger.ts";
 // End-to-end gate flow over a memory forge: every human decision of LS-05
 // goes through the real tools, the approver chain and forge polling.
 
@@ -8,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { loadConfig } from "../../src/config.ts";
 import { parseChange } from "../../src/core/change.ts";
 import { setHeaderLine } from "../../src/core/sections.ts";
-import type { UnitInput } from "../../src/core/unit-blocks.ts";
+import type { UnitInput } from "../../src/core/unit-render.ts";
 import { registerCheck } from "../../src/engine/registry.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
 import { CHANGE_BODY_TEMPLATE } from "../../src/tools/change-new.ts";
@@ -124,7 +125,7 @@ describe("gates and decisions", () => {
 		body = body.replace("Capabilities: new [], modified []", "Capabilities: new [rate-limit], modified []");
 		body = body.replace("Product impact: —", "Product impact: updated");
 		body = body.replace("## What changes\n", "## What changes\nLimit each client IP.\n");
-		const n = await h.world.seedIssue({ title: "per-ip-cap", body, labels: ["livespec", "livespec:phase/define"] });
+		const n = await seedChange(h, { title: "per-ip-cap", body, labels: ["livespec", "livespec:phase/define"] });
 		await h.session.refresh();
 
 		// 2. The define gate, approved in session.
@@ -148,9 +149,9 @@ describe("gates and decisions", () => {
 		expect(await phaseOf(h, n)).toEqual(["livespec:phase/build"]);
 		expect(card(h).state.lock.locked).toBeDefined();
 
-		// 5. A web edit freezes U2; the amendment is approved and unfreezes it.
-		await h.world.editBodyBehindBack(n, (await h.world.bodyOf(n)).replace("Verify: `bun test r`", "Verify: `bun test readme`"));
-		await h.session.refresh();
+		// 5. A unit-plan entry without an amendment freezes U2; the amendment is approved and unfreezes it.
+		const u2 = (await ledgerChange(h, n)).units.find((u) => u.id === "U2")!;
+		await appendSeed({ ...h, n }, { kind: "unit-plan", id: "U2", data: { unit: "U2", title: u2.title, block: (u2.block ?? []).slice(1).map((l) => l.replace("Verify: `bun test r`", "Verify: `bun test readme`")) } });
 		expect(card(h).state.lock.frozen).toEqual(["U2"]);
 		const amend = await h.call("unit_amend", { briefing: { summary: "Tightens the readme verify.", recommended: "approve", rationale: "Only the verify command changes." }, unit: "U2", replacement: { ...unit("Readme note", "README.md", "r"), verify: "bun test readme" } });
 		expect(amend.isError, textOf(amend)).toBe(false);
@@ -158,17 +159,16 @@ describe("gates and decisions", () => {
 		expect(card(h).state.lock.frozen).toEqual([]);
 
 		// 6. U1 ticked.
-		await h.world.editBodyBehindBack(n, (await h.world.bodyOf(n)).replace(/(### U1 — [\s\S]*?)- \[ \] pending/, "$1- [x] done"));
-		await h.session.refresh();
-		expect(parseChange(await h.world.bodyOf(n)).units.find((u) => u.id === "U1")?.done).toBe(true);
+		await appendSeed({ ...h, n }, { kind: "unit-done", id: "U1", data: { unit: "U1", done: true } });
+		expect((await ledgerChange(h, n)).units.find((u) => u.id === "U1")?.done).toBe(true);
 
 		// 7. A plain answer: Q1 is answered and the change stays where it is.
 		const asked = await h.call("spec_question", { text: "Is the cap per IP or per token?", candidates: [{ label: "per IP", description: "One cap per client IP." }, { label: "per token", description: "One cap per client token." }], recommended: "A", rationale: "The spec names client IPs." });
 		expect(asked.isError, textOf(asked)).toBe(false);
 		await writerSays(h, n, "/livespec answer Q1 per client token");
-		expect(parseChange(await h.world.bodyOf(n)).questions.find((q) => q.id === "Q1")?.checked).toBe(true);
+		expect(card(h).state.change.questions.find((q) => q.id === "Q1")?.checked).toBe(true);
 		expect(await phaseOf(h, n)).toEqual(["livespec:phase/build"]);
-		expect(parseChange(await h.world.bodyOf(n)).units.find((u) => u.id === "U1")?.done).toBe(true);
+		expect((await ledgerChange(h, n)).units.find((u) => u.id === "U1")?.done).toBe(true);
 
 		// Five counted cascades, seeded directly, reach the cap and send the change back to define.
 		for (let i = 1; i <= 5; i++) {
@@ -204,7 +204,7 @@ describe("gates and decisions", () => {
 		body = body.replace("Capabilities: new [], modified []", "Capabilities: new [rate-limit], modified []");
 		body = body.replace("Product impact: —", "Product impact: updated");
 		body = body.replace("## What changes\n", "## What changes\nLimit each client IP.\n");
-		const n = await h.world.seedIssue({ title: "per-ip-cap", body, labels: ["livespec", "livespec:phase/define"] });
+		const n = await seedChange(h, { title: "per-ip-cap", body, labels: ["livespec", "livespec:phase/define"] });
 		await h.session.refresh();
 		expect((await h.call("spec_gate", { target: "define", briefing: BRIEFING })).isError).toBe(false);
 		await h.call("spec_status");
@@ -265,7 +265,7 @@ describe("gates and decisions", () => {
 		body = body.replace("Capabilities: new [], modified []", "Capabilities: new [rate-limit], modified []");
 		body = body.replace("Product impact: —", "Product impact: updated");
 		body = body.replace("## What changes\n", "## What changes\nLimit each client IP.\n");
-		const n = await h.world.seedIssue({ title: "per-ip-cap", body, labels: ["livespec", "livespec:phase/define"] });
+		const n = await seedChange(h, { title: "per-ip-cap", body, labels: ["livespec", "livespec:phase/define"] });
 		await h.session.refresh();
 		expect((await h.call("spec_gate", { target: "define", briefing: BRIEFING })).isError).toBe(false);
 		await h.call("spec_status");
@@ -303,7 +303,7 @@ async function shipChange(flow?: string): Promise<{ h: ToolHarness; n: number }>
 	await writeIn(h.root, "specs/rate-limit/spec.md", SPEC);
 	commitAll(h.root, "spec");
 	const body = replaceSection(allDone(resumeBody(base)), "Durable docs", "| File | Status |\n|---|---|\n| specs/rate-limit/spec.md | updated |").replace(/^PR: .*\n/m, "");
-	const n = await h.world.seedIssue({ title: "per-ip-cap", body, labels: ["livespec", "livespec:phase/ship"] });
+	const n = await seedChange(h, { title: "per-ip-cap", body, labels: ["livespec", "livespec:phase/ship"] });
 	// The review gate passed at HEAD, so the ship steps do not send the change back to review.
 	const review = { phase: "review", outcome: "approved", notes: "", by: "livespec", at: "2026-11-15T10:00:00.000Z", adapter: "livespec", head_sha: h.git("rev-parse", "HEAD"), waivers: [] };
 	await h.world.postComment(n, BOT_LOGIN, writeMarked("gate", "review.self-1", review));

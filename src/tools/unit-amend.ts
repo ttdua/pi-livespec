@@ -10,15 +10,16 @@ import { messageOf } from "../core/messages.ts";
 import { isDifficulty, type Unit } from "../core/change.ts";
 import { readChange } from "../core/read-change.ts";
 import { unitDigest } from "../core/digest.ts";
-import type { UnitInput } from "../core/unit-blocks.ts";
-import { renderUnit } from "../core/unit-blocks.ts";
+import { legacyBodyRefusal } from "../core/legacy-body.ts";
+import { renderUnit, type UnitInput } from "../core/unit-render.ts";
+import type { Change } from "../core/change.ts";
 import { checkDoneMapsScenarios, validateUnits } from "../core/validate-units.ts";
 import type { Pack } from "../engine/pack-types.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import type { MarkedComment } from "../forge/markers.ts";
 import { untrusted } from "../hooks/phase-card.ts";
 import { validateRequiredBriefing } from "../interaction/briefing.ts";
-import { amendedBody } from "../interaction/amend-body.ts";
+import { amendedUnits } from "../interaction/amend-body.ts";
 import { type AmendSnapshot, type ApprovalRequest, type Briefing, type Difficulty, type Subject } from "../interaction/approver.ts";
 import { amendRequestSubjects, prepareRequest } from "../interaction/requests.ts";
 import type { ApproverCtx } from "./approver-for.ts";
@@ -111,7 +112,7 @@ export function historyUnitIds(marked: MarkedComment[]): string[] {
 	return ids;
 }
 
-/** The next free unit id: one past the highest `U<n>` in the body or the history, so an id is never reused. */
+/** The next free unit id: one past the highest `U<n>` among the units or the history, so an id is never reused. */
 export function nextUnitId(units: Unit[], history: string[] = []): string {
 	const numbers = [...units.map((u) => u.id), ...history].map((id) => Number(UNIT_ID.exec(id)?.[1] ?? 0));
 	return `U${Math.max(0, ...numbers) + 1}`;
@@ -124,10 +125,10 @@ function dropRefusal(units: Unit[], target: Unit): { refused: string } | undefin
 	return undefined;
 }
 
-/** The snapshot of an edit or add: the classified, rendered unit; an edit keeps the unit's status line. */
+/** The snapshot of an edit or add: the classified unit, heading and field lines. */
 async function contractSnapshot(form: Exclude<AmendForm, { action: "drop" }>, units: Unit[], history: string[], decisions: Pack["decisions"], ask?: DecisionAsker): Promise<Contract | { refused: string }> {
 	const existing = form.action === "edit" ? units.find((u) => u.id === form.unit) : undefined;
-	if (form.action === "edit" && !existing) return refusal(`${form.unit} is not in the body.`);
+	if (form.action === "edit" && !existing) return refusal(`${form.unit} is not a unit of the plan.`);
 	const id = existing?.id ?? nextUnitId(units, history);
 	let classified: Awaited<ReturnType<typeof classifyUnits>>;
 	try {
@@ -138,16 +139,11 @@ async function contractSnapshot(form: Exclude<AmendForm, { action: "drop" }>, un
 	if (classified.status !== "classified") return refusal(`decision \`${classified.point}.${classified.subject}\` waits for a human answer (request ${classified.requestId}); no amendment request was sent.`);
 	const unit = classified.units[0]!;
 	const lines = renderUnit(unit);
-	if (existing && existing.statusText !== "") lines[lines.length - 1] = existing.statusText;
 	const snapshot: AmendSnapshot = { action: form.action, unit: id, lines, records: classified.records };
 	if (existing) Object.assign(snapshot, { oldDigest: unitDigest(existing), oldDone: existing.done });
 	return { snapshot, current: { ...(isDifficulty(unit.difficulty) ? { difficulty: unit.difficulty } : {}), tags: unit.tags } };
 }
 
-/** The current block of `unit`, heading to status line. */
-function blockOf(body: string, unit: Unit): string[] {
-	return readChange(body, []).lines.slice(unit.startLine, unit.endLine + 1).map((l) => l.text);
-}
 
 const SEPARATOR = "--- becomes ---";
 
@@ -160,8 +156,8 @@ function summaryOf(n: number, s: AmendSnapshot, current: string[] | undefined): 
 }
 
 /** The resulting plan must pass the LS-02 unit validators. */
-function planErrors(body: string, s: AmendSnapshot): string | undefined {
-	const after = readChange(amendedBody(body, s), []);
+function planErrors(change: Change, s: AmendSnapshot): string | undefined {
+	const after = { ...change, units: amendedUnits(change.units, s) };
 	const errors = [...validateUnits(after), ...checkDoneMapsScenarios(after)].filter((r) => r.severity === "error");
 	return errors.length === 0 ? undefined : `${TOOL} refused: the amended plan is invalid, so no request was sent.\n${formatResults(errors)}`;
 }
@@ -170,13 +166,13 @@ function planErrors(body: string, s: AmendSnapshot): string | undefined {
  * Builds and validates the amendment. No amendment gate request is sent and nothing is applied; a classification
  * decision may ask the approver (a `decide:` request, or a recorded human answer), as the asker does.
  */
-export async function planAmend(state: ChangeState, body: string, form: AmendForm, decisions: Pack["decisions"], ask?: DecisionAsker): Promise<AmendPlan | { refused: string }> {
-	const units = readChange(body, []).units;
+export async function planAmend(state: ChangeState, change: Change, form: AmendForm, decisions: Pack["decisions"], ask?: DecisionAsker): Promise<AmendPlan | { refused: string }> {
+	const units = change.units;
 	let snapshot: AmendSnapshot;
 	let current: AmendPlan["current"];
 	if (form.action === "drop") {
 		const target = units.find((u) => u.id === form.unit);
-		if (!target) return refusal(`${form.unit} is not in the body.`);
+		if (!target) return refusal(`${form.unit} is not a unit of the plan.`);
 		const refused = dropRefusal(units, target);
 		if (refused) return refused;
 		snapshot = { action: "drop", unit: target.id, oldDigest: unitDigest(target), oldDone: target.done, records: [] };
@@ -185,10 +181,10 @@ export async function planAmend(state: ChangeState, body: string, form: AmendFor
 		if ("refused" in contract) return contract;
 		({ snapshot, current } = contract);
 	}
-	const invalid = planErrors(body, snapshot);
+	const invalid = planErrors(change, snapshot);
 	if (invalid) return { refused: invalid };
 	const target = units.find((u) => u.id === snapshot.unit);
-	return { snapshot, summary: summaryOf(state.issue.number, snapshot, target ? blockOf(body, target) : undefined), ...(current ? { current } : {}) };
+	return { snapshot, summary: summaryOf(state.issue.number, snapshot, target?.block), ...(current ? { current } : {}) };
 }
 
 /**
@@ -226,8 +222,12 @@ export async function runUnitAmend(p: UnitAmendParams, ctx: ApproverCtx): Promis
 	if (simplify) return toolResult(simplify.refused, undefined, true);
 	const blocked = stateRefusal(state) ?? fixesRefusal(state, form);
 	if (blocked) return toolResult(blocked.refused, undefined, true);
-	const body = (await w.forge.getIssue(state.issue.number)).body;
-	const plan = await planAmend(state, body, form, w.pack.decisions, createDecisionAsker(w, state, ctx, { proposal: true }));
+	const n = state.issue.number;
+	const body = (await w.forge.getIssue(n)).body;
+	const legacy = legacyBodyRefusal(TOOL, body, n);
+	if (legacy) return toolResult(legacy, undefined, true);
+	const current = readChange(body, (await w.ledger.read(n)).entries, state.marked);
+	const plan = await planAmend(state, current, form, w.pack.decisions, createDecisionAsker(w, state, ctx, { proposal: true }));
 	if ("refused" in plan) return toolResult(plan.refused, undefined, true);
 	const request = amendRequest(state, plan, body, new Date(), checked.briefing);
 	return sendRequest(w, state, request, ctx, { tool: TOOL, retry: "run unit_amend again" });

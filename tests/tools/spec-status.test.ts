@@ -1,3 +1,4 @@
+import { seedChange } from "../helpers/legacy-to-ledger.ts";
 import { afterEach, describe, expect, test } from "vitest";
 import { runNextCommand } from "../../src/commands/next.ts";
 import type { ChangeState, NextStep } from "../../src/engine/state-types.ts";
@@ -15,7 +16,7 @@ afterEach(async () => {
 describe("spec_status, spec_next and /livespec next", () => {
 	test("Status mid-change", async () => {
 		const h = await toolHarness({ branch: CHANGE_BRANCH });
-		const n = await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
+		const n = await seedChange(h, { title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
 		const out = await h.call("spec_status");
 		const text = textOf(out);
 		expect(out.isError).toBe(false);
@@ -33,7 +34,7 @@ describe("spec_status, spec_next and /livespec next", () => {
 
 	test("status rebuilds the snapshot before answering", async () => {
 		const h = await toolHarness({ branch: CHANGE_BRANCH });
-		const n = await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
+		const n = await seedChange(h, { title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
 		await h.session.refresh();
 		await h.world.editBodyBehindBack(n, resumeBody(h.head).replace("- [ ] pending", "- [x] done"));
 		expect(textOf(await h.call("spec_status"))).toContain("U3 — <untrusted>Rate limit per IP</untrusted>: done");
@@ -52,7 +53,7 @@ describe("spec_status, spec_next and /livespec next", () => {
 
 	test("No change", async () => {
 		const h = await toolHarness();
-		const a = await h.world.seedIssue({ title: "rate-limit", labels: BUILD_LABELS });
+		const a = await seedChange(h, { title: "rate-limit", labels: BUILD_LABELS });
 		const out = await h.call("spec_next");
 		const text = textOf(out);
 		expect(out.isError).toBe(false);
@@ -66,7 +67,7 @@ describe("spec_status, spec_next and /livespec next", () => {
 
 	test("Next on a fix branch", async () => {
 		const h = await toolHarness({ branch: "fix/typo" });
-		await h.world.seedIssue({ title: "rate-limit", labels: BUILD_LABELS });
+		await seedChange(h, { title: "rate-limit", labels: BUILD_LABELS });
 		await writeIn(h.root, "README.md", "fixed\n");
 		commitAll(h.root, "Fix a typo in the README");
 		const next = "Run fix_ship to push fix/typo and open its pull request.";
@@ -92,7 +93,7 @@ describe("spec_status, spec_next and /livespec next", () => {
 			branch: CHANGE_BRANCH,
 			files: { ".pi/livespec/flow.yaml": "extends: agent-skills\nphases:\n  - id: build\n    gate: maybe\n" },
 		});
-		await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
+		await seedChange(h, { title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
 		expect(h.session.pack.ok).toBe(false);
 		const out = await h.call("spec_next");
 		expect(out.isError).toBe(true);

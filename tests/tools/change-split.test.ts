@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { appendSeed } from "../helpers/ledger.ts";
 import { parseChange } from "../../src/core/change.ts";
+import { readChange } from "../../src/core/read-change.ts";
 import { parseInitiative } from "../../src/core/initiative.ts";
 import { resetGatesForTests } from "../../src/engine/gates.ts";
 import { unitDigest } from "../../src/core/digest.ts";
@@ -70,6 +71,8 @@ async function titled(h: ToolHarness, title: string): Promise<Issue> {
 	return found[0] as Issue;
 }
 const marked = async (h: ToolHarness) => filterMarked(await h.world.forge.listComments(h.n), BOT_LOGIN).comments;
+/** Change `k` read from its body and its ledger. */
+const changeOf = async (h: ToolHarness, k: number) => readChange((await h.world.forge.getIssue(k)).body, (await h.session.ledger.read(k)).entries);
 
 describe("change_split", () => {
 	test("Split with a dependency on a unit that stays", async () => {
@@ -81,15 +84,19 @@ describe("change_split", () => {
 		const created = await titled(h, "rate-limit-admin");
 		expect(out.details).toEqual({ number: created.number });
 		expect(created.labels).toEqual(["livespec", "livespec:phase/shape"]);
-		const c = parseChange(created.body);
-		expect(c.units.map((u) => [u.id, u.done, u.statusText])).toEqual([
-			["U5", false, "- [ ] pending"],
-			["U6", false, "- [ ] pending"],
+		// The moved units are unit-plan entries of the new change's ledger, not done; neither body holds ## Units.
+		expect(created.body).not.toContain("## Units");
+		const c = await changeOf(h, created.number);
+		expect(c.units.map((u) => [u.id, u.done])).toEqual([
+			["U5", false],
+			["U6", false],
 		]);
+		const dropped = (await h.session.ledger.read(h.n)).entries.filter((e) => e.kind === "unit-plan" && (e.data as { dropped?: boolean }).dropped === true);
+		expect(dropped.map((e) => e.id)).toEqual(["U5", "U6"]);
 		expect(c.units[0]?.depends).toEqual(["U2"]);
 		expect(c.header.depends).toEqual([`#${h.n}`]);
 		expect(c.header.capabilities).toEqual({ new: [], modified: ["admin-ui"] });
-		const kept = parseChange((await h.world.forge.getIssue(h.n)).body);
+		const kept = await changeOf(h, h.n);
 		expect(kept.units.map((u) => u.id)).toEqual(["U1", "U2", "U4"]);
 		expect(kept.header.capabilities).toEqual({ new: [], modified: ["rate-limit", "request-context", "audit-log"] });
 		const stale = (await marked(h)).filter((m) => m.kind === "stale");
@@ -119,7 +126,7 @@ describe("change_split", () => {
 		const issue = await h.world.forge.getIssue(h.n);
 		expect(issue.labels).toContain("livespec:phase/plan");
 		expect(issue.labels).not.toContain("livespec:phase/build");
-		expect(parseChange(issue.body).units.find((u) => u.id === "U1")?.done).toBe(true);
+		expect((await changeOf(h, h.n)).units.find((u) => u.id === "U1")?.done).toBe(true);
 		// No Depends on a unit that stays: no Depends line and no generated initiative.
 		expect(parseChange((await titled(h, "x")).body).header.depends).toEqual([]);
 		expect((await all(h)).some((i) => i.labels.includes("livespec:initiative"))).toBe(false);
@@ -226,6 +233,7 @@ describe("change_split", () => {
 		expect(text).toMatch(/close or rename the orphan issue #\d+/i);
 		expect(text).toMatch(/remove U5, U6 from #\d+/);
 		expect(text).toMatch(/Not done: remove U5, U6 from #\d+; post the stale comment/);
+		expect(text).toMatch(/dropped U5, U6 from the ledger of #\d+/);
 		expect((await marked(h)).some((x) => x.kind === "stale")).toBe(false);
 	});
 
@@ -248,7 +256,7 @@ describe("change_split", () => {
 		expect(out.isError).toBe(true);
 		const text = textOf(out);
 		expect(text).toContain("forge down");
-		expect(text).toMatch(/removed U5, U6 from #/);
+		expect(text).toMatch(/dropped U5, U6 from the ledger of #/);
 		// afterForgeWrite ran on the failure path: the refreshed card already reads #N without U5 and U6.
 		const card = h.session.card;
 		expect(card.kind === "change" && card.state.change.units.map((u) => u.id)).toEqual(["U1", "U2", "U4"]);

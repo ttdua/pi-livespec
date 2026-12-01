@@ -60,10 +60,6 @@ function unit(over: Partial<Unit> = {}): Unit {
 		depends: [],
 		fixes: [],
 		done: false,
-		statusLine: -1,
-		statusText: "",
-		startLine: 0,
-		endLine: 0,
 		raw: {},
 		...over,
 	};

@@ -3,6 +3,7 @@
 // (ignoring the request itself), for every adapter alike; an amendment checks the affected unit's digest and done state and the
 // validity of the resulting plan. Other kinds are always valid.
 
+import { isLegacyBody } from "../core/legacy-body.ts";
 import { readChange } from "../core/read-change.ts";
 import { unitDigest } from "../core/digest.ts";
 import { checkDoneMapsScenarios, validateUnits } from "../core/validate-units.ts";
@@ -13,7 +14,7 @@ import { deriveCommentFacts, phaseFromLabels, readGitFacts, sectionPresence } fr
 import type { ChangeState } from "../engine/state-types.ts";
 import type { Issue } from "../forge/types.ts";
 import { untrusted } from "../hooks/phase-card.ts";
-import { amendedBody } from "./amend-body.ts";
+import { amendedUnits } from "./amend-body.ts";
 import type { Answered, RequestRecord } from "./approver.ts";
 import type { CompletionCtx } from "./complete-effects.ts";
 import { snapshotOf } from "./requests.ts";
@@ -71,19 +72,22 @@ async function validateGate(ctx: CompletionCtx, req: RequestRecord, ans: Answere
 	return reason === undefined ? VALID : superseded(reason);
 }
 
-function validateAmend(req: RequestRecord, issue: Issue): Verdict {
+async function validateAmend(ctx: CompletionCtx, req: RequestRecord, issue: Issue): Promise<Verdict> {
 	const typed = snapshotOf(req);
 	if (typed.kind !== "amend") throw new Error(`${req.subject} is not an amendment request`);
 	const s = typed.snapshot;
 	const name = untrusted(s.unit);
-	const unit = readChange(issue.body, []).units.find((u) => u.id === s.unit);
-	if (s.action === "add" && unit) return superseded(`${name} is already in the body`);
+	// change-issue-format "Legacy body refusal": an amendment is not applied to a body that still holds its units.
+	if (isLegacyBody(issue.body)) return superseded(`the body of #${ctx.issue} is in the old format; run /livespec migrate-comments #${ctx.issue}, then amend again`);
+	const change = readChange(issue.body, (await ctx.ledger.read(ctx.issue)).entries, ctx.marked);
+	const unit = change.units.find((u) => u.id === s.unit);
+	if (s.action === "add" && unit) return superseded(`${name} is already a unit of the plan`);
 	if (s.action !== "add") {
-		if (!unit) return superseded(`${name} is no longer in the body`);
+		if (!unit) return superseded(`${name} is no longer a unit of the plan`);
 		if (s.oldDigest !== undefined && unitDigest(unit) !== s.oldDigest) return superseded(`${name} changed since the request`);
 		if (s.oldDone !== undefined && unit.done !== s.oldDone) return superseded(`${name} was ${unit.done ? "ticked done" : "unticked"} since the request`);
 	}
-	const after = readChange(amendedBody(issue.body, s), []);
+	const after = { ...change, units: amendedUnits(change.units, s) };
 	const errors = [...validateUnits(after), ...checkDoneMapsScenarios(after)].filter((r) => r.severity === "error");
 	return errors.length === 0 ? VALID : superseded(`the amended plan is invalid: ${untrusted(errors.map((e) => e.message).join("; "))}`);
 }
@@ -91,6 +95,6 @@ function validateAmend(req: RequestRecord, issue: Issue): Verdict {
 /** Whether the human's answer still applies to what they saw. Run once, before the answer is recorded. */
 export async function validateAnswer(ctx: CompletionCtx, req: RequestRecord, ans: Answered): Promise<Verdict> {
 	if (req.subject.startsWith("gate:")) return validateGate(ctx, req, ans, await ctx.forge.getIssue(ctx.issue));
-	if (req.subject.startsWith("amend:")) return validateAmend(req, await ctx.forge.getIssue(ctx.issue));
+	if (req.subject.startsWith("amend:")) return validateAmend(ctx, req, await ctx.forge.getIssue(ctx.issue));
 	return VALID;
 }

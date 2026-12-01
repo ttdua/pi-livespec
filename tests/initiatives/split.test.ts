@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { parseChange } from "../../src/core/change.ts";
 import { exceededLimits, changeSize } from "../../src/initiatives/size-limits.ts";
-import { planSplit, type SplitPlan } from "../../src/initiatives/split.ts";
+import { movedPlan, planSplit, type SplitPlan } from "../../src/initiatives/split.ts";
 import { stateFor } from "../helpers/change-state.ts";
 import type { ChangeState } from "../../src/engine/state-types.ts";
 import type { MarkedComment } from "../../src/forge/markers.ts";
@@ -126,11 +126,13 @@ describe("planSplit plan", () => {
 		const plan = planOf(planSplit(change, state, ["U5", "U6"]));
 		expect(plan.keptCapabilities).toEqual({ new: [], modified: ["rate-limit", "request-context", "audit-log"] });
 		expect(plan.newCapabilities).toEqual({ new: [], modified: ["admin-ui"] });
+		// The kept body changes only its Capabilities line; the moved units leave #N's ledger as `dropped` entries.
 		const kept = parseChange(plan.keptBody);
-		expect(kept.units.map((u) => u.id)).toEqual(["U1", "U2", "U3", "U4", "U7"]);
 		expect(kept.header.capabilities).toEqual(plan.keptCapabilities);
-		expect(exceededLimits(changeSize(kept), { max_capabilities: 3 })).toEqual([]);
-		expect(plan.keptBody).not.toMatch(/\n\n\n/);
+		const keptUnits = change.units.filter((u) => !plan.moved.includes(u));
+		expect(keptUnits.map((u) => u.id)).toEqual(["U1", "U2", "U3", "U4", "U7"]);
+		expect(exceededLimits(changeSize({ ...kept, units: keptUnits }), { max_capabilities: 3 })).toEqual([]);
+		expect(movedPlan(plan.moved[0]!)).toMatchObject({ unit: "U5", block: (plan.moved[0]!.block ?? []).slice(1) });
 	});
 
 	test("a capability another unit still covers stays on #N too", () => {

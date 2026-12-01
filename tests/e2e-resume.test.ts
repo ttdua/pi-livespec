@@ -1,3 +1,4 @@
+import { seedChange } from "./helpers/legacy-to-ledger.ts";
 // End to end: the real extension default export over a fake pi, a memory forge
 // and a pre-installed agent-skills tree. A new session opened mid-change shows
 // the correct next step on the resume card and on the phase card.
@@ -66,7 +67,7 @@ async function resumeWith(body: (head: string) => string) {
 	const home = await homeWithSkills();
 	const world = new MemoryWorld();
 	const pr = await world.seedPullRequest({ head: CHANGE_BRANCH, author: BOT_LOGIN, draft: true, body: "Refs #1" });
-	const n = await world.seedIssue({ title: "per-ip-cap", body: body(head).replace(/^PR: .*$/m, `PR: #${pr}`), labels: BUILD_LABELS });
+	const n = await seedChange({ root, world }, { title: "per-ip-cap", body: body(head).replace(/^PR: .*$/m, `PR: #${pr}`), labels: BUILD_LABELS });
 	const pi = new FakePi();
 	// The fake `gh` registry holds one writable account, so no real `gh` or token is consulted.
 	extension(pi.api as never, { home, detect: async () => world.forge, accounts: fakeAccounts(home).env });

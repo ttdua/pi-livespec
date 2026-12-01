@@ -17,7 +17,7 @@ import { guardedDeleteWip } from "../guard/push.ts";
 import { untrusted } from "../hooks/phase-card.ts";
 import { changeDependencies, DependencyReadError } from "../initiatives/readiness.ts";
 import { syncChange } from "../initiatives/sync.ts";
-import { afterForgeWrite, prepareWrite, requireChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
+import { afterForgeWrite, afterStatusChange, prepareWrite, requireChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
 import { registerLivespecTool } from "./register.ts";
 import { withStep } from "./request-flow.ts";
 import { childRefusal, type ToolCtx } from "./subagent-target.ts";
@@ -149,6 +149,7 @@ async function resume(w: WriteContext, state: ChangeState, core: ParkedCore, sig
 	if (state.issue.labels.includes(LABEL_PARKED)) await w.forge.removeLabels(n, [LABEL_PARKED]);
 	await w.forge.createComment(n, parkedComment({ resumed: true, at: new Date().toISOString() }));
 	await afterForgeWrite(w.session, n);
+	await afterStatusChange(w.session, n);
 	const stale = synced.stale.length === 0 ? "" : ` ${synced.stale.join(", ")} regressed or cover a changed requirement, so they are unticked and stale.`;
 	const merged = wips.merged.length === 0 ? "no wip branch was left to merge" : `merged ${wips.merged.map(untrusted).join(", ")}`;
 	const gone = removal.deleted.length === 0 ? "" : ` Deleted remote ${removal.deleted.map(untrusted).join(", ")}.`;

@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { renderStatusNote } from "../../src/core/status-note.ts";
 import { afterEach, describe, expect, test } from "vitest";
 import { parseChange } from "../../src/core/change.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
@@ -47,7 +48,10 @@ describe("change_new", () => {
 		expect(out.details).toEqual({ number: issue?.number });
 		expect(issue?.title).toBe("rate-limit");
 		expect(issue?.labels).toEqual(["livespec", "livespec:phase/shape"]);
-		expect(issue?.body).toBe(TEMPLATE);
+		// The template with the status note region after the ownership lines and before the first section.
+		expect(issue?.body).toBe(TEMPLATE.replace("Product impact: —\n", `Product impact: —\n<!-- livespec:status -->\n${renderStatusNote({ phase: "shape", next: "none; the agent shapes the change" }, true)}\n<!-- /livespec:status -->\n`));
+		expect(issue?.body).not.toContain("## Units");
+		expect(issue?.body).not.toContain("## Questions");
 		const header = parseChange(issue?.body ?? "").header;
 		expect(header.depends).toEqual([]);
 		expect(header.capabilities).toEqual({ new: [], modified: [] });
@@ -265,12 +269,15 @@ describe("change_new from_fix failure after the issue exists", () => {
 });
 
 describe("change_new body", () => {
-	test("has the seven sections, no Questions or Units, and no status region before the first status write", async () => {
+	test("has the seven sections, no Questions or Units, and the status note before the first section", async () => {
 		const h = await toolHarness();
 		await h.call("change_new", { name: "rate-limit" });
 		const [issue] = await h.world.forge.searchIssues({ state: "all" });
 		const headings = (issue?.body ?? "").split("\n").filter((l) => l.startsWith("## "));
 		expect(headings).toEqual(["## Why", "## What changes", "## Out of scope", "## Affected specs", "## Design", "## Changelog", "## Durable docs"]);
-		expect(issue?.body).not.toContain("livespec:status");
+		const lines = (issue?.body ?? "").split("\n");
+		expect(lines.indexOf("<!-- livespec:status -->")).toBeGreaterThan(lines.indexOf("Product impact: —"));
+		expect(lines.indexOf("<!-- /livespec:status -->")).toBeLessThan(lines.indexOf("## Why"));
+		expect(issue?.body).toContain("- **Phase:** shape");
 	});
 });

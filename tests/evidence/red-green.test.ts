@@ -16,10 +16,6 @@ const unit = (kind?: "refactor"): Unit => ({
 	fixes: [],
 	...(kind ? { kind } : {}),
 	done: false,
-	statusLine: -1,
-	statusText: "",
-	startLine: 0,
-	endLine: 0,
 	raw: {},
 });
 

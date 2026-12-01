@@ -31,19 +31,11 @@ export type Unit = {
 	verify?: string;
 	kind?: "refactor";
 	done: boolean;
-	/** Index into `lines` of the status line, or -1 when absent. */
-	statusLine: number;
-	/** Raw text of the status line ("" when absent); may be malformed, the validator reports it. */
-	statusText: string;
-	/** Index of the `### U<n>` heading line. */
-	startLine: number;
-	/** Index of the last line of the block (inclusive, trailing blank lines excluded). */
-	endLine: number;
 	/** Field name to its raw value lines (trimmed), in source order; feeds the digest. */
 	raw: Record<string, string[]>;
 	/** Where the unit was read from: a body `### U<n>` block or a ledger `unit-plan` entry; absent reads as "body". */
 	source?: "body" | "ledger";
-	/** Ledger units only: the heading and block lines (no status line). `statusLine`, `startLine` and `endLine` do not index `Change.lines` for them. */
+	/** The heading and the field lines, without the status line of a legacy body block. */
 	block?: string[];
 };
 

@@ -42,7 +42,7 @@ describe("runSpecCascade", () => {
 		await lock(h);
 		await editSpec(h, "Each IP SHALL be capped at 100.");
 		expect(await runSpecCascade(h.session)).toBe(true);
-		expect(h.faults.ops.slice(0, 3)).toEqual(["comment", "body", "labels"]);
+		expect(h.faults.ops.slice(0, 3)).toEqual(["comment", "untick", "labels"]);
 		const [cascade] = await stales(h, "spec.");
 		expect(dataOf(cascade)).toMatchObject({ units: ["U3", "U4"], after_plan: true, requirements: { [CAP]: expect.stringMatching(/^[0-9a-f]{64}$/) } });
 		expect(await doneUnits(h)).toEqual(["U1", "U2"]);
@@ -66,7 +66,7 @@ describe("runSpecCascade", () => {
 		const h = await harness();
 		await lock(h);
 		await editSpec(h, "Each IP SHALL be capped at 100.");
-		h.faults.conflictOnce = true;
+		h.faults.untickFailsOnce = true;
 		await runSpecCascade(h.session);
 		expect(await phaseOf(h)).toEqual(["livespec:phase/build"]);
 		await editSpec(h, "Each IP SHALL be capped at 100.", "Spikes SHALL be absorbed.");
@@ -79,11 +79,11 @@ describe("runSpecCascade", () => {
 		expect(await iterations(h)).toBe(1);
 	});
 
-	test("untick conflict then rerun completes", async () => {
+	test("untick failure then rerun completes", async () => {
 		const h = await harness();
 		await lock(h);
 		await editSpec(h, "Each IP SHALL be capped at 100.");
-		h.faults.conflictOnce = true;
+		h.faults.untickFailsOnce = true;
 		expect(await runSpecCascade(h.session)).toBe(true);
 		expect(await doneUnits(h)).toEqual(["U1", "U2", "U3"]);
 		expect(await phaseOf(h)).toEqual(["livespec:phase/build"]);

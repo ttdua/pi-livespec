@@ -5,12 +5,18 @@ import { parseChange } from "../core/change.ts";
 import { type Line, splitLines } from "../core/lines.ts";
 import { isKebabName } from "../core/names.ts";
 import { replaceSection, sectionText, setHeaderLine } from "../core/sections.ts";
+import { renderAffectedSpecs } from "../core/status-note.ts";
 
-export const SPEC_WRITE_SECTIONS = ["Capabilities", "Product impact", "Proposal", "Design"] as const;
+export const SPEC_WRITE_SECTIONS = ["Capabilities", "Product impact", "Why", "What changes", "Out of scope", "Design"] as const;
 export type SpecWriteSection = (typeof SPEC_WRITE_SECTIONS)[number];
 
 type HeaderSection = Extract<SpecWriteSection, "Capabilities" | "Product impact">;
-type BodySection = Extract<SpecWriteSection, "Proposal" | "Design">;
+type BodySection = Exclude<SpecWriteSection, HeaderSection>;
+
+/** `Proposal`, the name before `## What changes`, still writes `## What changes`. */
+const ALIASES: Record<string, SpecWriteSection> = { Proposal: "What changes" };
+/** A section that may hold only `—`. */
+const MAY_BE_DASH = new Set<string>(["Out of scope"]);
 
 export type Capabilities = { new: string[]; modified: string[] };
 
@@ -21,7 +27,8 @@ export type PlannedWrite =
 
 const CAPABILITIES = /^new \[(.*)\], modified \[(.*)\]$/;
 const H2_LINE = /^## /;
-const UNITS_OWNER = "Units is written by the plan_units tool (LS-05), not by spec_write.";
+const UNITS_OWNER = "Units live in the change ledger and are written by plan_units (and unit_amend after the plan gate), not by spec_write.";
+const QUESTIONS_OWNER = "Questions live in the change ledger and are asked with spec_question, not by spec_write.";
 
 function isSection(s: string): s is SpecWriteSection {
 	return (SPEC_WRITE_SECTIONS as readonly string[]).includes(s);
@@ -50,7 +57,7 @@ export function normalizeContent(content: string): string {
 
 function planBody(section: BodySection, content: string): { ok: true; write: PlannedWrite } | { ok: false; message: string } {
 	const normalized = normalizeContent(content);
-	if (normalized === "") return { ok: false, message: `${section} must not be empty.` };
+	if (normalized === "") return { ok: false, message: `${section} must not be empty${MAY_BE_DASH.has(section) ? " (write — for none)" : ""}.` };
 	if (normalized.split("\n").some((l) => H2_LINE.test(l))) {
 		return { ok: false, message: `${section} must not contain a level-2 heading ("## "); use ### or lower inside a section.` };
 	}
@@ -68,14 +75,35 @@ function planHeader(section: HeaderSection, content: string): { ok: true; write:
 /** Validates the section name and content; nothing is read or written. */
 export function planWrite(section: string, content: string): { ok: true; write: PlannedWrite } | { ok: false; message: string } {
 	if (section === "Units") return { ok: false, message: UNITS_OWNER };
-	if (!isSection(section)) return { ok: false, message: `spec_write writes only ${SPEC_WRITE_SECTIONS.join(", ")}; got "${section}".` };
-	if (section === "Proposal" || section === "Design") return planBody(section, content);
-	return planHeader(section, content);
+	if (section === "Questions") return { ok: false, message: QUESTIONS_OWNER };
+	const name = ALIASES[section] ?? section;
+	if (!isSection(name)) return { ok: false, message: `spec_write writes only ${SPEC_WRITE_SECTIONS.join(", ")}; got "${section}".` };
+	if (name === "Capabilities" || name === "Product impact") return planHeader(name, content);
+	return planBody(name, content);
 }
 
 export function applyWrite(body: string, w: PlannedWrite): string {
 	return w.kind === "header" ? setHeaderLine(body, w.section, w.value) : replaceSection(body, w.section, w.content);
 }
+
+/** `## Affected specs` rendered from the `Capabilities` line and its spec diff link (change-tools "Spec write tool"). */
+export function withAffectedSpecs(body: string, repoUrl: string | undefined): string {
+	const change = parseChange(body);
+	// Without a known repository URL the link cannot be built: the capability names only.
+	const { branch: _branch, ...header } = change.header;
+	const content = renderAffectedSpecs(repoUrl === undefined ? { ...change, header } : change, repoUrl ?? "");
+	return sectionText(body, "Affected specs") === content ? body : replaceSection(body, "Affected specs", content);
+}
+
+/** Why rendering `## Affected specs` would change a line outside it, or undefined. */
+export function affectedSpecsFailure(before: string, after: string): string | undefined {
+	return before === after || bodyOutsideUnchanged(before, after, "Affected specs") ? undefined : "a line outside ## Affected specs would change";
+}
+
+const ISSUE_PATH = /\/issues\/\d+\/?$/;
+
+/** The repository web URL from an issue URL, or undefined. */
+export const repoUrlOf = (issueUrl: string | undefined): string | undefined => (issueUrl !== undefined && ISSUE_PATH.test(issueUrl) ? issueUrl.replace(ISSUE_PATH, "") : undefined);
 
 // --- postconditions ----------------------------------------------------------
 

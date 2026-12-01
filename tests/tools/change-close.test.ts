@@ -446,6 +446,7 @@ describe("change_close ledger retention", () => {
 	test("retry with no local ref skips the step", async () => {
 		const h = await closeReady({ retain: false });
 		// A retry after an earlier close: the local ledger ref is already gone, so the step has nothing to delete.
+		h.git("update-ref", "-d", `refs/livespec/${h.n}`);
 		expect(localRef(h)).toBe("");
 		const out = await h.call("change_close", {});
 		expect(out.isError, textOf(out)).toBeFalsy();

@@ -6,7 +6,9 @@ import type { Forge } from "../../src/forge/types.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
 import type { MemoryWorld } from "../forge/memory-forge.ts";
 import { CHANGE_BRANCH, cardText, resumeBody } from "../hooks/helpers.ts";
-import { planWrite, postconditionFailure, type PlannedWrite } from "../../src/tools/spec-write-rules.ts";
+import { planWrite, postconditionFailure, type PlannedWrite, withAffectedSpecs } from "../../src/tools/spec-write-rules.ts";
+import { withoutLegacySections } from "../helpers/legacy-to-ledger.ts";
+import { MEMORY_WEB_URL } from "../forge/memory-forge.ts";
 import { cleanupDirs, textOf, toolHarness } from "./helpers.ts";
 
 afterEach(async () => {
@@ -19,7 +21,10 @@ const PROPOSAL = "Cap each client IP at 100 requests per minute.";
 
 type BodyOf = (head: string) => string;
 
-async function defineChange(body: BodyOf = resumeBody, forge?: (world: MemoryWorld) => Forge) {
+/** The fixture body in the new format, its `## Affected specs` already rendered: a write changes only its own section. */
+const newBody: BodyOf = (head) => withAffectedSpecs(withoutLegacySections(resumeBody(head)), MEMORY_WEB_URL);
+
+async function defineChange(body: BodyOf = newBody, forge?: (world: MemoryWorld) => Forge) {
 	const h = await toolHarness({ branch: CHANGE_BRANCH, ...(forge ? { forge } : {}) });
 	const before = body(h.head);
 	const n = await h.world.seedIssue({ title: "per-ip-cap", body: before, labels: DEFINE_LABELS });
@@ -42,32 +47,62 @@ describe("spec_write", () => {
 		const out = await h.call("spec_write", { section: "Proposal", content: `${PROPOSAL}\n` });
 		expect(out.isError).toBe(false);
 		const after = await h.world.bodyOf(h.n);
-		expect(sectionText(after, "Proposal")).toBe(PROPOSAL);
-		expect(outside(after, "Proposal", "Design")).toEqual(outside(h.before, "Proposal", "Design"));
+		expect(sectionText(after, "What changes")).toBe(PROPOSAL);
+		expect(outside(after, "What changes", "Affected specs")).toEqual(outside(h.before, "What changes", "Affected specs"));
+	});
+
+	test("What changes, Why and Out of scope are written by name", async () => {
+		const h = await defineChange();
+		for (const [section, content] of [["What changes", PROPOSAL], ["Why", "Abuse from one IP."], ["Out of scope", "—"]] as const) {
+			const out = await h.call("spec_write", { section, content });
+			expect(out.isError, textOf(out)).toBe(false);
+			expect(sectionText(await h.world.bodyOf(h.n), section)).toBe(content);
+		}
+		const headings = splitLines(await h.world.bodyOf(h.n)).filter((l) => l.text.startsWith("## ")).map((l) => l.text);
+		expect(headings).toEqual(["## Why", "## What changes", "## Out of scope", "## Affected specs", "## Design", "## Durable docs"]);
+	});
+
+	test("Affected specs is rendered from Capabilities with the spec diff link", async () => {
+		const h = await defineChange((head) => withoutLegacySections(resumeBody(head)));
+		const out = await h.call("spec_write", { section: "Capabilities", content: "new [per-ip-cap], modified [rate-limit]" });
+		expect(out.isError, textOf(out)).toBe(false);
+		const affected = sectionText(await h.world.bodyOf(h.n), "Affected specs") ?? "";
+		expect(affected).toContain("- `per-ip-cap` (new)");
+		expect(affected).toContain("- `rate-limit`");
+		expect(affected).toContain(`[Spec diff](${MEMORY_WEB_URL}/compare/${h.head}...livespec/per-ip-cap)`);
+	});
+
+	test("Write on a legacy body", async () => {
+		const h = await defineChange(resumeBody);
+		const out = await h.call("spec_write", { section: "Design", content: "x" });
+		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain("/livespec migrate-comments");
+		expect(await h.world.bodyOf(h.n)).toBe(h.before);
 	});
 
 	test("Create missing section", async () => {
-		const h = await defineChange((head) => resumeBody(head).replace("## Design\nSliding window counter in memory.\n\n", ""));
+		const h = await defineChange((head) => newBody(head).replace("## Design\nSliding window counter in memory.\n\n", ""));
 		const out = await h.call("spec_write", { section: "Design", content: "Fixed window per IP in a map." });
 		expect(out.isError).toBe(false);
 		const after = await h.world.bodyOf(h.n);
 		const headings = splitLines(after).filter((l) => l.text.startsWith("## ")).map((l) => l.text);
-		expect(headings).toEqual(["## Proposal", "## Design", "## Questions", "## Units", "## Durable docs"]);
+		// `## Design` is added after `## Out of scope` (here after `## Affected specs`, which follows it).
+		expect(headings).toEqual(["## What changes", "## Affected specs", "## Design", "## Durable docs"]);
 		expect(sectionText(after, "Design")).toBe("Fixed window per IP in a map.");
 		const lines = texts(after);
 		const designAt = lines.indexOf("## Design\n");
-		const questionsAt = lines.indexOf("## Questions\n");
+		const docsAt = lines.indexOf("## Durable docs\n");
 		const old = texts(h.before);
-		const oldQuestionsAt = old.indexOf("## Questions\n");
-		expect(lines.slice(0, designAt)).toEqual(old.slice(0, oldQuestionsAt));
-		expect(lines.slice(questionsAt)).toEqual(old.slice(oldQuestionsAt));
+		const oldDocsAt = old.indexOf("## Durable docs\n");
+		expect(lines.slice(0, designAt)).toEqual(old.slice(0, oldDocsAt));
+		expect(lines.slice(docsAt)).toEqual(old.slice(oldDocsAt));
 	});
 
 	test("unterminated final line gains one EOL when a section is appended", async () => {
 		const h = await defineChange(() => "Capabilities: new [], modified []\nProduct impact: —");
-		const out = await h.call("spec_write", { section: "Proposal", content: PROPOSAL });
-		expect(out.isError).toBe(false);
-		expect(await h.world.bodyOf(h.n)).toBe(`Capabilities: new [], modified []\nProduct impact: —\n\n## Proposal\n${PROPOSAL}\n`);
+		const out = await h.call("spec_write", { section: "Design", content: PROPOSAL });
+		expect(out.isError, textOf(out)).toBe(false);
+		expect(await h.world.bodyOf(h.n)).toBe(`Capabilities: new [], modified []\nProduct impact: —\n\n## Affected specs\n—\n\n## Design\n${PROPOSAL}\n`);
 	});
 
 	test("Conflict", async () => {
@@ -86,7 +121,7 @@ describe("spec_write", () => {
 				},
 			});
 		};
-		const h = await defineChange(resumeBody, racing);
+		const h = await defineChange(newBody, racing);
 		n = h.n;
 		const out = await h.call("spec_write", { section: "Proposal", content: PROPOSAL });
 		expect(out.isError).toBe(true);
@@ -97,12 +132,12 @@ describe("spec_write", () => {
 	});
 
 	test("CRLF body keeps every other line byte-identical", async () => {
-		const h = await defineChange((head) => resumeBody(head).replaceAll("\n", "\r\n"));
+		const h = await defineChange((head) => newBody(head).replaceAll("\n", "\r\n"));
 		const out = await h.call("spec_write", { section: "Design", content: "Line one.\nLine two." });
 		expect(out.isError).toBe(false);
 		const after = await h.world.bodyOf(h.n);
-		expect(after).toContain("## Design\r\nLine one.\r\nLine two.\r\n\r\n## Questions\r\n");
-		expect(outside(after, "Design", "Questions")).toEqual(outside(h.before, "Design", "Questions"));
+		expect(after).toContain("## Design\r\nLine one.\r\nLine two.\r\n\r\n## Durable docs\r\n");
+		expect(outside(after, "Design", "Durable docs")).toEqual(outside(h.before, "Design", "Durable docs"));
 	});
 
 	test("Invalid capabilities", async () => {
@@ -128,7 +163,8 @@ describe("spec_write", () => {
 		expect(out.isError).toBe(false);
 		const after = await h.world.bodyOf(h.n);
 		expect(parseChange(after).header.capabilities).toEqual({ new: ["per-ip-cap"], modified: ["rate-limit", "request-context"] });
-		expect(after).toBe(h.before.replace("Capabilities: new [], modified [rate-limit]", "Capabilities: new [per-ip-cap], modified [rate-limit, request-context]"));
+		// The header line, and `## Affected specs` rendered from it; nothing else.
+		expect(after).toBe(withAffectedSpecs(h.before.replace("Capabilities: new [], modified [rate-limit]", "Capabilities: new [per-ip-cap], modified [rate-limit, request-context]"), MEMORY_WEB_URL));
 	});
 
 	test("Product impact is written to the header line", async () => {
@@ -171,7 +207,7 @@ describe("spec_write", () => {
 	});
 
 	test("After a write tool", async () => {
-		const h = await defineChange((head) => resumeBody(head).replace("Limit each client IP.\n", ""));
+		const h = await defineChange((head) => newBody(head).replace("Limit each client IP.\n", ""));
 		await h.session.refresh();
 		expect(await cardText(h.pi, h.ctx)).toContain("Write Proposal with spec_write.");
 		const out = await h.call("spec_write", { section: "Proposal", content: PROPOSAL });
@@ -187,16 +223,16 @@ function planned(section: string, content: string): PlannedWrite {
 }
 
 describe("spec_write postconditions", () => {
-	const UNTERMINATED = "Product impact: —\n\n## Proposal\nOld.\n\n## Design\nD.\n\n## Durable docs\n| a | b |";
+	const UNTERMINATED = "Product impact: —\n\n## What changes\nOld.\n\n## Design\nD.\n\n## Durable docs\n| a | b |";
 
 	test("another outside-line change is refused", () => {
-		const before = resumeBody("f".repeat(40));
+		const before = newBody("f".repeat(40));
 		const w = planned("Proposal", PROPOSAL);
 		const good = before.replace("Limit each client IP.", PROPOSAL);
 		expect(postconditionFailure(before, good, w)).toBeUndefined();
 		expect(postconditionFailure(before, good.replace("Sliding window counter in memory.", "Tampered."), w)).toContain("outside");
 		expect(postconditionFailure(before, good.replace("Initiative: #12\n", "Initiative: #12\r\n"), w)).toContain("outside");
-		expect(postconditionFailure(before, good.replace("## Questions\n", "\n## Questions\n"), w)).toContain("outside");
+		expect(postconditionFailure(before, good.replace("## Durable docs\n", "\n## Durable docs\n"), w)).toContain("outside");
 	});
 
 	test("the final line may not gain an EOL when nothing is appended after it", () => {
@@ -213,7 +249,7 @@ describe("spec_write postconditions", () => {
 	test("an appended section may add only the one separator replaceSection emits", () => {
 		const before = "Capabilities: new [], modified []\n\n";
 		const w = planned("Proposal", PROPOSAL);
-		expect(postconditionFailure(before, `${before}## Proposal\n${PROPOSAL}\n`, w)).toBeUndefined();
-		expect(postconditionFailure(before, `${before}\n## Proposal\n${PROPOSAL}\n`, w)).toContain("outside");
+		expect(postconditionFailure(before, `${before}## What changes\n${PROPOSAL}\n`, w)).toBeUndefined();
+		expect(postconditionFailure(before, `${before}\n## What changes\n${PROPOSAL}\n`, w)).toContain("outside");
 	});
 });

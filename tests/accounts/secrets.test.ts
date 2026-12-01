@@ -1,3 +1,4 @@
+import { withoutLegacySections } from "../helpers/legacy-to-ledger.ts";
 // Cross-flow secret handling: the real extension, real `detectForge` and
 // `GitHubForge` over the executable fake `gh`, real git in a temp repo. Every
 // `ExecFn`/`GitExec` argv is recorded; failures are injected that echo the
@@ -50,7 +51,7 @@ function seedChange(h: Harness): number {
 		for (const label of BUILD_LABELS) if (!d.labels.includes(label)) d.labels.push(label);
 		const number = d.nextNumber++;
 		const at = "2026-01-01T00:00:00.000Z";
-		d.issues[String(number)] = { number, title: "per-ip-cap", body: resumeBody(h.head), labels: [...BUILD_LABELS], state: "open", author: "someone", createdAt: at, updatedAt: at };
+		d.issues[String(number)] = { number, title: "per-ip-cap", body: withoutLegacySections(resumeBody(h.head)), labels: [...BUILD_LABELS], state: "open", author: "someone", createdAt: at, updatedAt: at };
 		return number;
 	});
 }

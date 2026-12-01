@@ -3,18 +3,21 @@
 // tool can stop before the first write and settle an unknown write outcome.
 
 import { formatResults } from "../commands/validate.ts";
-import { parseChange } from "../core/change.ts";
+import { type Change, parseChange } from "../core/change.ts";
 import { readChange } from "../core/read-change.ts";
 import { messageOf } from "../core/messages.ts";
 import type { Result } from "../core/result.ts";
-import { replaceSection, sectionText, setHeaderLine } from "../core/sections.ts";
-import { renderUnit, type RenderableUnit, type UnitInput } from "../core/unit-blocks.ts";
+import { setHeaderLine } from "../core/sections.ts";
+import { type RenderableUnit, renderedUnit, renderUnitBlock, type UnitInput } from "../core/unit-render.ts";
 import { checkDoneMapsScenarios, validateUnits } from "../core/validate-units.ts";
 import { decisionComment, type DecisionRecord } from "../decide/records.ts";
 import type { Git } from "../engine/git.ts";
 import type { Pack } from "../engine/pack-types.ts";
 import type { CachedForge } from "../forge/cache.ts";
 import type { Ledger } from "../ledger/index.ts";
+import { latestUnitPlans, type UnitPlanData } from "../ledger/records.ts";
+import type { LedgerEntry } from "../ledger/entry.ts";
+import { appendUnitPlan, samePlan } from "../ledger/unit-entries.ts";
 import type { Issue } from "../forge/types.ts";
 import { untrusted } from "../hooks/phase-card.ts";
 import { type ClassifiedUnits, classifyUnits } from "./classify-units.ts";
@@ -22,7 +25,6 @@ import type { DecisionAsker } from "./decide-ask.ts";
 import { livespecBaseKey } from "./change-start.ts";
 
 const REMOTE = "origin";
-const UNITS = "Units";
 const BASE_KEY = "Base";
 
 // --- step 1: reconcile the base ------------------------------------------------
@@ -66,17 +68,21 @@ export async function classifyPlan(units: UnitInput[], decisions: Pack["decision
 
 // --- step 3: render and validate -----------------------------------------------
 
-/** The `## Units` section content: every rendered block, separated by one blank line. */
-export function renderUnitsSection(units: RenderableUnit[]): string {
-	return units.map((u) => renderUnit(u).join("\n")).join("\n\n");
+/** The `unit-plan` data of a classified unit: its rendered block, with Difficulty and Tags repeated for readers. */
+export function unitPlanData(u: RenderableUnit): UnitPlanData {
+	return { unit: u.id, title: u.title, difficulty: u.difficulty, tags: u.tags, block: renderUnitBlock(u) };
 }
 
-/** The body with the rendered units, or the LS-02 unit validator errors that refuse it. */
-export function validatePlan(body: string, units: RenderableUnit[]): { ok: true; body: string } | { ok: false; message: string } {
-	const next = replaceSection(body, UNITS, renderUnitsSection(units));
-	const change = readChange(next, []);
+/** The change as it reads once the plan is recorded: the body's sections and exactly the rendered units, none done. */
+export function plannedChange(body: string, units: RenderableUnit[]): Change {
+	return { ...readChange(body, []), units: units.map(renderedUnit), questions: [] };
+}
+
+/** The LS-02 unit validator errors that refuse the rendered units, or ok. */
+export function validatePlan(body: string, units: RenderableUnit[]): { ok: true } | { ok: false; message: string } {
+	const change = plannedChange(body, units);
 	const errors: Result[] = [...validateUnits(change), ...checkDoneMapsScenarios(change)].filter((r) => r.severity === "error");
-	if (errors.length === 0) return { ok: true, body: next };
+	if (errors.length === 0) return { ok: true };
 	return { ok: false, message: `plan_units refused: the units are invalid, so nothing was merged or written.\n${formatResults(errors)}` };
 }
 
@@ -109,24 +115,43 @@ export async function postDecisionRecords(ledger: Ledger, n: number, records: De
 	}
 }
 
-// --- step 6: write Units and Base ----------------------------------------------
+// --- step 6: append the units, then write Base -------------------------------
+
+/**
+ * One `unit-plan` entry per rendered unit whose latest entry differs, then a `dropped` entry for a unit an earlier
+ * run planned and this plan leaves out; a rerun appends nothing. A failure is a refusal: Base is untouched.
+ */
+export async function appendUnitPlans(ledger: Ledger, n: number, units: RenderableUnit[], after?: string): Promise<string | undefined> {
+	const anchor = after === undefined ? {} : { after };
+	try {
+		for (const u of units) await appendUnitPlan(ledger, n, unitPlanData(u), anchor);
+		const kept = new Set(units.map((u) => u.id));
+		for (const [id, plan] of latestUnitPlans((await ledger.read(n)).entries)) {
+			if (!kept.has(id)) await appendUnitPlan(ledger, n, { ...plan, dropped: true }, anchor);
+		}
+		return undefined;
+	} catch (error) {
+		return `plan_units refused: appending the units to the ledger of #${n} failed (${untrusted(messageOf(error))}). Base was not written; the merge commit stays on the branch. Rerun plan_units to finish.`;
+	}
+}
 
 export type WriteOutcome = { kind: "written" } | { kind: "conflict"; changed: string[] } | { kind: "thrown"; error: unknown };
 
-/** The planned body: the validated units body with `Base` set to the merged integration commit. */
-export function plannedBody(unitsBody: string, base: string): string {
-	return setHeaderLine(unitsBody, BASE_KEY, base);
+/** The planned body: the body with `Base` set to the merged integration commit. */
+export function plannedBody(body: string, base: string): string {
+	return setHeaderLine(body, BASE_KEY, base);
 }
 
 /**
- * One version-checked body write over the issue as `validated` read it. Posting the decision records
- * bumps the issue's version on GitHub and Gitea, so the issue is re-read first: a body that changed since
- * validation is a conflict; otherwise the write uses the fresh version. A thrown error is an unknown outcome.
+ * One version-checked body write over the issue as `validated` read it. The issue is re-read first: a body that
+ * changed since validation is a conflict; otherwise the write uses the fresh version (an unchanged body is not
+ * written). A thrown error is an unknown outcome.
  */
 export async function writePlan(forge: CachedForge, validated: Issue, body: string): Promise<WriteOutcome> {
 	try {
 		const fresh = await forge.getIssue(validated.number);
 		if (fresh.body !== validated.body) return { kind: "conflict", changed: ["body"] };
+		if (fresh.body === body) return { kind: "written" };
 		const r = await forge.updateIssueBody(validated.number, body, fresh.version);
 		return r.status === "written" ? { kind: "written" } : { kind: "conflict", changed: r.changed };
 	} catch (error) {
@@ -134,12 +159,13 @@ export async function writePlan(forge: CachedForge, validated: Issue, body: stri
 	}
 }
 
-/** Whether a fresh read shows both the new `Base` and exactly the planned `## Units`; a stale or failed read cannot. */
-export async function planOnForge(forge: CachedForge, n: number, body: string, base: string): Promise<boolean> {
+/** Whether a fresh read shows the new `Base` and the ledger holds exactly the planned units; a stale or failed read cannot. */
+export async function planOnForge(forge: CachedForge, n: number, entries: LedgerEntry[], units: RenderableUnit[], base: string): Promise<boolean> {
 	try {
 		const issue = await forge.getIssue(n);
 		if (issue.stale) return false;
-		return parseChange(issue.body).header.base === base && sectionText(issue.body, UNITS) === sectionText(body, UNITS);
+		const plans = latestUnitPlans(entries);
+		return parseChange(issue.body).header.base === base && plans.size === units.length && units.every((u) => samePlan(plans.get(u.id), unitPlanData(u)));
 	} catch {
 		return false;
 	}

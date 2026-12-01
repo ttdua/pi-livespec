@@ -5,7 +5,7 @@ import { messageOf } from "../core/messages.ts";
 import { integrationBranch } from "../engine/git.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import { untrusted } from "../hooks/phase-card.ts";
-import { afterForgeWrite, type ToolResult, type WriteContext } from "../tools/guard.ts";
+import { afterStatusChange, type ToolResult, type WriteContext } from "../tools/guard.ts";
 import { openOrAdoptPullRequest } from "./open-pull-request.ts";
 import { publishSurface } from "./publish-surface.ts";
 import { closingRefusal, failPush, okPush, PUSH_TOOL, type PushBranch, refusePush } from "./push-common.ts";
@@ -45,7 +45,7 @@ export async function openDraftMode(w: WriteContext, state: ChangeState, push: P
 	if ("failed" in opened) return failPush(`the branch ${branch} was pushed, but ${opened.failed}; the draft was not opened; run ${PUSH_TOOL} again.`);
 	const { pr, adopted } = opened;
 	const line = await writePrLine(w.forge, n, pr.number, PUSH_TOOL);
-	await afterForgeWrite(w.session, n);
+	await afterStatusChange(w.session, n);
 	if (!line.ok) return failPush(line.message);
 	const published = await publishSurface(w.forge, pr.number, rendered, login);
 	return okPush(w, `Pushed ${branch} at ${head.slice(0, 7)}. ${adopted ? "Adopted" : "Opened"} draft pull request #${pr.number} and recorded PR: #${pr.number} on #${n}.${surfaceNote(published)}`);

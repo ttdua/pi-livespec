@@ -7,7 +7,7 @@ import { BOT_LOGIN } from "../forge/world.ts";
 import { asChild } from "../hooks/fake-pi.ts";
 import { commitAll, writeIn } from "../helpers/repo.ts";
 import { cleanupDirs, originRefs, textOf, type ToolHarness } from "./helpers.ts";
-import { approveShip, branchOf, gateComment, ofKind, openPulls, shipReady, type Opts } from "./ship-fixture.ts";
+import { approveShip, branchOf, gateComment, ofKind, openPulls, shipReady, tickUnit, type Opts } from "./ship-fixture.ts";
 
 afterEach(async () => {
 	setSession(undefined);
@@ -337,6 +337,8 @@ describe("change_push from build", () => {
 		expect(pulls).toHaveLength(1);
 		expect(pulls[0]).toMatchObject({ head: branchOf(h), draft: true });
 		expect(await prLine(h)).toBe(`#${pulls[0]?.number}`);
+		// The PR open refreshes the status note with the pull request link.
+		expect(await h.world.bodyOf(h.n)).toMatch(new RegExp(`<!-- livespec:status -->[\\s\\S]*\\*\\*Pull request:\\*\\* \\[#${pulls[0]?.number}\\]`));
 		expect(await statusComments(h, pulls[0]?.number ?? 0)).toHaveLength(1);
 		expect(await ofKind(h, "ship")).toEqual([]);
 		expect(originRefs(h.origin)).toContain(`${head(h)} refs/heads/${branchOf(h)}`);
@@ -347,9 +349,7 @@ describe("change_push from build", () => {
 		expect((await push(h)).out.isError).toBeFalsy();
 		await writeIn(h.root, "src/limit.ts", "more\n");
 		commitAll(h.root, "more");
-		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace("- [ ] done", "- [x] done"));
-		await h.session.comments?.invalidate(h.n);
-		await h.session.refresh();
+		await tickUnit(h, "U1");
 		const { out, text } = await push(h);
 		expect(out.isError, text).toBeFalsy();
 		const [pr] = await openPulls(h);

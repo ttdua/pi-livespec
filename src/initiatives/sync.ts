@@ -13,7 +13,6 @@ import "../deps/markers.ts";
 import { parseChange } from "../core/change.ts";
 import { readChange } from "../core/read-change.ts";
 import { setHeaderLine } from "../core/sections.ts";
-import { untickUnit } from "../core/tick.ts";
 import { advancePhase } from "../engine/advance.ts";
 import { type Git, integrationBranch } from "../engine/git.ts";
 import type { Pack } from "../engine/pack-types.ts";
@@ -28,6 +27,8 @@ import { untrusted } from "../hooks/phase-card.ts";
 import type { Session } from "../hooks/session.ts";
 import { phasesAfter } from "../interaction/complete-effects.ts";
 import { staleComment } from "../interaction/stale.ts";
+import { lastForgeRef } from "../ledger/merge.ts";
+import { appendUnitDone } from "../ledger/unit-entries.ts";
 import { livespecBaseKey } from "../tools/change-start.ts";
 
 export type SyncContext = { session: Session; forge: CachedForge; state: ChangeState; signal?: AbortSignal };
@@ -119,8 +120,8 @@ async function staleUnits(s: Synced, runs: RegressionUnit[]): Promise<string[]> 
 }
 
 /**
- * The `stale` comment first, then one versioned untick of the units still done, then a later phase back to
- * build. A conflict on the untick refuses; the stale mark already blocks the units until they are amended.
+ * The `stale` comment first, then a `unit-done` false entry per unit still done, then a later phase back to
+ * build. The stale mark blocks the units until they are amended.
  */
 async function markStale(s: Synced, units: string[]): Promise<string | undefined> {
 	const { forge, state } = s.ctx;
@@ -130,13 +131,11 @@ async function markStale(s: Synced, units: string[]): Promise<string | undefined
 	const id = `stale.sync.${s.head}`;
 	const reason = `regression after syncing to ${REMOTE} ${s.base}`;
 	await postOnce(s, "stale", id, staleComment(id, { reason, phases: past ? later : [], units }));
-	const issue = await forge.getIssue(n);
-	const done = new Set(readChange(issue.body, []).units.filter((u) => u.done).map((u) => u.id));
-	const body = units.filter((u) => done.has(u)).reduce((b, unit) => untickUnit(b, unit), issue.body);
-	if (body !== issue.body) {
-		const written = await forge.updateIssueBody(n, body, issue.version);
-		if (written.status === "conflict") return `#${n} changed while ${units.join(", ")} were unticked (${written.changed.join(", ")}); Base is unchanged, rerun change_sync.`;
-	}
+	const ledger = s.ctx.session.ledger;
+	const [issue, read] = await Promise.all([forge.getIssue(n), ledger.read(n)]);
+	const done = new Set(readChange(issue.body, read.entries).units.filter((u) => u.done).map((u) => u.id));
+	const after = lastForgeRef(state.marked);
+	for (const unit of units.filter((u) => done.has(u))) await appendUnitDone(ledger, n, unit, false, { fallback: true, ...(after === undefined ? {} : { after }) });
 	if (past) await advancePhase(forge, n, BUILD_PHASE, s.pack);
 	return undefined;
 }

@@ -1,7 +1,7 @@
 // Tests of the route effects: rebuild before untick, one question, pull request comments once.
 import { describe, expect, test } from "vitest";
-import { parseChange } from "../../src/core/change.ts";
-import { tickUnit } from "../../src/core/tick.ts";
+import { readChange } from "../../src/core/read-change.ts";
+import { appendNewQuestion } from "../../src/ledger/unit-entries.ts";
 import type { ChangeState } from "../../src/engine/state-types.ts";
 import { receiptComment, startComment } from "../../src/evidence/records.ts";
 import { filterMarked, type MarkedComment } from "../../src/forge/markers.ts";
@@ -11,7 +11,8 @@ import type { AggregateFinding, FindingSummaryData } from "../../src/subagents/r
 import { MemoryWorld } from "../forge/memory-forge.ts";
 import { BOT_LOGIN } from "../forge/world.ts";
 import { stateFor } from "../helpers/change-state.ts";
-import { emptyLedger, ledgerRecord } from "../helpers/ledger.ts";
+import { ledgerRecord, memoryLedger } from "../helpers/ledger.ts";
+import { legacyToLedger, questionResult } from "../helpers/legacy-to-ledger.ts";
 import { changeBody } from "../tools/unit-helpers.ts";
 import { agg, aggregate, verifier } from "./review-fixtures.ts";
 
@@ -25,11 +26,13 @@ const ROUTING_CHOICE = {
 	recommended: "A",
 	rationale: "The reviewer proposed a fix; applying it keeps the change consistent.",
 };
-const BODY = `Base: abc\nBranch: ${BRANCH}\n${changeBody([{ id: "U1", verify: "true" }, { id: "U2", verify: "true" }])}`.replaceAll("- [ ] pending", "- [x] done");
+/** U1 and U2 done: the new body, and the ledger entries that hold the units. */
+const SEED = legacyToLedger(`Base: abc\nBranch: ${BRANCH}\n${changeBody([{ id: "U1", verify: "true" }, { id: "U2", verify: "true" }])}`.replaceAll("- [ ] pending", "- [x] done"));
 
 async function world(findings: AggregateFinding[], extra: (key: (i: number) => string) => MarkedComment[] = () => []) {
 	const w = new MemoryWorld();
-	const n = await w.seedIssue({ body: BODY });
+	const n = await w.seedIssue({ body: SEED.body });
+	const ledger = memoryLedger(SEED.entries);
 	const a = aggregate(findings, 1, "h1");
 	const marked = [a, ...extra((i) => `${a.ref}:${i}`)];
 	const entries: MarkedComment[] = [];
@@ -46,9 +49,14 @@ async function world(findings: AggregateFinding[], extra: (key: (i: number) => s
 			};
 		},
 	});
-	const state = async () => stateFor("review", { marked: [...marked, ...filterMarked(await w.forge.listComments(n), BOT_LOGIN).comments, ...entries] }, await w.bodyOf(n));
+	const state = async () => {
+		const all = [...marked, ...filterMarked(await w.forge.listComments(n), BOT_LOGIN).comments, ...entries];
+		return stateFor("review", { marked: all, change: readChange(await w.bodyOf(n), ledger.entries, all) }, await w.bodyOf(n));
+	};
+	/** The change read from the body and the ledger. */
+	const change = async () => readChange(await w.bodyOf(n), ledger.entries);
 	const deps = (over: Partial<EffectDeps> = {}): EffectDeps => ({
-		forge, ledger: emptyLedger(), issue: n, branch: BRANCH, afterWrite: async () => undefined,
+		forge, ledger, issue: n, branch: BRANCH, afterWrite: async () => undefined,
 		reask: async (p) => {
 			params.push(p);
 			return undefined;
@@ -57,14 +65,13 @@ async function world(findings: AggregateFinding[], extra: (key: (i: number) => s
 			params.push(p);
 			const text = p.text ?? "";
 			asked.push(text);
-			const issue = await w.forge.getIssue(n);
-			await w.forge.updateIssueBody(n, issue.body.replace("## Questions\n", `## Questions\n- [ ] Q1 (non-blocking): ${text}\n`), issue.version);
+			await appendNewQuestion(ledger, n, { class: "non-blocking", text });
 			return undefined;
 		},
 		...over,
 	});
 	const agg1 = { commentId: a.ref, data: a.data as FindingSummaryData };
-	return { w, n, a, order, asked, params, entries, state, deps, agg: agg1 };
+	return { w, n, a, order, asked, params, entries, state, deps, agg: agg1, ledger, change };
 }
 
 describe("applyRoutes", () => {
@@ -72,11 +79,14 @@ describe("applyRoutes", () => {
 		const t = await world([agg({ route: "unit", routeUnit: "U2" })], (k) => [verifier(k(0))]);
 		const first = await applyRoutes(t.deps(), await t.state(), t.agg);
 		expect(first.posted).toEqual(["rebuild.U2.1", "untick U2"]);
-		expect(t.order).toEqual(["createComment", "updateIssueBody"]);
-		expect(parseChange(await t.w.bodyOf(t.n)).units.find((u) => u.id === "U2")?.done).toBe(false);
+		// The rebuild comment first, then a `unit-done` false entry; the body is not written.
+		expect(t.order).toEqual(["createComment"]);
+		expect(t.ledger.entries.filter((e) => e.kind === "unit-done" && e.id === "U2").map((e) => e.data)).toEqual([{ unit: "U2", done: true }, { unit: "U2", done: false }]);
+		expect((await t.change()).units.find((u) => u.id === "U2")?.done).toBe(false);
 		const again = await applyRoutes(t.deps(), await t.state(), t.agg);
 		expect(again.posted).toEqual([]);
-		expect(t.order).toHaveLength(2);
+		expect(t.order).toHaveLength(1);
+		expect(t.ledger.entries.filter((e) => e.kind === "unit-done" && e.id === "U2")).toHaveLength(2);
 	});
 
 	test("a disputed finding has no effect", async () => {
@@ -96,7 +106,7 @@ describe("applyRoutes", () => {
 		const t = await world([agg({ route: "question", needsDecision: true, verify: "skipped-parent" })]);
 		await applyRoutes(t.deps(), await t.state(), t.agg);
 		expect(t.params).toEqual([{ text: expect.stringContaining(`finding:${t.a.ref}:0`), ...ROUTING_CHOICE }]);
-		expect(parseChange(await t.w.bodyOf(t.n)).questions[0]?.kind).toBe("non-blocking");
+		expect((await t.change()).questions[0]?.kind).toBe("non-blocking");
 	});
 
 	test("reask of a routing question carries candidates", async () => {
@@ -117,8 +127,8 @@ describe("applyRoutes", () => {
 		const findings = Array.from({ length: 11 }, (_, i) =>
 			[1, 10].includes(i) ? agg({ route: "question", needsDecision: true, verify: "skipped-parent", location: `q${i}.ts:1` }) : agg({ severity: "SUGGESTION", route: "record", location: `r${i}.ts:1`, verify: "skipped-suggestion" }));
 		const t = await world(findings);
-		const issue = await t.w.forge.getIssue(t.n);
-		await t.w.forge.updateIssueBody(t.n, issue.body.replace("## Questions\n", `## Questions\n- [x] Q1 (non-blocking): Review finding:${t.a.ref}:10 needs a decision\n`), issue.version);
+		await t.ledger.append(t.n, { kind: "question-open", id: "Q1", data: { class: "non-blocking", text: `Review finding:${t.a.ref}:10 needs a decision` } });
+		await t.w.postComment(t.n, BOT_LOGIN, questionResult("Q1", "yes", "non-blocking"));
 		const out = await applyRoutes(t.deps(), await t.state(), t.agg);
 		expect(t.asked).toHaveLength(1);
 		expect(t.asked[0]).toContain(`finding:${t.a.ref}:1 `);
@@ -178,19 +188,18 @@ describe("applyRoutes retry after a question was not sent", () => {
 			ledgerRecord(startComment("U2.a", { unit: "U2", digest, verify: "true", pre: { sha: "s", exit: 0, verdict: "rebuild" } }), { ref: "U2.a~00000001", at: "9999-01-01T00:00:00.000Z" }),
 			ledgerRecord(receiptComment("U2.b", { unit: "U2", digest, verify: "true", pre: { sha: "s", exit: 0 }, post: { sha: "t", exit: 0 }, output: "", start: "U2.a~00000001" }), { at: "9999-01-01T00:00:00.001Z" }),
 		);
-		const issue = await t.w.forge.getIssue(t.n);
-		await t.w.forge.updateIssueBody(t.n, tickUnit(issue.body, "U2"), issue.version);
+		await t.ledger.append(t.n, { kind: "unit-done", id: "U2", data: { unit: "U2", done: true } });
 	};
 
 	test("a rebuilt unit is not unticked again", async () => {
 		const t = await world([agg({ route: "unit", routeUnit: "U2" }), agg({ route: "question", needsDecision: true, verify: "skipped-parent", location: "q.ts:1" })], (k) => [verifier(k(0))]);
 		const failed = await applyRoutes(t.deps({ ask: async () => "no adapter" }), await t.state(), t.agg).then(() => undefined, (e: unknown) => e);
 		expect(failed).toBeInstanceOf(QuestionNotSent);
-		expect(parseChange(await t.w.bodyOf(t.n)).units.find((u) => u.id === "U2")?.done).toBe(false);
+		expect((await t.change()).units.find((u) => u.id === "U2")?.done).toBe(false);
 		await rebuilt(t);
 		const out = await applyRoutes(t.deps(), await t.state(), t.agg);
 		expect(out.posted).not.toContain("untick U2");
-		expect(parseChange(await t.w.bodyOf(t.n)).units.find((u) => u.id === "U2")?.done).toBe(true);
+		expect((await t.change()).units.find((u) => u.id === "U2")?.done).toBe(true);
 	});
 
 	test("an unsent question is sent again, not skipped", async () => {

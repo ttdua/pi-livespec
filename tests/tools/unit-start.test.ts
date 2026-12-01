@@ -2,7 +2,6 @@ import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { parseChange } from "../../src/core/change.ts";
 import { unitDigest } from "../../src/core/digest.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
 import { createLedger } from "../../src/ledger/index.ts";
@@ -79,8 +78,7 @@ describe("unit-evidence", () => {
 
 	test("Frozen unit", async () => {
 		const h = await unitHarness({ units: [U1], scripts: SCRIPTS });
-		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace("- [a] works", "- [a] works on the web"));
-		await h.session.refresh();
+		await h.editUnit("U1", (l) => l.replace("- [a] works", "- [a] works on the web"));
 		await expectRefusal(h, "U1", ["frozen", "unit_amend"]);
 		expect(h.runs()).toBe(0);
 	});
@@ -137,10 +135,9 @@ describe("unit-evidence", () => {
 		const h = await unitHarness({ units: [U1], scripts: { ...SCRIPTS, "check-b.sh": check("src/u1.ts") } });
 		expect((await h.start("U1")).isError).toBeFalsy();
 		await expectRefusal(h, "U1", ["already started"]);
-		// An approved amendment that changes U1's Verify: new body, then the amendment record with the new digest.
-		const body = (await h.world.bodyOf(h.n)).replace("Verify: `sh check.sh`", "Verify: `sh check-b.sh`");
-		await h.world.editBodyBehindBack(h.n, body);
-		const digest = unitDigest(parseChange(body).units[0]!);
+		// An approved amendment that changes U1's Verify: the unit-plan entry, then the amendment record with the new digest.
+		await h.editUnit("U1", (l) => l.replace("Verify: `sh check.sh`", "Verify: `sh check-b.sh`"));
+		const digest = unitDigest((await h.units())[0]!);
 		await h.seed("amendment", "amend-1", { action: "edit", unit: "U1", new: digest, outcome: "approved" });
 		const out = await h.start("U1");
 		expect(out.isError, textOf(out)).toBeFalsy();
@@ -165,7 +162,7 @@ describe("unit-evidence", () => {
 			// `$LOG` in the Verify text is never expanded: nothing runs at all.
 			await expectRefusal(h, "U1", ["unit_amend", "livespec guard"]);
 			expect(h.runs()).toBe(0);
-			expect(await h.marked()).toHaveLength(1); // only the plan gate
+			expect((await h.marked()).filter((m) => m.kind !== "unit-plan")).toHaveLength(1); // only the plan gate
 		});
 	});
 
@@ -285,13 +282,13 @@ function forgetLedger(h: Awaited<ReturnType<typeof unitHarness>>): void {
 describe("unit-evidence on a second machine", () => {
 	const twoUnits = [U1, { ...U2, depends: ["U1"] }];
 
-	/** A receipt for U1 that exists only on origin (the body tick of U1 is already there). */
+	/** A receipt and the `unit-done` of U1 that exist only on origin. */
 	async function receiptOnOriginOnly(h: Awaited<ReturnType<typeof unitHarness>>): Promise<void> {
 		const u1 = (await h.units())[0]!;
 		const sha = "a".repeat(40);
 		await h.seed("unit-start", "U1.s", { unit: "U1", digest: unitDigest(u1), verify: u1.verify, pre: { sha, exit: 1, verdict: "red" } });
 		await h.seed("receipt", "U1.r", { unit: "U1", digest: unitDigest(u1), verify: u1.verify, pre: { sha, exit: 1 }, post: { sha, exit: 0 }, output: "", start: "U1.s" });
-		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace("- [ ] pending", "- [x] done"));
+		await h.seed("unit-done", "U1", { unit: "U1", done: true });
 		expect(await h.session.ledger.sync(h.n)).toEqual({ status: "synced" });
 	}
 

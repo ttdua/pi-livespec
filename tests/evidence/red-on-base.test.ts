@@ -1,3 +1,4 @@
+import { ledgerChange } from "../helpers/legacy-to-ledger.ts";
 import { BRIEFING, WAIVE_BRIEFING } from "../helpers/briefing.ts";
 import { HUMAN_PLAN_FLOW } from "../helpers/flow.ts";
 import { isolateTmpdir } from "../helpers/tmp.ts";
@@ -37,7 +38,7 @@ async function planChange(units: UnitSpec[], files: Record<string, string> = {},
 	const text = Object.fromEntries(Object.entries({ ...HUMAN_PLAN_FLOW, ...files }).map(([p, t]) => [p, t.replaceAll("$LOG", log)]));
 	const h = await toolHarness({ config: FORGE_CHAIN, files: text, change: { body: changeBody(units.map((u) => ({ ...u, verify: u.verify.replaceAll("$LOG", log) }))), phase: "plan" } });
 	setRedOnBaseEnv(withEnv ? () => verifyEnv(h.session) : async () => undefined);
-	for (const u of parseChange(await h.world.bodyOf(h.n)).units) {
+	for (const u of (await ledgerChange(h, h.n)).units) {
 		const digest = unitDigest(u);
 		await appendSeed(h, decisionComment({ point: "tags", subject: u.id, digest, source: "rule", outcome: u.tags, reason: "rule" }));
 		await appendSeed(h, decisionComment({ point: "difficulty", subject: u.id, digest, source: "rule", outcome: u.difficulty, reason: "rule" }));
@@ -138,10 +139,8 @@ describe("verify-red-on-base", () => {
 		await h.call("spec_gate", { target: GATE, briefing: BRIEFING });
 		expect(h.runs()).toBe(2);
 		// One unit changes: only it runs again.
-		const body = (await h.world.bodyOf(h.n)).replace("Verify: `echo run2 >> ", "Verify: `echo run3 >> ");
-		await h.world.editBodyBehindBack(h.n, body);
-		await h.session.comments?.invalidate(h.n);
-		await h.session.refresh();
+		const u2 = (await ledgerChange(h, h.n)).units.find((u) => u.id === "U2")!;
+		await appendSeed(h, { kind: "unit-plan", id: "U2", data: { unit: "U2", title: u2.title, block: (u2.block ?? []).slice(1).map((l) => l.replace("Verify: `echo run2 >> ", "Verify: `echo run3 >> ")) } });
 		await h.call("spec_gate", { target: GATE, briefing: BRIEFING });
 		expect(h.runs()).toBe(3);
 	});

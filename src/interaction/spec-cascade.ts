@@ -1,10 +1,11 @@
 // The effect side of the spec-diff requirement cascade (design D2, D3, D5): reads the planner's input fresh,
-// applies one plan in the order `stale` comment, one versioned untick, move back to define, then re-reads and
+// applies one plan in the order `stale` comment, the `unit-done` false entries, move back to define, then re-reads and
 // plans once more. Single-flight per session; never throws: errors go to `session.record`.
 
 import type { Change } from "../core/change.ts";
 import { readChange } from "../core/read-change.ts";
-import { untickUnit } from "../core/tick.ts";
+import { isLegacyBody } from "../core/legacy-body.ts";
+import { refreshStatusNote } from "../core/status-refresh.ts";
 import { advancePhase } from "../engine/advance.ts";
 import { type Git, integrationBranch } from "../engine/git.ts";
 import { deriveLocks } from "../engine/locks.ts";
@@ -16,6 +17,8 @@ import { selfPhases } from "../engine/gates.ts";
 import type { CachedForge } from "../forge/cache.ts";
 import { type MarkedComment, writeMarked } from "../forge/markers.ts";
 import { readOwnRecords } from "../ledger/records.ts";
+import { lastForgeRef } from "../ledger/merge.ts";
+import { appendUnitDone } from "../ledger/unit-entries.ts";
 import type { Session } from "../hooks/session.ts";
 import { acknowledgedDigests, type CascadeInput, failedClosed, planSpecCascade, type SpecCascadePlan } from "./spec-cascade-plan.ts";
 
@@ -85,7 +88,8 @@ async function readCascadeInput(t: Target, pinned: Pinned): Promise<CascadeInput
 	// there). The comments cache is dropped only after a write, so a session that goes offline later still has its cached copy.
 	const [issue, { records: marked, entries }] = await Promise.all([t.forge.getIssue(n), readOwnRecords(t.forge, t.session.ledger, n, { selfPhases: selfPhases(t.pack) })]);
 	const change = readChange(issue.body, entries, marked);
-	if (!onChangeBranch(t, change, pinned)) return undefined;
+	// A legacy body is migrated first (change-issue-format "Legacy body refusal"): the cascade writes nothing on it.
+	if (isLegacyBody(issue.body) || !onChangeBranch(t, change, pinned)) return undefined;
 	const lock = deriveLocks(change, marked);
 	const baseline = await baselineOf(git, lock, change);
 	const scope = lock.baseline?.scope ?? requirementScope(change);
@@ -111,19 +115,14 @@ async function postStale(r: Run, marked: MarkedComment[], plan: Extract<SpecCasc
 	r.wrote = true;
 }
 
-/** One versioned body write unticking the planned units still done; false on a conflict, which the next run retries. */
-async function untickUnits(r: Run, units: string[]): Promise<boolean> {
+/** One `unit-done` entry with `done: false` per planned unit still done; a unit the ledger already reads not done is skipped. */
+async function untickUnits(r: Run, input: CascadeInput, units: string[]): Promise<boolean> {
 	const n = r.state.issue.number;
-	const issue = await r.forge.getIssue(n);
-	const done = new Set(readChange(issue.body, []).units.filter((u) => u.done).map((u) => u.id));
-	const body = units.filter((u) => done.has(u)).reduce((b, unit) => untickUnit(b, unit), issue.body);
-	if (body === issue.body) return true;
-	const written = await r.forge.updateIssueBody(n, body, issue.version);
-	if (written.status === "conflict") {
-		r.session.record(STEP, `#${n} changed while ${units.join(", ")} were unticked (${written.changed.join(", ")}); the next run retries`);
-		return false;
+	const done = new Set(input.change.units.filter((u) => u.done).map((u) => u.id));
+	const after = lastForgeRef(input.marked);
+	for (const unit of units.filter((u) => done.has(u))) {
+		if (await appendUnitDone(r.session.ledger, n, unit, false, { fallback: true, ...(after === undefined ? {} : { after }) })) r.wrote = true;
 	}
-	r.wrote = true;
 	return true;
 }
 
@@ -137,7 +136,7 @@ async function moveBack(r: Run): Promise<void> {
 async function applyCascade(r: Run, input: CascadeInput, plan: SpecCascadePlan): Promise<boolean> {
 	if (plan.kind === "none") return false;
 	if (plan.kind !== "complete") await postStale(r, input.marked, plan);
-	if (plan.kind !== "legacy-missing" && !(await untickUnits(r, plan.untick))) return false;
+	if (plan.kind !== "legacy-missing" && !(await untickUnits(r, input, plan.untick))) return false;
 	if (plan.moveBack) await moveBack(r);
 	return true;
 }
@@ -163,6 +162,8 @@ async function cascadeChange(t: Target): Promise<boolean> {
 		// The writes stand even when the refresh fails: report them, record the failure.
 		try {
 			await r.session.comments?.invalidate(r.state.issue.number);
+			await r.session.refresh();
+			await refreshStatusNote(r.session, r.state.issue.number);
 			await r.session.refresh();
 		} catch (error) {
 			r.session.record(STEP, error);

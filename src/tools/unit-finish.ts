@@ -5,11 +5,9 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { unitDigest } from "../core/digest.ts";
-import { readChange } from "../core/read-change.ts";
-import { TickError, tickUnit } from "../core/tick.ts";
+import { legacyStateRefusal } from "../core/legacy-body.ts";
 import { decisionComment } from "../decide/records.ts";
 import { decide } from "../decide/seam.ts";
-import type { CachedForge } from "../forge/cache.ts";
 import type { Pack } from "../engine/pack-types.ts";
 import { phaseFromLabels } from "../engine/snapshot.ts";
 import type { ChangeState } from "../engine/state-types.ts";
@@ -30,7 +28,8 @@ import { finishGateRefusal } from "../subagents/finish-gate.ts";
 import type { ApproverCtx } from "./approver-for.ts";
 import { runSpecCascade } from "../interaction/spec-cascade.ts";
 import { lastForgeRef } from "../ledger/merge.ts";
-import { afterForgeWrite, afterLedgerWrite, requireChange, type ToolResult, type WriteContext } from "./guard.ts";
+import { appendUnitDone } from "../ledger/unit-entries.ts";
+import { afterLedgerWrite, afterStatusChange, requireChange, type ToolResult, type WriteContext } from "./guard.ts";
 import { registerLivespecTool } from "./register.ts";
 import { runSpecStuck } from "./spec-stuck.ts";
 import { invalidText, lockedEvidenceCall, type Precheck, type PrecheckFn, refusedRun, startable, type UnitCall, unitResult, UNIT_PARAMETERS, verifyBlocked } from "./unit-tool.ts";
@@ -40,39 +39,25 @@ const RETRY = "Debug the failure with the debugging-and-error-recovery skill, co
 
 // --- tick ---------------------------------------------------------------------------------
 
-const DONE_STATUS = "- [x] done";
-
-/** Whether the body shows `unit` ticked with a well-formed status line; a missing unit throws. */
-function isDone(body: string, unit: string): boolean {
-	const found = readChange(body, []).units.find((u) => u.id === unit);
-	if (found === undefined) throw new TickError(`unit ${unit} not found`);
-	return found.statusText === DONE_STATUS;
-}
-
-type TickOutcome = "ticked" | "already" | "conflict" | "cancelled" | { moved: string };
+type TickOutcome = "ticked" | "already" | "cancelled" | { moved: string };
 
 /**
- * Ticks `unit` with a version-checked write. On a conflict, re-reads once: a unit already ticked is left
- * alone, else it ticks again. A missing unit, a missing or malformed status line and a transport error
- * propagate; the receipted, unticked unit is reconciled later. A cancellation stops before each write.
- * The labels read with each body are checked first: a change that left its `per: unit` phase is not ticked.
+ * Appends the `unit-done` entry of `unit` (unit-evidence "Unit finish tool"), unless the ledger already holds it done.
+ * The labels read first are checked: a change that left its `per: unit` phase is not ticked. A cancellation stops
+ * before the append; a ledger failure propagates, and the receipted, unticked unit is reconciled later.
  */
-async function tick(forge: CachedForge, issue: number, unit: string, pack: Pack, cancelled: () => boolean): Promise<TickOutcome> {
-	for (let attempt = 0; attempt < 2; attempt++) {
-		const current = await forge.getIssue(issue);
-		const moved = notPerUnitText(phaseFromLabels(current.labels), pack);
-		if (moved !== undefined) return { moved };
-		if (attempt > 0 && isDone(current.body, unit)) return "already";
-		const body = tickUnit(current.body, unit);
-		if (cancelled()) return "cancelled";
-		const result = await forge.updateIssueBody(issue, body, current.version);
-		if (result.status === "written") return "ticked";
-	}
-	return "conflict";
+async function tick(c: UnitCall): Promise<TickOutcome> {
+	const n = c.state.issue.number;
+	const current = await c.w.forge.getIssue(n);
+	const moved = notPerUnitText(phaseFromLabels(current.labels), c.pack);
+	if (moved !== undefined) return { moved };
+	if (c.cancelled() !== undefined) return "cancelled";
+	const now = requireChange(c.w.session);
+	const after = lastForgeRef(now.ok ? now.state.marked : c.state.marked);
+	return (await appendUnitDone(c.w.ledger, n, c.unit.id, true, after === undefined ? {} : { after })) ? "ticked" : "already";
 }
 
-const tickText = (unit: string, r: Exclude<TickOutcome, "cancelled" | { moved: string }>): string =>
-	r === "conflict" ? `The tick of ${unit} conflicted twice with another edit; run unit_finish ${unit} again to tick it.` : `${unit} is ticked done.`;
+const tickText = (unit: string): string => `${unit} is ticked done.`;
 
 // --- pending unit -------------------------------------------------------------------------
 
@@ -140,11 +125,11 @@ async function green(c: UnitCall, start: StartRecord, pre: Pre, run: VerifyRun, 
 	await w.ledger.append(state.issue.number, { ...receiptComment(newEvidenceId(u.id, new Date()), data), after: lastForgeRef(state.marked) });
 	// Before the tick: when the tick throws, the next refresh must still see the receipt to reconcile.
 	await afterLedgerWrite(w.session, state.issue.number);
-	const ticked = await tick(w.forge, state.issue.number, u.id, c.pack, () => c.cancelled() !== undefined);
-	await afterForgeWrite(w.session, state.issue.number);
+	const ticked = await tick(c);
 	if (typeof ticked === "object") return c.refuse(`${ticked.moved} The receipt for ${u.id} is recorded; run unit_finish ${u.id} again in a per: unit phase to tick it.`);
 	if (ticked === "cancelled") return c.refuse(`the call was cancelled after the receipt for ${u.id} was recorded, before the tick; run unit_finish ${u.id} again to tick it.`);
-	return c.done(`Verify passed at ${state.git.head.slice(0, 7)}: receipt recorded for ${u.id}. ${tickText(u.id, ticked)}\n${unitResult(run.output)}`);
+	await afterStatusChange(w.session, state.issue.number);
+	return c.done(`Verify passed at ${state.git.head.slice(0, 7)}: receipt recorded for ${u.id}. ${tickText(u.id)}\n${unitResult(run.output)}`);
 }
 
 /** A ledger entry as `ledger:<issue>/<ref>`; a forge comment (an older record) as its link. */
@@ -187,11 +172,11 @@ export async function failed(c: UnitCall, start: StartRecord, run: VerifyRun, po
 // --- flow ---------------------------------------------------------------------------------
 
 async function reconcile(c: UnitCall): Promise<ToolResult<undefined>> {
-	const ticked = await tick(c.w.forge, c.state.issue.number, c.unit.id, c.pack, () => c.cancelled() !== undefined);
+	const ticked = await tick(c);
 	if (typeof ticked === "object") return c.refuse(ticked.moved);
 	if (ticked === "cancelled") return c.refuse(invalidText({ invalid: "aborted" }, { exit: null }));
-	await afterForgeWrite(c.w.session, c.state.issue.number);
-	return c.done(`${c.unit.id} already has a receipt; no Verify was run. ${tickText(c.unit.id, ticked)}`);
+	await afterStatusChange(c.w.session, c.state.issue.number);
+	return c.done(`${c.unit.id} already has a receipt; no Verify was run. ${tickText(c.unit.id)}`);
 }
 
 /** The stale sources of the unit's last packet; nothing is sent here, because a human request must never wait under the evidence lock. */
@@ -241,6 +226,8 @@ async function runFinish(c: UnitCall, found: Staleness): Promise<ToolResult<unde
 /** The D10 refusal; a blocked unit's refusal links its receipts and failed attempts from the refreshed state. */
 function precheck(unit: string): PrecheckFn {
 	return async (state, pack, git) => {
+		const legacy = legacyStateRefusal(TOOL, state);
+		if (legacy !== undefined) return { refused: legacy };
 		const phase = notPerUnitText(state.phase, pack);
 		if (phase !== undefined) return { refused: phase };
 		const gate = await finishGateRefusal(state, pack, unit, git);

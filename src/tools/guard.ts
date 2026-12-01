@@ -11,6 +11,7 @@ import type { Ledger } from "../ledger/index.ts";
 import type { Session } from "../hooks/session.ts";
 import { type FixCard, untrusted } from "../hooks/phase-card.ts";
 import { getSession } from "../hooks/session-store.ts";
+import { refreshStatusNote } from "../core/status-refresh.ts";
 
 export type Refusal = { ok: false; message: string };
 
@@ -150,5 +151,16 @@ export async function afterForgeWrite(session: Session, issue: number, surface?:
 
 /** Rebuilds the card after a ledger append; the comments cache stays, since no forge comment changed. */
 export async function afterLedgerWrite(session: Session, _issue: number): Promise<void> {
+	await session.refresh();
+}
+
+/**
+ * After a write that changes what the status note shows (phase, unit done state, amendment, park, resume, pull request):
+ * rebuilds the card, rewrites the note from it, and rebuilds the card over the new body. A failed note write is
+ * recorded only (`refreshStatusNote`).
+ */
+export async function afterStatusChange(session: Session, issue: number): Promise<void> {
+	await session.refresh();
+	await refreshStatusNote(session, issue);
 	await session.refresh();
 }

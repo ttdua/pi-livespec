@@ -70,3 +70,27 @@ export async function refreshStatus(forge: Pick<Forge, "getIssue" | "updateIssue
 	}
 	throw new StatusConflict(issue, changed);
 }
+
+/** What `refreshStatusNote` needs of a session: its card, its forge and its failure log. */
+export type StatusSession = {
+	card: { kind: string; state?: ChangeState };
+	forge?: Pick<Forge, "getIssue" | "updateIssueBody" | "supportsAlerts"> & { isReadOnly(): boolean };
+	record(step: string, error: unknown): string;
+};
+
+/**
+ * Refreshes the status note of `issue` from the session's current card (call it after the card is rebuilt). Never
+ * throws: a failed or conflicting status write is recorded and leaves every ledger append in place; the next status
+ * write repairs the note. A legacy body is not written.
+ */
+export async function refreshStatusNote(session: StatusSession, issue: number): Promise<void> {
+	const { card, forge } = session;
+	const state = card.kind === "change" ? card.state : undefined;
+	if (state === undefined || state.issue.number !== issue || state.legacyBody === true || state.issue.state === "closed") return;
+	if (forge === undefined || forge.isReadOnly()) return;
+	try {
+		await refreshStatus(forge, issue, state);
+	} catch (error) {
+		session.record("status", error);
+	}
+}
