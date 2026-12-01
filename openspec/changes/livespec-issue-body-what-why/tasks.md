@@ -46,14 +46,14 @@ Blocked by: 3, 4
 
 Blocked by: 2, 3
 
-- [ ] 6.1 `change_close` renders the short `close-summary` and the initiative summary from templates and sets the status note to `closed` before closing the issue; the abandon summary uses the same template (`src/ship/close.ts`).
+- [x] 6.1 `change_close` renders the short `close-summary` and the initiative summary from templates and sets the status note to `closed` before closing the issue; the abandon summary uses the same template (`src/ship/close.ts`).
 
 ## 7. Migration command
 
 Blocked by: 1, 2, 4
 
-- [ ] 7.1 `src/commands/migrate-comments.ts` per the spec (comments, body blocks, body rewrite last, `refuseIf` idempotency, refusals, counts) and register `/livespec migrate-comments <#issue>` in `src/commands/subcommands.ts`; the ignored-comment warning skips migrated comments.
-- [ ] 7.2 End-to-end test on a legacy fixture change proving the next step and locked digests are unchanged after migration.
+- [x] 7.1 `src/commands/migrate-comments.ts` per the spec (comments, body blocks, body rewrite last, `refuseIf` idempotency, refusals, counts) and register `/livespec migrate-comments <#issue>` in `src/commands/subcommands.ts`; the ignored-comment warning skips migrated comments.
+- [x] 7.2 End-to-end test on a legacy fixture change proving the next step and locked digests are unchanged after migration.
 
 ## 8. Docs and ADR
 
