@@ -27,6 +27,8 @@
 | `StatusFacts` | new | `{ phase: string; unitsDone?: number; unitsTotal?: number; pr?: { number: number; url: string }; next: string; closed?: boolean }` | no |
 | `refreshStatus(forge: Forge, issue: number, snapshot: ChangeState): Promise<void>` / `statusFacts(snapshot: ChangeState): StatusFacts` | new | `src/core/status-refresh.ts`; builds the facts and writes the note | no |
 | `runMigrateComments(issue: number, deps: MigrateDeps): Promise<MigrateResult>` | new | `src/commands/migrate-comments.ts` | no |
+| `MigratedAppendInput` / `Ledger.appendMigrated(n, input)` | new (internal deviation, Task 7 fix round 1) | `AppendInput & { from: string; at: string }` in `src/ledger/entry.ts`; `from` is the forge comment id, `at` its creation time as ISO 8601 UTC. Separate from `AppendInput` so only the migration can set `from` and `at` | no |
+| `MigrateResult` | modified (Task 7 fix round 1) | adds `skipped: { id: string; reason: string }[]`; the body is not rewritten while it is non-empty | no |
 | `unitTable(entries: LedgerEntry[]): string` | new | prose unit table for the plan gate payload, `src/engine/gate-payload.ts` | no |
 | `isLegacyBody(body: string): boolean` | new | true when the body holds `## Units` or `## Questions`; `src/core/legacy-body.ts` | no |
 | `renderStatusNote(f: StatusFacts, alerts: boolean): string` / `writeStatusNote(body, note): string` / `appendChangelog(body, date, text): string` / `renderAffectedSpecs(change, repoUrl): string` | new | `src/core/status-note.ts`, pure | no |

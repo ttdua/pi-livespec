@@ -16,6 +16,7 @@ import { type CommandEnv, doctorDeps, initDeps, sessionFor, skillsDeps } from ".
 import { formatDoctor, runDoctor } from "./doctor.ts";
 import { type InitReport, runInit } from "./init.ts";
 import { messageOf } from "./messages.ts";
+import { MigrateRefusal, formatMigrateComments, runMigrateComments } from "./migrate-comments.ts";
 import { MigrateError, formatMigrate, formatMigrateError, runMigrate } from "./migrate.ts";
 import { runNextCommand } from "./next.ts";
 import { runSkillsCommand } from "./skills.ts";
@@ -133,4 +134,25 @@ async function recordAudit(session: Session, out: Extract<AuditOutcome, { ok: tr
 		return { error: `livespec audit: the audit state was not saved: ${session.record("audit", error)}` };
 	}
 	return {};
+}
+
+const MIGRATE_COMMENTS_USAGE = "Usage: /livespec migrate-comments <#issue>, where issue is an open livespec change in the old format.";
+const ISSUE_ARG = /^#?(\d+)$/;
+
+/** `migrate-comments <#issue>` moves one open change to the ledger and the new body; it needs the running session's forge and ledger. */
+export async function migrateCommentsReply(args: string, ctx: ExtensionCommandContext): Promise<Reply> {
+	const customType = "livespec-migrate-comments";
+	const issue = ISSUE_ARG.exec(args.trim())?.[1];
+	if (issue === undefined) return { customType, content: MIGRATE_COMMENTS_USAGE, error: "livespec migrate-comments: the target must be an issue number" };
+	const session = sessionFor(ctx.cwd);
+	if (!session?.initialized) return { customType, content: NOT_INITIALIZED };
+	if (session.forge === undefined) return { customType, content: `livespec migrate-comments: ${session.forgeError ?? "the forge is not connected"}`, error: "livespec migrate-comments refused" };
+	try {
+		const result = await runMigrateComments(Number(issue), { forge: session.forge, ledger: session.ledger, writable: forgeWritable(session) });
+		await session.ledger.background();
+		return { customType, content: formatMigrateComments(Number(issue), result) };
+	} catch (error) {
+		if (error instanceof MigrateRefusal) return { customType, content: error.message, error: "livespec migrate-comments refused" };
+		return { customType, content: `migrate-comments failed: ${messageOf(error)}`, error: "livespec migrate-comments failed" };
+	}
 }

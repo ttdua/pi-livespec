@@ -19,6 +19,9 @@ export type LedgerEntry = {
 /** `refuseIf` runs on the entries of every attempt's fresh tip; a true result refuses the append (`LedgerError("refused")`), so a conditional append is atomic with the compare-and-swap. */
 export type AppendInput = { kind: LedgerKind; id: string; data: unknown; after?: string; refuseIf?: (entries: LedgerEntry[]) => boolean };
 
+/** An entry copied from a forge comment by the migration: `from` is that comment's id and `at` its creation time (ISO 8601 UTC). Kept apart from `AppendInput` so no other writer can set them. */
+export type MigratedAppendInput = AppendInput & { from: string; at: string };
+
 /** `unreadable` names content that could not be read at all (an oversized blob, a file that is no sequence, a bad `ledger.yaml`): entries may be missing, so a replay or a write that depends on completeness must refuse. */
 export type LedgerRead = { tip?: string; entries: LedgerEntry[]; warnings: string[]; unreadable?: string[] };
 

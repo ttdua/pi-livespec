@@ -2,7 +2,7 @@
 // while offline, sync with origin, retention removal, and tracking of background syncs.
 
 import type { GitExec } from "../engine/git-exec.ts";
-import { type AppendInput, type LedgerEntry, LedgerError, type LedgerRead } from "./entry.ts";
+import { type AppendInput, type LedgerEntry, LedgerError, type LedgerRead, type MigratedAppendInput } from "./entry.ts";
 import { appendEntry, readLedger } from "./store.ts";
 import { type FetchState, type RemoveResult, type SyncResult, fetchLedger, hasKnownLedger, isPending, removeRemote, syncLedger } from "./sync.ts";
 
@@ -13,6 +13,8 @@ export type Ledger = {
 	read(n: number): Promise<LedgerRead>;
 	/** Appends after a successful (or known-stale) fetch, then syncs in the background. */
 	append(n: number, input: AppendInput): Promise<LedgerEntry>;
+	/** `append` for an entry copied from a forge comment; only the migration uses it. */
+	appendMigrated(n: number, input: MigratedAppendInput): Promise<LedgerEntry>;
 	/** Fetches and integrates the remote ledger once per Ledger instance. */
 	ensureFetched(n: number): Promise<FetchState>;
 	/** Fetches, integrates and pushes; tracked by `background()` like the syncs started after appends. */
@@ -59,17 +61,20 @@ export function createLedger(exec: GitExec, root: string): Ledger {
 		void trackedSync(n).catch(() => undefined);
 	};
 
+	const appendWith = async (n: number, input: AppendInput | MigratedAppendInput): Promise<LedgerEntry> => {
+		if ((await ensureFetched(n)) === "unknown-offline") {
+			throw new LedgerError("unknown-offline", `the ledger of #${n} could not be fetched; reconnect and retry`);
+		}
+		const entry = await appendEntry(exec, root, n, input);
+		startBackgroundSync(n);
+		return entry;
+	};
+
 	return {
 		read: (n) => readLedger(exec, root, n),
 		ensureFetched,
-		async append(n, input) {
-			if ((await ensureFetched(n)) === "unknown-offline") {
-				throw new LedgerError("unknown-offline", `the ledger of #${n} could not be fetched; reconnect and retry`);
-			}
-			const entry = await appendEntry(exec, root, n, input);
-			startBackgroundSync(n);
-			return entry;
-		},
+		append: (n, input) => appendWith(n, input),
+		appendMigrated: (n, input) => appendWith(n, input),
 		sync: trackedSync,
 		pending: (n) => isPending(exec, root, n),
 		async remove(n) {

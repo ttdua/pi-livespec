@@ -33,7 +33,9 @@ export const UNKNOWN_LOGIN_WARNING = "the forge is unreachable and the current l
  * (design D7). `o.login` skips the `whoami` call. Ledger read problems and a pending sync become warnings.
  */
 export async function readOwnRecords(forge: Forge, ledger: Ledger, n: number, o: OwnRecordsOptions = {}): Promise<OwnRecords> {
-	const [own, read, pending] = await Promise.all([ownComments(forge, n, o), ledger.read(n), ledger.pending(n)]);
+	const read = await ledger.read(n);
+	const migrated = new Set(read.entries.flatMap((e) => (e.from === undefined ? [] : [e.from])));
+	const [own, pending] = await Promise.all([ownComments(forge, n, o, migrated), ledger.pending(n)]);
 	const gates = await readGateSurfaces(own, read.entries, n, o);
 	const warnings: string[] = [];
 	const project = (e: LedgerEntry): MarkedComment | undefined => {
@@ -63,11 +65,11 @@ const pendingWarning = (n: number): string => `the ledger of #${n} has entries n
 
 type Own = { comments: MarkedComment[]; raw: Comment[]; warnings: string[]; stale: boolean; login?: string };
 
-async function ownComments(forge: Forge, n: number, o: OwnRecordsOptions): Promise<Own> {
+async function ownComments(forge: Forge, n: number, o: OwnRecordsOptions, migrated: ReadonlySet<string>): Promise<Own> {
 	const login = o.login ?? (await currentLogin(forge));
 	if (login === undefined) return { comments: [], raw: [], warnings: [UNKNOWN_LOGIN_WARNING], stale: true };
 	const raw = o.comments ?? (await forge.listComments(n));
-	return { ...filterMarked(raw, login), raw, stale: false, login };
+	return { ...filterMarked(raw, login, migrated), raw, stale: false, login };
 }
 
 type GateSurfaces = { refs: GateCommentRef[]; unknown: Set<number>; warnings: string[] };
