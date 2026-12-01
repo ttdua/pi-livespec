@@ -27,7 +27,8 @@ export function samePlan(latest: UnitPlanData | undefined, data: UnitPlanData): 
 		(latest.dropped === true) === (data.dropped === true) &&
 		latest.difficulty === data.difficulty &&
 		JSON.stringify(latest.tags ?? null) === JSON.stringify(data.tags ?? null) &&
-		latest.amends === data.amends
+		latest.amends === data.amends &&
+		latest.splitInto === data.splitInto
 	);
 }
 

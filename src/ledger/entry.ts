@@ -206,6 +206,9 @@ function kindDataProblem(kind: LedgerKind, d: Record<string, unknown>, id: strin
 		if (d.tags !== undefined && !isStrings(d.tags)) return "`data.tags` is not an array of strings";
 		if (d.dropped !== undefined && d.dropped !== true) return "`data.dropped` is not true";
 		if (d.amends !== undefined && typeof d.amends !== "string") return "`data.amends` is not a string";
+		if (d.splitInto !== undefined && (d.dropped !== true || typeof d.splitInto !== "number" || !Number.isSafeInteger(d.splitInto) || d.splitInto <= 0)) {
+			return "`data.splitInto` requires a dropped plan and a positive issue number";
+		}
 	}
 	if (kind === "unit-done" && typeof d.done !== "boolean") return "`data.done` is not a boolean";
 	if (kind === "question-open") {

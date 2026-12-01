@@ -135,7 +135,7 @@ async function currentLogin(forge: Forge): Promise<string | undefined> {
 }
 
 /** Data of a `unit-plan` entry; `unit` names the unit file and repeats the entry id. */
-export type UnitPlanData = { unit: string; title: string; difficulty?: string; tags?: string[]; block: string[]; dropped?: true; amends?: string };
+export type UnitPlanData = { unit: string; title: string; difficulty?: string; tags?: string[]; block: string[]; dropped?: true; amends?: string; splitInto?: number };
 export type QuestionOpenData = { class: "blocking" | "non-blocking"; text: string };
 
 /** Latest `unit-plan` per unit id (append order); a `dropped` latest entry removes the unit. */

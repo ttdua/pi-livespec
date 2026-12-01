@@ -209,15 +209,16 @@ describe("change_split", () => {
 		expect((await marked(h)).some((m) => m.kind === "stale")).toBe(false);
 	});
 
-	test("a conflict at the #N body write names the new issue and the remaining steps", async () => {
+	test("a conflict at the #N body write reports progress and the same split resumes", async () => {
 		let n = 0;
+		let conflict = true;
 		const conflicting = (world: MemoryWorld): Forge =>
 			new Proxy(world.forge, {
 				get(target, prop, receiver) {
 					const value = Reflect.get(target, prop, receiver);
 					if (prop !== "updateIssueBody" || typeof value !== "function") return typeof value === "function" ? value.bind(target) : value;
 					return async (k: number, b: string, expect: Version): Promise<WriteResult<Issue>> => {
-						if (k === n) return { status: "conflict", current: expect, changed: ["body"] };
+						if (k === n && conflict) return { status: "conflict", current: expect, changed: ["body"] };
 						return value.call(target, k, b, expect);
 					};
 				},
@@ -230,11 +231,21 @@ describe("change_split", () => {
 		expect(out.details).toEqual({ number: m });
 		const text = textOf(out);
 		expect(text).toContain(`created #${m}`);
-		expect(text).toMatch(/close or rename the orphan issue #\d+/i);
 		expect(text).toMatch(/remove U5, U6 from #\d+/);
 		expect(text).toMatch(/Not done: remove U5, U6 from #\d+; post the stale comment/);
 		expect(text).toMatch(/dropped U5, U6 from the ledger of #\d+/);
 		expect((await marked(h)).some((x) => x.kind === "stale")).toBe(false);
+
+		conflict = false;
+		const retry = await h.call("change_split", { issue: h.n, units: ["U5", "U6"], into: "rate-limit-admin" });
+		expect(retry.isError, textOf(retry)).toBeFalsy();
+		expect(retry.details).toEqual({ number: m });
+		expect((await titled(h, "rate-limit-admin")).number).toBe(m);
+		expect((await changeOf(h, h.n)).header.capabilities?.modified).toEqual(["rate-limit", "request-context", "audit-log"]);
+		expect((await changeOf(h, m)).units.map((unit) => unit.id)).toEqual(["U5", "U6"]);
+		expect((await marked(h)).filter((x) => x.kind === "stale")).toHaveLength(1);
+		const tracking = await titled(h, "per-ip-cap-split");
+		for (const k of [h.n, m]) expect((await changeOf(h, k)).header.initiative).toBe(`#${tracking.number}`);
 	});
 
 	test("an error after the new issue exists is reported with what was written", async () => {
@@ -260,7 +271,7 @@ describe("change_split", () => {
 		// afterForgeWrite ran on the failure path: the refreshed card already reads #N without U5 and U6.
 		const card = h.session.card;
 		expect(card.kind === "change" && card.state.change.units.map((u) => u.id)).toEqual(["U1", "U2", "U4"]);
-		expect(text).toMatch(/close or rename the orphan issue #\d+/i);
+		expect(text).toMatch(/rerun change_split/i);
 	});
 
 	test("refuses in a child session", async () => {
