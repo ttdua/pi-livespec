@@ -11,7 +11,7 @@
 - **Branch**: `issue-62`
 - **Base branch**: `main`
 - **Final state**: `pr-updated`
-- **PR URL**: `N/A` (no PR exists yet; offered after the push)
+- **PR URL**: `https://github.com/ttdua/pi-livespec/pull/91`
 
 ---
 
@@ -24,7 +24,7 @@
 
 ## PR comment
 
-- **PR comment status**: `skipped (no PR)`
+- **PR comment status**: `posted`
 
 ---
 
@@ -44,7 +44,7 @@
 
 ## Next step
 
-Wait for PR code review (none is open yet; open one against `main`). After approval, run `/opsx-archive` on `issue-62` (commits land here), push the archive commits, then merge the PR so one merge lands the implementation and the archive on `main`.
+Wait for PR code review on #91. After approval, run `/opsx-archive` on `issue-62` (commits land here), push the archive commits, then merge the PR so one merge lands the implementation and the archive on `main`.
 
 Open warnings from `verify.md` (not blocking): `plan.md` scenario table lacks two rows and maps three rows to the wrong file; stale comment at `src/forge/markers.ts:21`; `design.md` D6 and `apply.md` do not say that "Fixed comment templates" was narrowed at `9450be6`.
 
