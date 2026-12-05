@@ -102,9 +102,11 @@ export async function appendNewQuestion(ledger: Pick<Ledger, "append" | "read">,
 		const id = nextQuestionId((await ledger.read(n)).entries);
 		const refuseIf = (entries: LedgerEntry[]): boolean => entries.some((e) => e.kind === "question-open" && e.id === id);
 		if (!(await appendUnless(ledger, n, { kind: "question-open", id, data, refuseIf, ...anchored(o) }))) continue;
-		const holder = holderOf((await ledger.read(n)).entries, id);
-		const held = holder?.data as QuestionOpenData | undefined;
-		if (holder === undefined || held === undefined || held.text === data.text) return id;
+		const entries = (await ledger.read(n)).entries;
+		const first = holderOf(entries, id)?.data as QuestionOpenData | undefined;
+		if (first === undefined || first.text === data.text) return id;
+		// The holder's latest entry of that text: the other clone may have changed the class since.
+		const held = entries.filter((e) => e.kind === "question-open" && e.id === id && (e.data as QuestionOpenData).text === first.text).at(-1)?.data as QuestionOpenData;
 		await ledger.append(n, { kind: "question-open", id, data: held, ...anchored(o) });
 	}
 	throw new Error(`another writer kept taking the next question id of #${n}; call it again`);
