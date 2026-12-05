@@ -83,12 +83,29 @@ export function nextQuestionId(entries: LedgerEntry[]): string {
 
 const NEW_QUESTION_TRIES = 3;
 
-/** Appends a new question with the next free id; a racing writer that took the id makes it retry with the next one. */
+/**
+ * The entry that holds question id `id`: the first `question-open` of it. A later entry with the same id, another text
+ * and another ref is a clone's concurrent allocation of the same number, not a class update (a class update keeps the text).
+ */
+function holderOf(entries: LedgerEntry[], id: string): LedgerEntry | undefined {
+	return entries.find((e) => e.kind === "question-open" && e.id === id);
+}
+
+/**
+ * Appends a new question with the next free id. A writer that took the id first makes it retry with the next one, and
+ * after the append the ledger is re-read: when another clone's entry already held the id with a different text (two
+ * clones allocated the same number before syncing), the id is restored to the holder's data and the question is
+ * appended again under the next free number. This narrows, and does not remove, the window of two clones racing.
+ */
 export async function appendNewQuestion(ledger: Pick<Ledger, "append" | "read">, n: number, data: QuestionOpenData, o: Anchor = {}): Promise<string> {
 	for (let i = 0; i < NEW_QUESTION_TRIES; i++) {
 		const id = nextQuestionId((await ledger.read(n)).entries);
 		const refuseIf = (entries: LedgerEntry[]): boolean => entries.some((e) => e.kind === "question-open" && e.id === id);
-		if (await appendUnless(ledger, n, { kind: "question-open", id, data, refuseIf, ...anchored(o) })) return id;
+		if (!(await appendUnless(ledger, n, { kind: "question-open", id, data, refuseIf, ...anchored(o) }))) continue;
+		const holder = holderOf((await ledger.read(n)).entries, id);
+		const held = holder?.data as QuestionOpenData | undefined;
+		if (holder === undefined || held === undefined || held.text === data.text) return id;
+		await ledger.append(n, { kind: "question-open", id, data: held, ...anchored(o) });
 	}
 	throw new Error(`another writer kept taking the next question id of #${n}; call it again`);
 }
