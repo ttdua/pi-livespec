@@ -1,7 +1,7 @@
 // Ship freshness (design D4): human input newer than the ship gate comment, or an issue that no longer matches
 // the ship request, makes the ship approval stale.
 
-import { gateDigest } from "../engine/locks.ts";
+import { digestUnder } from "../engine/locks.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import { isOwnMarked } from "../forge/markers.ts";
 import type { Comment } from "../forge/types.ts";
@@ -44,11 +44,11 @@ export type ShipStaleness =
  * The `gate_digest` the ship request recorded: from the forge `request` comment, else from the `answer` comment,
  * which holds the full request (an in-session answer never posts a `request` comment).
  */
-function requestDigest(state: ChangeState, request: string): unknown {
+function requestDigest(state: ChangeState, request: string): { digest: unknown; version: number | undefined } {
 	const posted = state.marked.find((m) => m.kind === "request" && m.id === request);
-	if (isObject(posted?.data)) return posted.data.gate_digest;
 	const answer = state.marked.find((m) => m.kind === "answer" && m.id === request);
-	return isObject(answer?.data) && isObject(answer.data.request) ? answer.data.request.gate_digest : undefined;
+	const record = isObject(posted?.data) ? posted.data : isObject(answer?.data) && isObject(answer.data.request) ? answer.data.request : undefined;
+	return { digest: record?.gate_digest, version: typeof record?.digest_version === "number" ? record.digest_version : undefined };
 }
 
 /**
@@ -58,7 +58,9 @@ function requestDigest(state: ChangeState, request: string): unknown {
 export function shipStaleness(state: ChangeState, gateComment: Comment | undefined, humans: Comment[]): ShipStaleness | undefined {
 	const gate = state.lock.gates[SHIP_PHASE];
 	if (gate === undefined) return { kind: "missing", reason: "the ship gate has no approval" };
-	const digest = gate.request === undefined ? undefined : requestDigest(state, gate.request);
+	const stored = gate.request === undefined ? undefined : requestDigest(state, gate.request);
+	const digest = stored?.digest;
+	const rules = { digest_version: stored?.version } as { digest_version?: number };
 	if (gateComment === undefined || typeof digest !== "string") {
 		return { kind: "missing", reason: "the ship gate's comment or request record is missing, so freshness cannot be checked" };
 	}
@@ -67,8 +69,8 @@ export function shipStaleness(state: ChangeState, gateComment: Comment | undefin
 	if (newer !== undefined) return { kind: "comment", reason: `a human comment (${newer.id}) was added or edited after the ship gate`, comment: newer };
 	const body = state.change.lines.map((l) => l.text).join("\n");
 	// The request recorded the issue with or without a `PR:` line; the one `change_ship` wrote itself is not an edit (ship-phase "Ship tool"), every other change is.
-	const current = gateDigest(body);
-	if (current !== digest && gateDigest(body, { ignorePr: true }) !== digest) return { kind: "digest", reason: "the issue changed since the ship gate request", digest: current };
+	const current = digestUnder(rules, body);
+	if (current !== digest && digestUnder(rules, body, { ignorePr: true }) !== digest) return { kind: "digest", reason: "the issue changed since the ship gate request", digest: current };
 	return undefined;
 }
 

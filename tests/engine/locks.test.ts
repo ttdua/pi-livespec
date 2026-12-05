@@ -1,10 +1,16 @@
 import { describe, expect, test } from "vitest";
+import { withoutLegacySections } from "../helpers/legacy-to-ledger.ts";
+import { appendChangelog, writeStatusNote } from "../../src/core/status-note.ts";
 import { type Change, parseChange } from "../../src/core/change.ts";
 import { unitDigest } from "../../src/core/digest.ts";
+import { isLegacyBody } from "../../src/core/legacy-body.ts";
 import { deriveLocks, gateDigest, validApproval } from "../../src/engine/locks.ts";
 import type { MarkedComment } from "../../src/forge/markers.ts";
 import { FIXTURE_BODY } from "../helpers/change-state.ts";
 import { projectedGate } from "../helpers/gate-entries.ts";
+import { ledgerRecord } from "../helpers/ledger.ts";
+import { fixtureBlock, NEW_BODY } from "../helpers/ledger-change.ts";
+import { readChange } from "../../src/core/read-change.ts";
 
 const U2_BLOCK = `### U2 — Header parsing
 Covers: request-context/Requirement: Client IP
@@ -265,16 +271,39 @@ describe("deriveLocks", () => {
 });
 
 describe("gateDigest", () => {
-	test("gateDigest ignores Questions and status lines", () => {
-		const base = gateDigest(BODY);
+	test("gateDigest ignores the status region and the Changelog, and reads every other line", () => {
+		const body = withoutLegacySections(BODY);
+		const base = gateDigest(body);
 		expect(base).toMatch(/^[0-9a-f]{64}$/);
-		const answered = BODY.replace("- [ ] Q1 (blocking): Which header", "- [x] Q1 (blocking): Which header")
-			.replace("\n## Units", "- [ ] Q3 (non-blocking): extra?\n\n## Units");
+		expect(gateDigest(writeStatusNote(body, "> [!NOTE]\n> - **Phase:** plan"))).toBe(base);
+		expect(gateDigest(appendChangelog(body, "2026-12-02", "U2 amended"))).toBe(gateDigest(appendChangelog(body, "2026-12-03", "other")));
+		expect(gateDigest(body.replace(/\n/g, "\r\n"))).toBe(base);
+		expect(gateDigest(body.replace("Limit each client IP.", "Limit each client IP and user."))).not.toBe(base);
+	});
+
+	test("a legacy body keeps its old digest: Questions and unit status lines are left out", () => {
+		const base = gateDigest(BODY);
+		const answered = BODY.replace("- [ ] Q1 (blocking): Which header", "- [x] Q1 (blocking): Which header").replace("\n## Units", "- [ ] Q3 (non-blocking): extra?\n\n## Units");
 		expect(gateDigest(answered)).toBe(base);
 		expect(gateDigest(BODY.replace("- [x] done", "- [ ] pending"))).toBe(base);
-		expect(gateDigest(BODY.replace(/\n/g, "\r\n"))).toBe(base);
-		expect(gateDigest(BODY.replace("Limit each client IP.", "Limit each client IP and user."))).not.toBe(base);
 		expect(gateDigest(BODY.replace("Tags: [security, api]", "Tags: [api]"))).not.toBe(base);
+		expect(gateDigest(BODY.replace(/\n/g, "\r\n"))).toBe(base);
+	});
+});
+
+describe("gateDigest legacy detection", () => {
+	const fenced = `${withoutLegacySections(BODY).trimEnd()}\n\n## Design\n\`\`\`md\n## Units\n- [ ] kept\n\`\`\`\n`;
+
+	test("a fenced ## Units is neither a legacy body nor dropped from the digest", () => {
+		expect(isLegacyBody(fenced)).toBe(false);
+		expect(gateDigest(fenced)).not.toBe(gateDigest(fenced.replace("- [ ] kept", "- [x] kept")));
+	});
+
+	test("a heading with trailing space counts in detection and digest alike", () => {
+		const body = `${withoutLegacySections(BODY).trimEnd()}\n\n## Questions \n- [ ] Q1 (blocking): a?\n`;
+		expect(isLegacyBody(body)).toBe(true);
+		expect(gateDigest(body)).toBe(gateDigest(body.replace("- [ ] Q1", "- [x] Q1")));
+		expect(gateDigest(body, { v2: true })).not.toBe(gateDigest(body.replace("- [ ] Q1", "- [x] Q1"), { v2: true }));
 	});
 });
 
@@ -300,5 +329,53 @@ describe("deriveLocks on projected gate records", () => {
 		const gate = deriveLocks(parseChange(BODY), records).gates.define;
 		expect(gate?.superseded).toBe(true);
 		expect(validApproval(gate)).toBe(false);
+	});
+});
+
+describe("gateDigest region and changelog", () => {
+	test("ignores the status region and the Changelog, and nothing else", () => {
+		const base = gateDigest(BODY);
+		const note = "<!-- livespec:status -->\n> [!NOTE]\n> - **Phase:** build\n<!-- /livespec:status -->\n";
+		const withRegion = BODY.replace("PR: #41\n", `PR: #41\n${note}`);
+		expect(withRegion).not.toBe(BODY);
+		expect(gateDigest(withRegion)).toBe(base);
+		expect(gateDigest(withRegion.replace("Phase:** build", "Phase:** ship"))).toBe(base);
+		expect(gateDigest(BODY.replace("Limit each client IP.", "Other."))).not.toBe(base);
+	});
+
+	test("a Changelog section between other sections is skipped", () => {
+		const withLog = BODY.replace("## Design", "## Changelog\n- 2026-12-02 — x\n\n## Design");
+		expect(gateDigest(withLog)).toBe(gateDigest(BODY));
+		expect(gateDigest(`${BODY.trimEnd()}\n\n## Changelog\n- 2026-12-02 — Amended U2\n`)).toBe(gateDigest(`${BODY.trimEnd()}\n\n## Changelog\n- other\n`));
+	});
+});
+
+describe("lock from ledger units", () => {
+	const plan = (id: string, block = fixtureBlock(id).block, extra: object = {}) => ledgerRecord({ kind: "unit-plan", id, data: { unit: id, title: fixtureBlock(id).title, block, ...extra } });
+	const changeOf = (records: MarkedComment[]) => readChange(NEW_BODY, records.filter((r) => r.kind.startsWith("unit-")).map((r, i) => ({ ref: r.ref, kind: r.kind as "unit-plan", id: r.id, seq: i, at: "t", data: r.data })));
+
+	test("Web edit freezes a unit: a unit-plan with a new Verify and no amends", () => {
+		const before = [plan("U1"), plan("U3")];
+		const locked = digests(changeOf(before));
+		const edited = plan("U3", fixtureBlock("U3").block.map((l) => (l.startsWith("Verify:") ? "Verify: `npm test -- ratelimit --run`" : l)));
+		const records = [...before, planGate(locked), edited];
+		const lock = deriveLocks(changeOf(records), records);
+		expect(lock.frozen).toEqual(["U3"]);
+	});
+
+	test("Tick does not freeze: a unit-done entry after the lock", () => {
+		const before = [plan("U1"), plan("U3")];
+		const records = [...before, planGate(digests(changeOf(before))), ledgerRecord({ kind: "unit-done", id: "U1", data: { unit: "U1", done: true } })];
+		const change = changeOf(records);
+		expect(change.units.find((u) => u.id === "U1")?.done).toBe(true);
+		expect(deriveLocks(change, records).frozen).toEqual([]);
+	});
+
+	test("a dropped unit leaves the lock and is not frozen", () => {
+		const before = [plan("U1"), plan("U3")];
+		const records = [...before, planGate(digests(changeOf(before))), plan("U3", [], { dropped: true })];
+		const lock = deriveLocks(changeOf(records), records);
+		expect(Object.keys(lock.locked ?? {})).toEqual(["U1"]);
+		expect(lock.frozen).toEqual([]);
 	});
 });

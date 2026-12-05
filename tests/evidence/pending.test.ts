@@ -12,10 +12,6 @@ const unit = (files: string[]): Unit => ({
 	depends: [],
 	fixes: [],
 	done: false,
-	statusLine: -1,
-	statusText: "",
-	startLine: 0,
-	endLine: 0,
 	raw: {},
 });
 

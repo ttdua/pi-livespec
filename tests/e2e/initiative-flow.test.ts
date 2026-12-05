@@ -1,3 +1,4 @@
+import { ledgerChange, seedChange } from "../helpers/legacy-to-ledger.ts";
 // End-to-end initiative and discovered-dependency flows (issue #34 "Done when"): every human decision goes through
 // the real tools and an in-session approver over a memory forge with a real bare origin.
 
@@ -9,7 +10,7 @@ import "../../src/initiatives/facts.ts";
 import { parseChange } from "../../src/core/change.ts";
 import { parseInitiative } from "../../src/core/initiative.ts";
 import { setHeaderLine } from "../../src/core/sections.ts";
-import type { UnitInput } from "../../src/core/unit-blocks.ts";
+import type { UnitInput } from "../../src/core/unit-render.ts";
 import { resetGatesForTests } from "../../src/engine/gates.ts";
 import { registerCheck } from "../../src/engine/registry.ts";
 import type { MarkedComment } from "../../src/forge/markers.ts";
@@ -90,11 +91,11 @@ async function plannedChange(pick: { current: string }, count: number): Promise<
 	await writeIn(h.root, "specs/rate-limit/spec.md", SPEC);
 	commitAll(h.root, "spec");
 	let body = setHeaderLine(setHeaderLine(CHANGE_BODY_TEMPLATE, "Base", h.head), "Branch", CHANGE_BRANCH);
-	body = body.replace("Capabilities: new [], modified []", "Capabilities: new [rate-limit], modified []").replace("## Proposal\n", "## Proposal\nLimit each client IP.\n");
-	const n = await h.world.seedIssue({ title: "per-ip-cap", body, labels: ["livespec", "livespec:phase/plan"] });
+	body = body.replace("Capabilities: new [], modified []", "Capabilities: new [rate-limit], modified []").replace("## What changes\n", "## What changes\nLimit each client IP.\n");
+	const n = await seedChange(h, { title: "per-ip-cap", body, labels: ["livespec", "livespec:phase/plan"] });
 	await h.session.refresh();
 	ok(await h.call("plan_units", { units: Array.from({ length: count }, (_, i) => unit(i + 1)) }), "plan_units");
-	expect(parseChange(await h.world.bodyOf(n)).units).toHaveLength(count);
+	expect((await ledgerChange(h, n)).units).toHaveLength(count);
 	return { ...h, n };
 }
 
@@ -119,9 +120,9 @@ describe("initiatives and discovered dependencies", () => {
 		// change_split moves U9 into a new change; eight units remain and the plan gate is approved.
 		pick.current = "approve";
 		ok(await h.call("change_split", { issue: h.n, units: ["U9"], into: "per-ip-cap-extra" }), "change_split");
-		expect(parseChange(await h.world.bodyOf(h.n)).units.map((u) => u.id)).toEqual(["U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8"]);
+		expect((await ledgerChange(h, h.n)).units.map((u) => u.id)).toEqual(["U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8"]);
 		const split = await titled(h, "per-ip-cap-extra");
-		expect(parseChange(split.body).units.map((u) => u.title)).toEqual(["Part 9"]);
+		expect((await ledgerChange(h, split.number)).units.map((u) => u.title)).toEqual(["Part 9"]);
 		ok(await h.call("spec_gate", { target: "plan", briefing: BRIEFING }), "plan gate within the limits");
 		expect(await latestGate(h)).toMatchObject({ phase: "plan", outcome: "approved", waivers: [] });
 		expect(await phaseOf(h)).toEqual(["livespec:phase/build"]);
@@ -131,7 +132,7 @@ describe("initiatives and discovered dependencies", () => {
 		ok(await waived.call("spec_gate", { target: "plan", briefing: WAIVE_BRIEFING }), "plan gate waived");
 		expect(await latestGate(waived)).toMatchObject({ phase: "plan", outcome: "approved", choice: "waive", waivers: ["size-limits"] });
 		expect(await phaseOf(waived)).toEqual(["livespec:phase/build"]);
-		expect(parseChange(await waived.world.bodyOf(waived.n)).units).toHaveLength(9);
+		expect((await ledgerChange(waived, waived.n)).units).toHaveLength(9);
 	});
 
 	test("change B cannot start before change A merges", async () => {

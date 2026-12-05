@@ -1,10 +1,12 @@
-// `spec_write`: writes one of the Capabilities / Product impact header lines or
-// the Proposal / Design sections of the change issue, with the version it read.
-// A conflict writes nothing and is reported; nothing is retried.
+// `spec_write`: writes one of the Capabilities / Product impact header lines or the Why / What changes /
+// Out of scope / Design sections of the change issue, and renders `## Affected specs` from the Capabilities
+// line, in one write with the version it read. A conflict writes nothing and is reported; nothing is retried.
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterForgeWrite, prepareWrite, requireChange, type ToolResult, toolResult } from "./guard.ts";
-import { applyWrite, planWrite, postconditionFailure, SPEC_WRITE_SECTIONS } from "./spec-write-rules.ts";
+import { affectedSpecsFailure, applyWrite, planWrite, postconditionFailure, SPEC_WRITE_SECTIONS } from "./spec-write-rules.ts";
+import { repoUrlOf, withAffectedSpecs } from "../core/status-note.ts";
+import { legacyBodyRefusal } from "../core/legacy-body.ts";
 import { registerLivespecTool } from "./register.ts";
 
 export type SpecWriteParams = { section: string; content: string };
@@ -20,9 +22,13 @@ export async function runSpecWrite(p: SpecWriteParams): Promise<ToolResult<SpecW
 	if (!change.ok) return toolResult(change.message, {}, true);
 	const n = change.state.issue.number;
 	const issue = await w.forge.getIssue(n);
-	const body = applyWrite(issue.body, plan.write);
-	const broken = postconditionFailure(issue.body, body, plan.write);
+	const legacy = legacyBodyRefusal("spec_write", issue.body, n);
+	if (legacy) return toolResult(legacy, { number: n }, true);
+	const written = applyWrite(issue.body, plan.write);
+	const body = plan.write.section === "Capabilities" ? withAffectedSpecs(written, repoUrlOf(issue.url)) : written;
+	const broken = postconditionFailure(issue.body, written, plan.write) ?? affectedSpecsFailure(written, body);
 	if (broken) return toolResult(`spec_write refused: ${broken}; nothing was written.`, { number: n }, true);
+	if (body === issue.body) return toolResult(`${p.section} of #${n} is unchanged.`, { number: n });
 	const result = await w.forge.updateIssueBody(n, body, issue.version);
 	if (result.status === "conflict") {
 		const changed = result.changed.join(", ") || "unknown fields";
@@ -41,7 +47,7 @@ export function registerSpecWrite(pi: ExtensionAPI): void {
 		name: "spec_write",
 		label: "Write change section",
 		description:
-			"Write the Capabilities or Product impact line, or the Proposal or Design section, of the current change issue. Capabilities reads `new [a, b], modified [c]` with kebab-case names; Proposal and Design are non-empty and contain no `## ` heading. Units belongs to plan_units.",
+			"Write the Capabilities or Product impact line, or the Why, What changes, Out of scope or Design section, of the current change issue; ## Affected specs is rendered from Capabilities. Capabilities reads `new [a, b], modified [c]` with kebab-case names; the sections are non-empty (Out of scope may be —) and contain no `## ` heading. Units belong to plan_units, questions to spec_question.",
 		// Plain JSON-schema literal; cast avoids a typebox dependency.
 		parameters: {
 			type: "object",

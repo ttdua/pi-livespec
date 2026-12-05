@@ -102,3 +102,15 @@ describe("sections: fix round 1", () => {
 		expect(out).toBe("Base: x\r\n\r\n## Proposal\r\nN1\r\nN2\r\n\r\n## Questions\r\nQ\r\n");
 	});
 });
+
+describe("sections of the what-and-why body", () => {
+	it("creates What changes after Why and before Design", () => {
+		const src = "Base: x\n\n## Why\nW.\n\n## Design\nD.\n";
+		expect(replaceSection(src, "What changes", "P.")).toBe("Base: x\n\n## Why\nW.\n\n## What changes\nP.\n\n## Design\nD.\n");
+	});
+
+	it("setHeaderLine adds a line above the status region", () => {
+		const src = "Depends: —\n<!-- livespec:status -->\n> n\n<!-- /livespec:status -->\n\n## Why\n";
+		expect(setHeaderLine(src, "Branch", "b")).toBe("Depends: —\nBranch: b\n<!-- livespec:status -->\n> n\n<!-- /livespec:status -->\n\n## Why\n");
+	});
+});

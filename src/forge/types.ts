@@ -123,6 +123,8 @@ export type WriteResult<T extends { version: Version }> =
  */
 export interface Forge {
 	readonly kind: ForgeKind;
+	/** Whether the forge renders GitHub-style alerts (`> [!NOTE]`); false when unknown. */
+	supportsAlerts(): boolean;
 
 	whoami(): Promise<{ login: string }>;
 

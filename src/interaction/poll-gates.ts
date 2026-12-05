@@ -4,7 +4,7 @@
 
 import { gateQuietMinutes } from "../config.ts";
 import { namedGate } from "../engine/gates.ts";
-import { gateDigest } from "../engine/locks.ts";
+import { digestUnder } from "../engine/locks.ts";
 import { phaseFromLabels } from "../engine/snapshot.ts";
 import { parseGateComment } from "../forge/markers.ts";
 import type { Comment, Issue, Reaction } from "../forge/types.ts";
@@ -70,7 +70,7 @@ function phaseMoved(t: PollTarget, target: string, issue: Issue): string | undef
 async function headMoved(t: PollTarget, record: RequestRecord, issue: Issue): Promise<string | undefined> {
 	const head = await t.session.git.head();
 	if (head !== record.head_sha) return `HEAD moved from ${record.head_sha.slice(0, HEAD7)} to ${head.slice(0, HEAD7)} since the request`;
-	if (record.gate_digest !== undefined && gateDigest(issue.body) !== record.gate_digest) return "the issue changed since the request";
+	if (record.gate_digest !== undefined && digestUnder(record, issue.body) !== record.gate_digest) return "the issue changed since the request";
 	return undefined;
 }
 

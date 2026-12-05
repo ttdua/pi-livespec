@@ -51,7 +51,7 @@ The in-session adapter SHALL be available only when `ctx.hasUI` is true. When th
 
 #### Scenario: Answer later in session
 - **WHEN** `spec_question` runs with the chain `[in-session, forge]` and the human chooses "answer later"
-- **THEN** the question line shows `(non-blocking)` and a forge request with mode `async` is posted
+- **THEN** the question's latest `question-open` entry has class `non-blocking` and a forge request with mode `async` is posted
 
 #### Scenario: Question candidate picked in session
 - **WHEN** `spec_question` sends Q2 with candidates `per-user limits` and `per-IP limits` through the `select` path, and the human picks `per-user limits`
@@ -151,16 +151,16 @@ The question class is not a human choice: `/livespec class` and the `--class` fl
 - **THEN** Q2 stays open, its request stays pending, and the card warns that the comment could not be parsed
 
 #### Scenario: Class command applied once
-- **WHEN** a writer comments `/livespec class Q2 non-blocking` while Q2 is `(blocking)` and its request is pending, and a poll runs
-- **THEN** Q2 stays `(blocking)`, no `class` comment is written, and the card warns that the comment could not be parsed
+- **WHEN** a writer comments `/livespec class Q2 non-blocking` while Q2 is blocking and its request is pending, and a poll runs
+- **THEN** Q2 stays blocking, no `class` comment is written, and the card warns that the comment could not be parsed
 
 #### Scenario: Class command recorded across sessions
-- **WHEN** an own `class` comment written before this rule records `/livespec class Q2 non-blocking`, Q2 reads `(blocking)`, and a new session polls while Q2's request is pending
-- **THEN** Q2 stays `(blocking)`
+- **WHEN** an own `class` comment written before this rule records `/livespec class Q2 non-blocking`, Q2 is blocking, and a new session polls while Q2's request is pending
+- **THEN** Q2 stays blocking
 
 #### Scenario: Class command already matching
-- **WHEN** Q2 is `(non-blocking)` and a writer comments `/livespec class Q2 blocking`
-- **THEN** Q2 stays `(non-blocking)` and no `class` comment is written
+- **WHEN** Q2 is non-blocking and a writer comments `/livespec class Q2 blocking`
+- **THEN** Q2 stays non-blocking and no `class` comment is written
 
 #### Scenario: Class rewrite conflict retried
 - **WHEN** a writer comments `/livespec class Q2 non-blocking` and the next poll runs

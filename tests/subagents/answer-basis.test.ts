@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { MarkedComment } from "../../src/forge/markers.ts";
 import { basisFacts } from "../../src/subagents/answer-basis.ts";
 import { stateFor } from "../helpers/change-state.ts";
+import { ledgerFixtureChange } from "../helpers/ledger-change.ts";
 
 let seq = 0;
 const marked = (kind: string, id: string, data: unknown): MarkedComment => ({ source: "forge", ref: `c${++seq}`, kind, id, author: "bot", data });
@@ -22,6 +23,12 @@ describe("basisFacts", () => {
 		const facts = basisFacts(stateFor("build"));
 		expect(facts.unitFiles("U3")).toEqual(["src/middleware/ratelimit.ts", "test/ratelimit.test.ts"]);
 		expect(facts.unitFiles("U9")).toBeUndefined();
+	});
+
+	it("reads unitFiles and answeredQuestions from a body with no ## Units (ledger units and questions)", () => {
+		const facts = basisFacts(stateFor("build", { change: ledgerFixtureChange() }));
+		expect([...facts.answeredQuestions]).toEqual(["Q2"]);
+		expect(facts.unitFiles("U3")).toEqual(["src/middleware/ratelimit.ts", "test/ratelimit.test.ts"]);
 	});
 
 	it("approvedAmends maps an approved amendment's subject to its unit", () => {

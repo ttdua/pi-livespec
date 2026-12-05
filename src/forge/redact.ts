@@ -16,6 +16,10 @@ export class RedactingForge implements Forge {
 		this.kind = inner.kind;
 	}
 
+	supportsAlerts(): boolean {
+		return this.inner.supportsAlerts();
+	}
+
 	whoami(): Promise<{ login: string }> {
 		return this.run(() => this.inner.whoami());
 	}

@@ -170,4 +170,4 @@ A remote wip branch that no longer exists, including one found gone after a reje
 
 #### Scenario: Finished unit regresses
 - **WHEN** U1 was finished before the park and its `Verify` is red after the integration merge
-- **THEN** U1 is unticked and stale, and the next step asks for `unit_amend U1`
+- **THEN** a `unit-done` entry with `done: false` is appended for U1, and U1 is stale, and the next step asks for `unit_amend U1`

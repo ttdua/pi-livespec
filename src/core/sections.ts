@@ -1,8 +1,10 @@
 import { type Eol, type Line, joinLines, splitLines } from "./lines.ts";
 
-/** Canonical H2 order of a change body. */
-const CANONICAL_ORDER = ["Proposal", "Design", "Questions", "Units", "Durable docs"];
+/** Canonical H2 order of a change body; `Proposal`, `Questions` and `Units` are legacy. */
+const CANONICAL_ORDER = ["Why", "Proposal", "What changes", "Out of scope", "Affected specs", "Design", "Questions", "Units", "Changelog", "Durable docs"];
 const H2 = /^## /;
+export const STATUS_OPEN = "<!-- livespec:status -->";
+export const STATUS_CLOSE = "<!-- /livespec:status -->";
 const DEFAULT_EOL: Eol = "\n";
 
 type Span = { start: number; end: number };
@@ -17,7 +19,9 @@ function eolOf(lines: Line[]): "\n" | "\r\n" {
 
 /** Section span: `start` is the heading line, `end` is exclusive (next H2 or end of body). */
 function findSection(lines: Line[], name: string): Span | undefined {
-	const start = lines.findIndex((l) => l.text === `## ${name}`);
+	const at = (n: string) => lines.findIndex((l) => l.text === `## ${n}`);
+	// The phase output `Proposal` is the `## What changes` section of a new body; a legacy `## Proposal` wins when present.
+	const start = name === "Proposal" && at("Proposal") === -1 ? at("What changes") : at(name);
 	if (start === -1) return undefined;
 	let end = start + 1;
 	while (end < lines.length && !H2.test(lines[end]!.text)) end++;
@@ -97,9 +101,20 @@ export function setHeaderLine(body: string, key: string, value: string): string 
 		const old = lines[idx]!;
 		return joinLines([...lines.slice(0, idx), { text, eol: old.eol }, ...lines.slice(idx + 1)]);
 	}
-	let at = headerEnd;
+	const region = statusRegionOf(lines);
+	let at = region ? region.start : headerEnd;
 	while (at > 0 && lines[at - 1]!.text.trim() === "") at--;
 	const head = lines.slice(0, at);
 	ensureTerminated(head, eol);
 	return joinLines([...head, { text, eol }, ...lines.slice(at)]);
+}
+
+/** Marker line indices of the region in the header (before the first `##`), or undefined. */
+export function statusRegionOf(lines: Line[]): { start: number; end: number } | undefined {
+	const h2 = lines.findIndex((l) => H2.test(l.text));
+	const header = h2 === -1 ? lines.length : h2;
+	const start = lines.findIndex((l, i) => i < header && l.text === STATUS_OPEN);
+	if (start === -1) return undefined;
+	const end = lines.findIndex((l, i) => i > start && i < header && l.text === STATUS_CLOSE);
+	return end === -1 ? undefined : { start, end };
 }

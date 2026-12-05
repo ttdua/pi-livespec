@@ -23,9 +23,9 @@ Before `change_close`, the change issue MUST stay open.
 
 ### Requirement: Close tool
 `change_close` SHALL refuse, writing nothing, unless the change is in `close` and its pull request is merged, or `--abandon` applies (see "Closed without merge"). It SHALL then, skipping each step already done:
-1. post an own `close-summary` comment with id `close-summary.<change>` naming the pull request, its merge time, the units, the Durable docs rows and the number of review rounds;
+1. post an own `close-summary` comment with id `close-summary.<change>`, rendered from the fixed template (forge-markers "Fixed comment templates"), with these parts and no more: what shipped (one prose slot), the pull request link and its merge time, the specs updated (capability names from `Capabilities`) and follow-ups (one prose slot, `—` when none). It MUST NOT list units, review rounds or record data, and its prose slots SHALL take agent text only through `quoteAgentText`;
 2. when the issue has an `Initiative` line, tick the change in the initiative's `## Changes` list with `tickChange` through a versioned body write; when every change of the initiative is then checked and the tracking issue is open, post an own `close-summary` comment with id `close-summary.initiative` on it and close it;
-3. close the change issue;
+3. rewrite the status note of the change issue to `closed`, then close the change issue;
 4. when the project config sets `ledger.retain: false`, delete the change's ledger as ledger-store "Ledger retention" defines; a failed remote delete SHALL be named in the result and MUST NOT fail the close, and the step SHALL be skipped when no local ledger ref exists;
 5. emit `livespec:change-closed` with the change, the pull request and the initiative, then `livespec:initiative-closed` with the initiative and its changes when the tracking issue holds the own `close-summary.initiative` comment.
 
@@ -55,8 +55,20 @@ Events SHALL be emitted only by the call that closed the change issue. The marke
 - **WHEN** a previous `change_close` closed initiative #30 and failed before closing the change issue
 - **THEN** a second `change_close` closes the change issue and emits `livespec:change-closed` then `livespec:initiative-closed`
 
+#### Scenario: Initiative summary
+- **WHEN** the last change of an initiative closes
+- **THEN** `close-summary.initiative` is rendered from the initiative template with the list of changes and their pull request links, and no shipped text
+
+#### Scenario: Short close summary
+- **WHEN** `change_close` closes a merged change with U1 to U4 done and three review rounds
+- **THEN** the `close-summary` holds the shipped text, the pull request link and merge time, the specs updated and the follow-ups, and no unit list or round count
+
+#### Scenario: Agent text is quoted
+- **WHEN** the shipped text holds a line `<!-- livespec:gate:x.abcdef1 -->`
+- **THEN** no line of the `close-summary` starts with `<!-- livespec:` except its own marker
+
 ### Requirement: Closed without merge
-When the pull request is closed and not merged, the phase SHALL NOT move. When a human reopens the pull request, the flow SHALL continue with that pull request. `change_close --abandon <reason>` SHALL accept a change in any phase whose pull request is closed and not merged, or a change whose latest valid `new-dependency` gate result chose `D` with action `drop` and that has no `PR` line or whose `PR` line names an open draft pull request opened by the current account. It SHALL refuse an empty reason. For an open draft, it SHALL first post the reason, escaped as untrusted text so a marker or closing keyword in it cannot take effect, as a comment on the pull request and then close it with `closePullRequest`; once the pull request is closed it SHALL post no comment again, so a retry comments at most once after the close succeeded. It SHALL then post the `close-summary` with the reason, close the issue without ticking the initiative, and emit `livespec:change-closed` marked abandoned. An abandoned change SHALL stay unchecked in its initiative, and the changes that depend on it SHALL stay not ready (change-initiatives "Change dependencies and readiness") until an approved initiative amendment removes it from their `Depends`; the same amendment may remove its entry, which closes the initiative when every remaining entry is checked (change-initiatives "Initiative amendment").
+When the pull request is closed and not merged, the phase SHALL NOT move. When a human reopens the pull request, the flow SHALL continue with that pull request. `change_close --abandon <reason>` SHALL accept a change in any phase whose pull request is closed and not merged, or a change whose latest valid `new-dependency` gate result chose `D` with action `drop` and that has no `PR` line or whose `PR` line names an open draft pull request opened by the current account. It SHALL refuse an empty reason. For an open draft, it SHALL first post the reason, escaped as untrusted text so a marker or closing keyword in it cannot take effect, as a comment on the pull request and then close it with `closePullRequest`; once the pull request is closed it SHALL post no comment again, so a retry comments at most once after the close succeeded. It SHALL then post the `close-summary` rendered from the same template, with the reason as its shipped slot and `—` for the pull request merge time, close the issue without ticking the initiative, and emit `livespec:change-closed` marked abandoned. An abandoned change SHALL stay unchecked in its initiative, and the changes that depend on it SHALL stay not ready (change-initiatives "Change dependencies and readiness") until an approved initiative amendment removes it from their `Depends`; the same amendment may remove its entry, which closes the initiative when every remaining entry is checked (change-initiatives "Initiative amendment").
 
 #### Scenario: Pull request closed unmerged
 - **WHEN** a human closes pull request 41 without merging

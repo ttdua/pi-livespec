@@ -1,3 +1,4 @@
+import { ledgerChange, seedChange } from "../helpers/legacy-to-ledger.ts";
 import { BRIEFING, validBriefing, WAIVE_BRIEFING } from "../helpers/briefing.ts";
 import { HUMAN_PLAN_FLOW } from "../helpers/flow.ts";
 import { approveGateByReaction, gateTitle, latestGateRequest } from "../helpers/approve-gate.ts";
@@ -81,15 +82,18 @@ async function change(phase: string, o: Opts = {}): Promise<Gate> {
 	await writeIn(h.root, "specs/rate-limit/spec.md", SPEC);
 	commitAll(h.root, "spec");
 	const body = (o.edit ?? ((b: string) => b))(resumeBody(base));
-	const n = await h.world.seedIssue({ title: "per-ip-cap", body, labels: labels(phase) });
+	const n = await seedChange(h, { title: "per-ip-cap", body, labels: labels(phase) });
 	if (phase === "ship") await h.world.postComment(n, BOT_LOGIN, reviewedAtHead(h.git("rev-parse", "HEAD")));
 	await h.session.refresh();
 	return { ...h, n };
 }
 
+/** The own `question` result the seed posts for an answered fixture question. */
+const isSeededAnswer = (body: string): boolean => /^<!-- livespec:question:Q\d+\.question-Q\d+\.seed /.test(body);
+
 /** Rule decision records for every unit, so `unit-classification` passes at the plan gate. */
 async function seedClassification(h: Gate): Promise<void> {
-	for (const u of parseChange(await h.world.bodyOf(h.n)).units) {
+	for (const u of (await ledgerChange(h, h.n)).units) {
 		const digest = unitDigest(u);
 		await appendSeed(h, decisionComment({ point: "tags", subject: u.id, digest, source: "rule", outcome: u.tags, reason: "rule" }));
 		await appendSeed(h, decisionComment({ point: "difficulty", subject: u.id, digest, source: "rule", outcome: u.difficulty, reason: "rule" }));
@@ -190,6 +194,8 @@ describe("spec_gate", () => {
 		expect(gate[0]?.id).toMatch(/^shape\.self-[0-9a-z]+$/);
 		expect(gateData(gate[0])).toMatchObject({ phase: "shape", outcome: "approved", by: "livespec", adapter: "livespec", head_sha: h.git("rev-parse", "HEAD"), waivers: [] });
 		expect(await phaseLabels(h)).toEqual(["livespec:phase/define"]);
+		// The phase change refreshes the status note.
+		expect(await h.world.bodyOf(h.n)).toMatch(/<!-- livespec:status -->[\s\S]*\*\*Phase:\*\* define[\s\S]*<!-- \/livespec:status -->/);
 	});
 
 	test("Self gate appends only a gate-result and posts no comment", async () => {
@@ -351,7 +357,7 @@ describe("spec_gate", () => {
 		const out = await h.call("spec_gate", { target: "define", briefing: BRIEFING });
 		expect(out.isError, textOf(out)).toBe(false);
 		expect(textOf(out)).toContain("pending on the forge");
-		expect((await h.world.forge.listComments(h.n)).map((c) => c.id)).toEqual([(await latestGateRequest(h, "define")).comment]);
+		expect((await h.world.forge.listComments(h.n)).filter((c) => !isSeededAnswer(c.body)).map((c) => c.id)).toEqual([(await latestGateRequest(h, "define")).comment]);
 	});
 
 	test("Waive at the gate", async () => {
@@ -369,7 +375,7 @@ describe("spec_gate", () => {
 	test("Over the unit limit", async () => {
 		const h = await change("plan", { config: FORGE_CHAIN, edit: nineUnits, files: HUMAN_PLAN_FLOW });
 		await seedClassification(h);
-		expect(parseChange(await h.world.bodyOf(h.n)).units).toHaveLength(9);
+		expect((await ledgerChange(h, h.n)).units).toHaveLength(9);
 		await h.call("spec_gate", { target: "plan", briefing: WAIVE_BRIEFING });
 		const request = (await ofKind(h, "request"))[0];
 		expect(request?.data).toMatchObject({ options: [{ id: "waive" }], snapshot: { failingWaivable: ["size-limits"] } });
@@ -462,7 +468,7 @@ describe("spec_gate", () => {
 		await seedClassification(h);
 		h.session.activeTree = "/home/u/.pi/livespec/agent-skills/trees/0123abc";
 		await h.call("spec_gate", { target: "plan", briefing: BRIEFING });
-		const units = parseChange(await h.world.bodyOf(h.n)).units;
+		const units = (await ledgerChange(h, h.n)).units;
 		const gate = gateData((await ofKind(h, "gate"))[0]);
 		expect(gate.locked).toEqual(Object.fromEntries(units.map((u) => [u.id, unitDigest(u)])));
 		expect(gate.agent_skills).toBe("0123abc");
@@ -581,7 +587,7 @@ describe("spec_gate", () => {
 		expect(out.isError).toBe(true);
 		expect(textOf(out)).toContain("Q1");
 		expect(h.ctx.ui.select).not.toHaveBeenCalled();
-		expect(await h.world.forge.listComments(h.n)).toEqual([]);
+		expect((await h.world.forge.listComments(h.n)).filter((c) => !isSeededAnswer(c.body))).toEqual([]);
 	});
 
 	test("Dismissed stuck answer keeps the cap", async () => {
@@ -644,7 +650,7 @@ describe("spec_gate gate-only checks", () => {
 
 describe("plan gate requirement record", () => {
 	const atHead = async (h: Gate) => {
-		const scope = requirementScope(parseChange(await h.world.bodyOf(h.n)));
+		const scope = requirementScope(await ledgerChange(h, h.n));
 		return { requirements: await requirementDigests(h.session.git, h.git("rev-parse", "HEAD"), scope), scope };
 	};
 	const snapshotOfRequest = async (h: Gate) => ((await ofKind(h, "request"))[0]?.data as { snapshot: Record<string, unknown> }).snapshot;
@@ -679,7 +685,7 @@ describe("plan gate requirement record", () => {
 		);
 		await h.call("spec_gate", { target: "plan", briefing: BRIEFING });
 		const snapshot = await snapshotOfRequest(h);
-		expect(snapshot.requirement_scope).toEqual(requirementScope(parseChange(edited)));
+		expect(snapshot.requirement_scope).toEqual(requirementScope({ ...parseChange(edited), units: (await ledgerChange(h, h.n)).units }));
 		expect(snapshot.requirement_scope).toContain("quota");
 	});
 
@@ -862,9 +868,9 @@ describe("named gates with a proposer", () => {
 
 describe("gateRequest overridable.current", () => {
 	const units = [
-		{ id: "U1", difficulty: "high", tags: ["security"] },
-		{ id: "U2", difficulty: "odd" },
-		{ id: "U3" },
+		{ id: "U1", difficulty: "high", tags: ["security"], raw: {} },
+		{ id: "U2", difficulty: "odd", raw: {} },
+		{ id: "U3", raw: {} },
 	];
 	const state = { git: { head: "abc" }, phase: { kind: "ok", id: "plan" }, issue: { number: 7 }, change: { units } } as unknown as ChangeState;
 	const plan: GatePlan = { mode: "human", isPhase: true, failingWaivable: [], options: [] };
@@ -932,10 +938,10 @@ describe("self gate escalation", () => {
 		expect(decision).toHaveLength(1);
 		expect(decision[0]?.data).toMatchObject({ point: "gate-escalation", subject: "plan", source: "rule", outcome: "self", reason: "no trigger", facts: { phase: "plan", head_sha: h.git("rev-parse", "HEAD"), failing_waivable: [], advisory_review: "clean" } });
 		const gate = gateData((await ofKind(h, "gate"))[0]);
-		const units = parseChange(await h.world.bodyOf(h.n)).units;
+		const units = (await ledgerChange(h, h.n)).units;
 		expect(gate).toMatchObject({ phase: "plan", outcome: "approved", by: "livespec" });
 		expect(gate.locked).toEqual(Object.fromEntries(units.map((u) => [u.id, unitDigest(u)])));
-		expect(gate.requirement_scope).toEqual(requirementScope(parseChange(await h.world.bodyOf(h.n))));
+		expect(gate.requirement_scope).toEqual(requirementScope(await ledgerChange(h, h.n)));
 		expect(await ofKind(h, "request")).toEqual([]);
 		expect(await phaseLabels(h)).toEqual(["livespec:phase/build"]);
 	});

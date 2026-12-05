@@ -41,7 +41,7 @@ phases:
     outputs: [issue#Capabilities, issue#Proposal, specs-diff]
     redirects:
       - "Write requirements into specs/<capability>/spec.md, never SPEC.md"
-      - "Proposal and design go to the change issue via livespec tools, never a local file"
+      - "What changes and design go to the change issue via livespec tools, never a local file"
     checks: [spec-format, capabilities-match-diff, product-impact, glossary-terms, behavior-change]   # named checks over LS-02 validators
     gate: human
     subagents:

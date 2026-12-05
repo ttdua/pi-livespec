@@ -131,7 +131,7 @@ Before the refusals above, `change_ship` SHALL first poll pull request feedback 
 - **with a `PR` line**: write the rendered body and status comment (pull-request-surface "Pull request rendering on push"), make the pull request ready with `markReady` when it is a draft, and request a review from each login of the project config `ship.reviewers` other than the current login. It MUST NOT open another pull request. A failed reviewer request SHALL be named in the tool result and MUST NOT fail the ship;
 - **without a `PR` line** (a change that reached `ship` before draft pull requests existed): open exactly one pull request, not a draft, from the change branch to the integration branch, with the rendered body, and write `PR: #<n>` in the ownership lines. An open pull request the current account opened with `Refs #<change>` SHALL be adopted instead of opening a second one, and made ready when it is a draft. Reviewers SHALL be requested as above, and the status comment posted.
 
-The pull request body SHALL be the one pull-request-surface "Pull request body" defines, and MUST NOT hold a closing keyword (`close`, `fix` or `resolve` in any form) followed by an issue reference; such a phrase taken from the Proposal SHALL be rewritten to `Refs #<n>`. After that, `change_ship` SHALL post an own `ship` record with id `ship.<pr>.<pushed head>`, holding the pull request, the pushed head and the confirmation items the ship gate showed. The marker kind `ship` SHALL be registered.
+The pull request body SHALL be the one pull-request-surface "Pull request body" defines, and MUST NOT hold a closing keyword (`close`, `fix` or `resolve` in any form) followed by an issue reference; such a phrase taken from `## What changes` SHALL be rewritten to `Refs #<n>`. After that, `change_ship` SHALL post an own `ship` record with id `ship.<pr>.<pushed head>`, holding the pull request, the pushed head and the confirmation items the ship gate showed. The marker kind `ship` SHALL be registered.
 
 #### Scenario: One pull request
 - **WHEN** every refusal condition is false, the issue has no `PR` line and `change_ship` runs
@@ -178,7 +178,7 @@ The pull request body SHALL be the one pull-request-surface "Pull request body" 
 - **THEN** `change_ship` does not count the reply as new input and promotes the pull request
 
 #### Scenario: Closing keyword in the Proposal
-- **WHEN** the Proposal's first paragraph says "Closes #12"
+- **WHEN** the first paragraph of `## What changes` says "Closes #12"
 - **THEN** the pull request body says "Refs #12" and holds no closing keyword
 
 #### Scenario: Clean merge after the ship gate

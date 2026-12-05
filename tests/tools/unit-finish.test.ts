@@ -1,5 +1,4 @@
 import { existsSync, writeFileSync } from "node:fs";
-import { parseChange } from "../../src/core/change.ts";
 import { unitDigest } from "../../src/core/digest.ts";
 import { writeIn as writeFileSyncIn } from "../helpers/repo.ts";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -54,14 +53,18 @@ describe("unit-evidence", () => {
 		expect(await h.commentsOf("receipt")).toEqual([]);
 		expect(await h.commentsOf("unit-start")).toEqual([]);
 		expect(receipt?.data).toMatchObject({ unit: "U1", verify: "sh check.sh", pre: { sha: h.head, exit: 1 }, post: { sha: post, exit: 0 }, start: start?.ref });
-		const before = bodyBefore.split("\n");
-		const after = (await h.world.bodyOf(h.n)).split("\n");
-		expect(after).toHaveLength(before.length);
-		const changed = before.flatMap((line, i) => (line === after[i] ? [] : [[line, after[i]]]));
-		expect(changed).toEqual([["- [ ] pending", "- [x] done"]]);
+		// The receipt first, then exactly one `unit-done` entry; the body only gains its status note.
+		const records = await h.marked();
+		const done = records.filter((m) => m.kind === "unit-done");
+		expect(done.map((m) => m.data)).toEqual([{ unit: "U1", done: true }]);
+		expect(records.indexOf(done[0]!)).toBeGreaterThan(records.indexOf(receipt!));
+		expect(h.dones).toEqual({ calls: 1, written: 1 });
+		const after = await h.world.bodyOf(h.n);
+		expect(after).not.toContain("## Units");
+		expect(after).toContain("1 of 2 units done");
+		expect(after.replace(/<!-- livespec:status -->[\s\S]*<!-- \/livespec:status -->\n/, "")).toBe(bodyBefore.replace(/<!-- livespec:status -->[\s\S]*<!-- \/livespec:status -->\n/, ""));
 		expect((await h.units())[0]?.done).toBe(true);
 		expect((await h.units())[1]?.done).toBe(false);
-		expect(h.writes.written).toBe(1);
 	});
 
 	test("Not green at post", async () => {
@@ -77,7 +80,7 @@ describe("unit-evidence", () => {
 		expect(state.change.units[0]?.done).toBe(false);
 		expect(Object.keys(state.evidence.started)).toEqual(["U1"]);
 		expect(state.counters["unit_attempts.U1"]).toBe(1);
-		expect(h.writes.calls).toBe(0);
+		expect(h.dones.calls).toBe(0);
 	});
 
 	test("Not started", async () => {
@@ -105,7 +108,7 @@ describe("unit-evidence", () => {
 	});
 
 	test("Receipted unit outside a per-unit phase", async () => {
-		const h = await started({ update: (call) => (call === 1 ? "throw" : undefined) });
+		const h = await started({ done: (call) => (call === 1 ? "throw" : undefined) });
 		await h.commit({ "src/u1.ts": "x\n" });
 		await expect(h.finish("U1")).rejects.toThrow("transport failed");
 		await movePhase(h, "plan");
@@ -129,14 +132,14 @@ describe("unit-evidence", () => {
 		expect(textOf(out)).toContain("not in a per: unit phase (phase define)");
 		expect(await h.ofKind("receipt")).toHaveLength(1);
 		expect((await h.units())[0]?.done).toBe(false);
-		expect(h.writes.written).toBe(0);
+		expect(h.dones.written).toBe(0);
 		expect((await h.ofKind("decision")).filter((m) => m.id === "progress.U1")).toEqual([]);
 		await h.session.refresh();
 		expect(cardState(h).state.counters["unit_attempts.U1"]).toBeUndefined();
 	});
 
 	test("Crash between receipt and tick", async () => {
-		const h = await started({ update: (call) => (call === 1 ? "throw" : undefined) });
+		const h = await started({ done: (call) => (call === 1 ? "throw" : undefined) });
 		await h.commit({ "src/u1.ts": "x\n" });
 		await expect(h.finish("U1")).rejects.toThrow("transport failed");
 		expect(await h.ofKind("receipt")).toHaveLength(1);
@@ -149,7 +152,8 @@ describe("unit-evidence", () => {
 		expect(out.isError, textOf(out)).toBeFalsy();
 		expect(h.runs()).toBe(runs);
 		expect(await h.ofKind("receipt")).toHaveLength(1);
-		expect(h.writes.written).toBe(1);
+		expect(h.dones).toEqual({ calls: 2, written: 1 });
+		expect((await h.ofKind("unit-done")).map((m) => m.data)).toEqual([{ unit: "U1", done: true }]);
 		expect((await h.units())[0]?.done).toBe(true);
 		// The result and the card are already up to date: no manual refresh.
 		const after = cardState(h);
@@ -160,8 +164,8 @@ describe("unit-evidence", () => {
 
 	test("Digest changed since start", async () => {
 		const h = await started();
-		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace("Verify: `sh check.sh`", "Verify: `sh check.sh --strict`"));
-		await h.session.refresh();
+		const u1 = (await h.units())[0]!;
+		await h.seed("unit-plan", "U1", { unit: "U1", title: u1.title, block: (u1.block ?? []).slice(1).map((l) => l.replace("Verify: `sh check.sh`", "Verify: `sh check.sh --strict`")) });
 		await h.commit({ "src/u1.ts": "x\n" });
 		await expectFinishRefusal(h, "U1", ["unit_amend"]);
 	});
@@ -197,7 +201,7 @@ describe("unit-evidence", () => {
 		const finishOut = await h.finish("U1");
 		expect(finishOut.isError).toBe(true);
 		for (const out of [startOut, finishOut]) expect(textOf(out)).not.toContain("s3cr3t");
-		const comments = await h.marked();
+		const comments = (await h.marked()).filter((m) => m.kind !== "unit-plan");
 		expect(comments.map((m) => m.kind)).toEqual(["gate", "unit-start", "decision"]);
 		for (const m of comments) expect(JSON.stringify(m.data)).not.toContain("s3cr3t");
 		expect(dataOf<Progress>(comments[2]).facts?.output_tail).toContain("token=***");
@@ -362,19 +366,43 @@ describe("Review Focus 4", () => {
 		await h.commit({ "src/u1.ts": "x\n" });
 		const outs = await Promise.all([h.finish("U1"), h.finish("U1")]);
 		expect(await h.ofKind("receipt")).toHaveLength(1);
-		expect(h.writes.written).toBe(1);
+		expect(h.dones.written).toBe(1);
 		expect(outs[0]?.isError, textOf(outs[0]!)).toBeFalsy();
 		expect(textOf(outs[1]!)).toContain("nothing to finish");
 	});
 
-	test("tick conflict re-reads once", async () => {
-		const h = await started({ update: (call) => (call === 1 ? "conflict" : undefined) });
+	/** Runs `before` once, right before the session's first `unit-done` append: after the tool read the ledger. */
+	function beforeFirstDone(h: Awaited<ReturnType<typeof started>>, before: () => Promise<void>): void {
+		const append = h.session.ledger.append.bind(h.session.ledger);
+		let ran = false;
+		h.session.ledger.append = async (n, input) => {
+			if (input.kind === "unit-done" && !ran) {
+				ran = true;
+				await before();
+			}
+			return append(n, input);
+		};
+	}
+
+	test("a unit-done another writer appended first is not appended again", async () => {
+		const h = await started();
 		await h.commit({ "src/u1.ts": "x\n" });
+		beforeFirstDone(h, () => h.seed("unit-done", "U1", { unit: "U1", done: true }));
 		const out = await h.finish("U1");
 		expect(out.isError, textOf(out)).toBeFalsy();
-		expect(h.writes).toEqual({ calls: 2, written: 1 });
+		expect((await h.ofKind("unit-done")).map((m) => m.data)).toEqual([{ unit: "U1", done: true }]);
+	});
+
+	test("a unit dropped between Verify and the append gets no unit-done", async () => {
+		const h = await started();
+		const u1 = (await h.units())[0]!;
+		await h.commit({ "src/u1.ts": "x\n" });
+		beforeFirstDone(h, () => h.seed("unit-plan", "U1", { unit: "U1", title: u1.title, block: (u1.block ?? []).slice(1), dropped: true }));
+		const out = await h.finish("U1");
+		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain("dropped or amended");
+		expect(await h.ofKind("unit-done")).toEqual([]);
 		expect(await h.ofKind("receipt")).toHaveLength(1);
-		expect((await h.units())[0]?.done).toBe(true);
 	});
 });
 
@@ -414,7 +442,7 @@ describe("Review Focus 5", () => {
 		expect(existsSync(temp)).toBe(false);
 		const out = await call;
 		expect(out.isError).toBe(true);
-		const kinds = (await h.marked()).map((m) => m.kind);
+		const kinds = (await h.marked()).map((m) => m.kind).filter((k) => k !== "unit-plan");
 		expect(kinds).toEqual(["gate", "unit-start"]);
 	});
 
@@ -449,7 +477,7 @@ describe("fix round 1", () => {
 		writeFileSync(`${h.log}.release`, "");
 		const outs = await Promise.all([first, second]);
 		expect(await h.ofKind("receipt")).toHaveLength(1);
-		expect(h.writes.written).toBe(1);
+		expect(h.dones.written).toBe(1);
 		expect(outs[0]?.isError, textOf(outs[0]!)).toBeFalsy();
 		expect(textOf(outs[1]!)).toContain("nothing to finish");
 	});
@@ -471,7 +499,7 @@ describe("fix round 1", () => {
 	});
 
 	test("I3: unit_finish aborted while reconciling writes nothing", async () => {
-		const h = await started({ update: (call) => (call === 1 ? "throw" : undefined) });
+		const h = await started({ done: (call) => (call === 1 ? "throw" : undefined) });
 		await h.commit({ "src/u1.ts": "x\n" });
 		await expect(h.finish("U1")).rejects.toThrow("transport failed");
 		// Hold the tick's read of the issue: the first read after the run environment (aliases) is built.
@@ -500,39 +528,23 @@ describe("fix round 1", () => {
 		const out = await call;
 		expect(out.isError).toBe(true);
 		expect(textOf(out)).toContain("aborted");
-		expect(h.writes.calls).toBe(1);
+		expect(h.dones.calls).toBe(1);
 		expect((await h.units())[0]?.done).toBe(false);
 	});
 
-	describe("I4: a conflicting tick re-reads a body it cannot tick", () => {
-		test.each([
-			["the unit removed", (body: string) => body.replace(/### U1 — [\s\S]*?- \[ \] pending\n/, "")],
-			["its status malformed", (body: string) => body.replace("- [ ] pending", "- [ ] maybe")],
-			["its status line removed", (body: string) => body.replace("Verify: `sh check.sh`\n- [ ] pending", "Verify: `sh check.sh`")],
-		])("%s", async (_name, edit) => {
-			// The edit lands inside the conflicting write, so only the tick's re-read sees it.
-			let onConflict = (): void => undefined;
-			const h = await started({
-				update: (call) => {
-					if (call !== 1) return undefined;
-					onConflict();
-					return "conflict";
-				},
-			});
-			await h.commit({ "src/u1.ts": "x\n" });
-			const body = await h.world.bodyOf(h.n);
-			expect(edit(body)).not.toBe(body);
-			onConflict = () => void h.world.editBodyBehindBack(h.n, edit(body));
-			const out = await h.finish("U1").then(
-				(o) => ({ ok: !o.isError, text: textOf(o) }),
-				(error: unknown) => ({ ok: false, text: String(error) }),
-			);
-			expect(out.ok, out.text).toBe(false);
-			expect(out.text).not.toContain("ticked done");
-			expect(h.writes.written).toBe(0);
-		});
-	});
 
+});
+
+describe("legacy body", () => {
+	test("Write on a legacy body", async () => {
+		const h = await unitHarness({ units: [U1], scripts: SCRIPTS, legacy: true });
+		const before = (await h.marked()).length;
+		const out = await h.finish("U1");
+		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain("/livespec migrate-comments");
+		expect(await h.marked()).toHaveLength(before);
+		expect(h.runs()).toBe(0);
+	});
 });
 
 describe("rebuild marker", () => {
@@ -542,6 +554,7 @@ describe("rebuild marker", () => {
 	test("Rebuild is not re-ticked", async () => {
 		const h = await unitHarness({ units: [U1, PASS], scripts });
 		await seedRebuild(h, "U2");
+		await h.seed("unit-done", "U2", { unit: "U2", done: false });
 		const { state, step } = cardState(h);
 		expect(state.evidence.untickedReceipts).toEqual([]);
 		expect(step.next).toContain("unit_start U2");
@@ -641,7 +654,7 @@ describe("unit commit trailer", () => {
 	test("Unit started before the upgrade", async () => {
 		const h = await unitHarness({ units: [U1], scripts: SCRIPTS });
 		const head = h.head;
-		await h.seed("unit-start", "U1.old", { unit: "U1", digest: unitDigest(parseChange(await h.world.bodyOf(h.n)).units[0] as never), verify: "sh check.sh", pre: { sha: head, exit: 1, verdict: "red", output: "" } });
+		await h.seed("unit-start", "U1.old", { unit: "U1", digest: unitDigest((await h.units())[0] as never), verify: "sh check.sh", pre: { sha: head, exit: 1, verdict: "red", output: "" } });
 		const bare = await h.commit({ "src/u1.ts": "x\n" }, "work", null);
 		const out = await h.finish("U1");
 		expect(out.isError, textOf(out)).toBeFalsy();

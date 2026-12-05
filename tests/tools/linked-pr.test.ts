@@ -288,6 +288,29 @@ describe("I7 change_ship publish is resumable", () => {
 		expect(await h.world.forge.listComments(h.n).then((c) => c.filter((x) => x.body.includes("livespec:ship")))).toHaveLength(1);
 	});
 
+	test("a failed ready write reports a failed status write in the tool result", async () => {
+		const state = { on: true };
+		const base = failing("markReady", state);
+		const forge = (w: MemoryWorld): Forge => {
+			const inner = base(w);
+			return new Proxy(inner, {
+				get: (t, k) => {
+					const v = Reflect.get(t, k) as unknown;
+					if (k !== "updateIssueBody") return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+					return async (n: number, body: string, version: Parameters<Forge["updateIssueBody"]>[2]) => (body.includes("<!-- livespec:status -->") && state.on ? { status: "conflict", current: version, changed: ["body"] } : inner.updateIssueBody(n, body, version));
+				},
+			});
+		};
+		const { h } = await withPrLine({ draft: true, noShipGate: true, forge });
+		h.git("push", "-q", "origin", `HEAD:refs/heads/${branchOf(h)}`);
+		await approveShip(h, "a2");
+		const out = await h.call("change_ship");
+		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain("could not be made ready");
+		expect(textOf(out)).toContain("Warning:");
+		expect(textOf(out)).toContain("changed twice while its status note was written");
+	});
+
 	test("a failed ready write on a draft posts no ship record; the retry promotes", async () => {
 		const state = { on: true };
 		const { h, pr } = await withPrLine({ draft: true, noShipGate: true, forge: failing("markReady", state) });

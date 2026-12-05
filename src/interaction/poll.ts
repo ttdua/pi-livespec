@@ -6,6 +6,7 @@
 
 import type { Session } from "../hooks/session.ts";
 import { completeAnswer, finishApplying } from "./complete.ts";
+import { refreshStatusNote } from "../core/status-refresh.ts";
 import { commandRequests, matchCommands } from "./forge-match.ts";
 import { commandAuthors, readPermissions } from "./forge-permissions.ts";
 import { pollProseGates } from "./poll-gates.ts";
@@ -26,31 +27,35 @@ function pollTarget(session: Session): Target | undefined {
 	return { session, forge, pack: session.pack.pack, state: card.state };
 }
 
-async function finishAll(t: Target): Promise<void> {
+/** Finishes the requests left applying; true when one completed. */
+async function finishAll(t: Target): Promise<boolean> {
 	const fresh = await readFresh(t);
-	if (readRequests(fresh.marked).applying.length === 0) return;
+	if (readRequests(fresh.marked).applying.length === 0) return false;
 	const finished = await finishApplying(completionCtx(t, fresh));
 	for (const e of finished.errors) t.session.record(STEP, e);
+	return finished.finished.length > 0;
 }
 
-/** Matches commands to pending requests and completes each match; returns the ignored-command warnings. */
-async function answerPending(t: Target): Promise<string[]> {
+/** Matches commands to pending requests and completes each match; returns the ignored-command warnings and whether one completed. */
+async function answerPending(t: Target): Promise<{ warnings: string[]; completed: boolean }> {
 	const fresh = await readFresh(t);
 	const { comments, marked } = fresh;
 	const pending = readRequests(marked).pending;
-	if (pending.length === 0) return [];
+	if (pending.length === 0) return { warnings: [], completed: false };
 	const { perms, warnings } = await readPermissions(t.forge, commandAuthors(comments, commandRequests(pending, marked)));
 	const result = matchCommands(pending, comments, perms, { marked });
 	let current: Fresh = fresh;
+	let completed = false;
 	for (const match of result.matches) {
 		try {
 			await completeAnswer(completionCtx(t, current), match.request.data, match.answer);
+			completed = true;
 		} catch (error) {
 			t.session.record(STEP, error);
 		}
 		current = await readFresh(t);
 	}
-	return [...warnings, ...result.warnings];
+	return { warnings: [...warnings, ...result.warnings], completed };
 }
 
 /**
@@ -67,10 +72,15 @@ async function ledgerReady(t: Target): Promise<boolean> {
 
 async function pollChange(t: Target): Promise<void> {
 	if (!(await ledgerReady(t))) return;
-	await finishAll(t);
+	const finished = await finishAll(t);
 	const gateWarnings = await pollProseGates(t);
-	t.session.commandWarnings = [...gateWarnings, ...(await answerPending(t))];
+	const answered = await answerPending(t);
+	t.session.commandWarnings = [...gateWarnings, ...answered.warnings];
 	await t.session.comments?.invalidate(t.state.issue.number);
+	await t.session.refresh();
+	// A completed request (an amendment, a gate) may change what the status note shows; a failed note write is recorded only.
+	if (!finished && !answered.completed) return;
+	await refreshStatusNote(t.session, t.state.issue.number);
 	await t.session.refresh();
 }
 

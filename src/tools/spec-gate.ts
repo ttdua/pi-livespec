@@ -6,7 +6,8 @@
 // `nextStep` and applied by `Session.refresh`.
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { type Change, isDifficulty, parseChange } from "../core/change.ts";
+import { type Change, isDifficulty } from "../core/change.ts";
+import { readChange } from "../core/read-change.ts";
 import { unitDigest } from "../core/digest.ts";
 import { GATE_ESCALATION_POINT } from "../decide/rules/gate-escalation.ts";
 import { decide } from "../decide/seam.ts";
@@ -136,6 +137,7 @@ export function gateRequest(
 		failingWaivable: plan.failingWaivable,
 		...(input.payload.findings.length === 0 ? {} : { findings: input.payload.findings }),
 		...(input.drafts === undefined ? {} : { drafts: input.drafts }),
+		...(target === PLAN ? { units: unitDigests(state) } : {}),
 		...(input.requirements === undefined ? {} : { requirements: input.requirements.requirements, requirement_scope: input.requirements.scope }),
 	};
 	const subject: Subject = `gate:${target}`;
@@ -173,11 +175,12 @@ async function buildRequest(w: WriteContext, state: ChangeState, target: string,
 	const facts = await collectReviewFacts(w.session.git, state.change.header.base);
 	const issue = await w.forge.getIssue(state.issue.number);
 	const behaviorItems = target === "define" ? await changeBehaviorItems(w.session.cwd, w.session.git, state.change.header.base) : undefined;
-	const withLink: ReviewFacts = { ...facts, ...(issue.url === undefined ? {} : { issueUrl: issue.url }), ...(behaviorItems === undefined ? {} : { behaviorItems }) };
+	const entries = (await w.ledger.read(state.issue.number)).entries;
+	const withLink: ReviewFacts = { ...facts, entries, ...(issue.url === undefined ? {} : { issueUrl: issue.url }), ...(behaviorItems === undefined ? {} : { behaviorItems }) };
 	const payload = gatePayload(state, w.pack, target, withLink);
 	const summary = extras.summary === undefined ? payload.summary : `${payload.summary}\n\n${extras.summary}`;
 	// The scope comes from the body bound as `gate_digest`, not `state.change`, which may predate an edit.
-	const requirements = await planRecord(w, state, target, parseChange(issue.body));
+	const requirements = await planRecord(w, state, target, readChange(issue.body, entries, state.marked));
 	return gateRequest(state, w.pack, target, plan, { body: issue.body, payload: { ...payload, summary }, now: new Date(), drafts: extras.drafts, briefing: extras.briefing, requirements });
 }
 

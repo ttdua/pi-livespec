@@ -1,3 +1,4 @@
+import { seedChange } from "../helpers/legacy-to-ledger.ts";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
@@ -8,6 +9,8 @@ import type { AppendInput } from "../../src/ledger/entry.ts";
 import { createLedger } from "../../src/ledger/index.ts";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { parseChange } from "../../src/core/change.ts";
+import { readChange } from "../../src/core/read-change.ts";
+import type { LedgerEntry } from "../../src/ledger/entry.ts";
 import { unitDigest } from "../../src/core/digest.ts";
 import { filterMarked, type MarkedComment, writeMarked } from "../../src/forge/markers.ts";
 import type { Forge } from "../../src/forge/types.ts";
@@ -56,7 +59,7 @@ async function ownMarked(world: MemoryWorld, n: number): Promise<MarkedComment[]
 /** A tool harness on a build change with a pending stuck request; the session card is current. */
 async function stuckPending(forge?: (world: MemoryWorld) => Forge) {
 	const h = await toolHarness({ branch: CHANGE_BRANCH, ...(forge ? { forge } : {}) });
-	const n = await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
+	const n = await seedChange(h, { title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
 	await h.world.postComment(n, BOT_LOGIN, writeMarked("stuck", "S1", { where: "U3", tried: [], hypothesis: "h", options: STUCK_OPTIONS, recommended: "A" }));
 	const r = request("stuck", "stuck:S1", { id: "S1" }, "", h.head, 1, STUCK_OPTIONS);
 	await postRequest(h.world, n, r);
@@ -82,7 +85,7 @@ async function appendFromOtherClone(origin: string, n: number, input: AppendInpu
 /** A fresh clone on a build change with a pending `decide:tags.U3` request and a writer's choice; the card read no ledger yet. */
 async function decidePending() {
 	const h = await toolHarness({ branch: CHANGE_BRANCH });
-	const n = await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
+	const n = await seedChange(h, { title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
 	const r = request("stuck", "decide:tags.U3", { point: "tags", subject: "U3", facts: {} }, "", h.head, 1, STUCK_OPTIONS);
 	await postRequest(h.world, n, r);
 	await h.world.setPermission("alice", "write");
@@ -100,9 +103,8 @@ describe("pollApprovals", () => {
 		await writeIn(h.root, "specs/rate-limit/spec.md", SPEC);
 		commitAll(h.root, "spec");
 		const head = rev(h.root);
-		const body = resumeBody(base);
-		const n = await h.world.seedIssue({ title: "per-ip-cap", body, labels: DEFINE_LABELS });
-		const r = request("gate", "gate:define", { target: "define", failingWaivable: [] }, body, head, 1);
+		const n = await seedChange(h, { title: "per-ip-cap", body: resumeBody(base), labels: DEFINE_LABELS });
+		const r = request("gate", "gate:define", { target: "define", failingWaivable: [] }, await h.world.bodyOf(n), head, 1);
 		const ledger = createLedger(h.gitExec, h.root);
 		const state = { ...stateFor("define"), issue: { number: n, title: "per-ip-cap", labels: DEFINE_LABELS, state: "open" as const } };
 		const posted = await postGate(h.world.forge, ledger, state, { id: r.id, kind: "gate", subject: "gate:define", record: r, change: n, phase: "define", summary: r.summary, links: [], files: [], mode: "blocking", ...(r.briefing ? { briefing: r.briefing } : {}) });
@@ -153,7 +155,7 @@ describe("pollApprovals", () => {
 					},
 				}),
 		});
-		await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
+		await seedChange(h, { title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
 		await h.session.refresh();
 		const before = lists;
 		await pollApprovals(h.session);
@@ -192,7 +194,7 @@ describe("pollApprovals", () => {
 		const body = resumeBody(h.head)
 			.replace("- [x] Q1 (blocking)", "- [ ] Q1 (blocking)")
 			.replace("Verify: `npm test -- ratelimit`\n- [ ] pending", "Verify: `npm test -- ratelimit`\n- [x] done");
-		const n = await h.world.seedIssue({ title: "per-ip-cap", body, labels: BUILD_LABELS });
+		const n = await seedChange(h, { title: "per-ip-cap", body, labels: BUILD_LABELS });
 		const locked = Object.fromEntries(parseChange(body).units.map((u) => [u.id, unitDigest(u)]));
 		const gate = { phase: "plan", outcome: "approved", notes: "", by: "alice", at: "t", adapter: "in-session", head_sha: h.head, waivers: [], locked };
 		await h.world.postComment(n, BOT_LOGIN, writeMarked("gate", "plan.self-1", gate));
@@ -207,7 +209,7 @@ describe("pollApprovals", () => {
 		const marked = await ownMarked(h.world, n);
 		expect(marked.filter((m) => m.kind === "answer")).toHaveLength(1);
 		expect(marked.filter((m) => m.kind === "stale")).toHaveLength(0);
-		expect(marked.filter((m) => m.kind === "question")).toHaveLength(1);
+		expect(marked.filter((m) => m.kind === "question" && m.id.startsWith("Q1."))).toHaveLength(1);
 		if (h.session.card.kind !== "change") throw new Error("no change card");
 		expect(h.session.card.state.counters.change_iterations).toBe(0);
 	});
@@ -215,7 +217,7 @@ describe("pollApprovals", () => {
 	test("a --changes answer leaves the request pending and the card warns", async () => {
 		const h = await toolHarness({ branch: CHANGE_BRANCH });
 		const body = resumeBody(h.head).replace("- [x] Q1 (blocking)", "- [ ] Q1 (blocking)");
-		const n = await h.world.seedIssue({ title: "per-ip-cap", body, labels: DEFINE_LABELS });
+		const n = await seedChange(h, { title: "per-ip-cap", body, labels: DEFINE_LABELS });
 		await postRequest(h.world, n, request("question", "question:Q1", { id: "Q1", text: "header?" }, body, h.head, 1));
 		await h.world.setPermission("alice", "write");
 		await h.world.postComment(n, "alice", `/livespec answer Q1 X-Forwarded-For --changes ${REQUIREMENT}`);
@@ -239,7 +241,7 @@ describe("pollApprovals", () => {
 
 	test("I3: a human decision only in the ledger does not complete its request", async () => {
 		const h = await toolHarness({ branch: CHANGE_BRANCH });
-		const n = await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
+		const n = await seedChange(h, { title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
 		const r = request("stuck", "decide:tags.U3", { point: "tags", subject: "U3", facts: {} }, "", h.head, 1, STUCK_OPTIONS);
 		await postRequest(h.world, n, r);
 		await h.world.setPermission("alice", "write");
@@ -267,6 +269,8 @@ describe("pollApprovals", () => {
 	test("an unknown ledger while offline skips the poll and records it", async () => {
 		const { h, n } = await decidePending();
 		h.git("remote", "set-url", "origin", join(tmpdir(), "ls-missing-origin", String(process.pid)));
+		// No copy of the ledger is known: the seeded local ref goes too.
+		h.git("update-ref", "-d", `refs/livespec/${n}`);
 
 		await pollApprovals(h.session);
 
@@ -278,7 +282,7 @@ describe("pollApprovals", () => {
 		const hold = deferred<void>();
 		const holding = (real: GitExec): GitExec => (args, opts) => (isLedgerNetwork(args) ? hold.promise.then(() => real(args, opts)) : real(args, opts));
 		const h = await harness({ branch: CHANGE_BRANCH, sessionGit: holding });
-		const n = await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
+		const n = await seedChange(h, { title: "per-ip-cap", body: resumeBody(h.head), labels: BUILD_LABELS });
 		await h.world.postComment(n, BOT_LOGIN, writeMarked("stuck", "S1", { where: "U3", tried: [], hypothesis: "h", options: STUCK_OPTIONS, recommended: "A" }));
 		const r = request("stuck", "stuck:S1", { id: "S1" }, "", h.head, 1, STUCK_OPTIONS);
 		await postRequest(h.world, n, r);
@@ -315,7 +319,11 @@ describe("pollApprovals", () => {
 describe("/livespec class commands", () => {
 	const OPEN_Q2 = "- [ ] Q2 (blocking): Should the window be configurable?";
 	const Q2_DONE = "- [x] Q2 (non-blocking): Should the window be configurable? — Answer: yes";
-	const q2Line = async (h: { world: MemoryWorld }, n: number) => (await h.world.bodyOf(n)).split("\n").find((l) => l.includes(" Q2 (")) ?? "";
+	/** Q2 as the old body line read: its latest `question-open` entry and its answer. */
+	const q2Line = async (h: { world: MemoryWorld; session: { ledger: { read(n: number): Promise<{ entries: LedgerEntry[] }> } } }, n: number) => {
+		const q = readChange(await h.world.bodyOf(n), (await h.session.ledger.read(n)).entries, await ownMarked(h.world, n)).questions.find((x) => x.id === "Q2");
+		return q === undefined ? "" : `- [${q.checked ? "x" : " "}] ${q.id} (${q.kind}): ${q.text}${q.answer === undefined ? "" : ` — Answer: ${q.answer}`}`;
+	};
 	const classMarks = async (h: { world: MemoryWorld }, n: number) => (await ownMarked(h.world, n)).filter((m) => m.kind === "class");
 
 	/** A define change with a pending blocking question:Q2; alice (write) comments `command`. */
@@ -323,7 +331,7 @@ describe("/livespec class commands", () => {
 		const h = await toolHarness({ branch: CHANGE_BRANCH, ...(o.forge ? { forge: o.forge } : {}) });
 		const q2 = o.nonBlocking ? OPEN_Q2.replace("(blocking)", "(non-blocking)") : OPEN_Q2;
 		const body = resumeBody(h.head).replace(Q2_DONE, q2);
-		const n = await h.world.seedIssue({ title: "per-ip-cap", body, labels: DEFINE_LABELS });
+		const n = await seedChange(h, { title: "per-ip-cap", body, labels: DEFINE_LABELS });
 		await postRequest(h.world, n, request("question", "question:Q2", { id: "Q2", text: "window?" }, body, h.head, 1));
 		await h.world.setPermission("alice", "write");
 		const commandId = await h.world.postComment(n, "alice", o.command ?? "/livespec class Q2 non-blocking");
@@ -346,7 +354,7 @@ describe("/livespec class commands", () => {
 		const h = await q2Pending({ command: "/livespec answer Q2 use per-user limits --class non-blocking" });
 		await pollApprovals(h.session);
 		expect(await q2Line(h, h.n)).toBe(OPEN_Q2);
-		expect(parseChange(await h.world.bodyOf(h.n)).questions.find((q) => q.id === "Q2")?.checked).toBe(false);
+		expect(await q2Line(h, h.n)).toMatch(/^- \[ \] Q2/);
 		expect((await ownMarked(h.world, h.n)).filter((m) => m.kind === "answer")).toEqual([]);
 		expect(getSession()?.commandWarnings.join("\n")).toContain("cannot be parsed");
 	});
@@ -399,7 +407,7 @@ async function proseDefine(o: { config?: string; forge?: (world: MemoryWorld) =>
 	const base = h.git("rev-parse", "HEAD");
 	await writeIn(h.root, "specs/rate-limit/spec.md", SPEC);
 	commitAll(h.root, "spec");
-	const n = await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(base), labels: DEFINE_LABELS });
+	const n = await seedChange(h, { title: "per-ip-cap", body: resumeBody(base), labels: DEFINE_LABELS });
 	await h.session.refresh();
 	const out = await h.call("spec_gate", { target: "define", briefing: BRIEFING });
 	expect(out.isError, textOf(out)).toBe(false);
@@ -597,7 +605,7 @@ describe("prose gate poll on the pull request", () => {
 describe("commands on a pull request prose gate", () => {
 	test("a /livespec command on the pull request of a pending gate gets the reaction warning", async () => {
 		const h = await toolHarness({ branch: CHANGE_BRANCH });
-		const n = await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(h.head), labels: DEFINE_LABELS });
+		const n = await seedChange(h, { title: "per-ip-cap", body: resumeBody(h.head), labels: DEFINE_LABELS });
 		const pull = await h.world.seedPullRequest({ head: CHANGE_BRANCH });
 		const gate = await h.world.forge.createComment(pull, "<!-- livespec:gate:define.fffffff -->\n## 🚦 Define gate — waiting for you");
 		const request = { id: "gate-define.1", kind: "gate", subject: "gate:define", mode: "blocking", head_sha: h.head, snapshot: { target: "define", failingWaivable: [] }, summary: "s" };

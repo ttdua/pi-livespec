@@ -7,7 +7,7 @@ import { BOT_LOGIN } from "../forge/world.ts";
 import { asChild } from "../hooks/fake-pi.ts";
 import { commitAll, writeIn } from "../helpers/repo.ts";
 import { cleanupDirs, originRefs, textOf, type ToolHarness } from "./helpers.ts";
-import { approveShip, branchOf, gateComment, ofKind, openPulls, shipReady, type Opts } from "./ship-fixture.ts";
+import { approveShip, branchOf, gateComment, ofKind, openPulls, shipReady, tickUnit, type Opts } from "./ship-fixture.ts";
 
 afterEach(async () => {
 	setSession(undefined);
@@ -329,6 +329,17 @@ const prLine = async (h: ToolHarness): Promise<string | undefined> => parseChang
 const statusComments = async (h: ToolHarness, pr: number) => (await h.world.forge.listComments(pr)).filter((c) => c.body.includes("livespec:surface:status"));
 
 describe("change_push from build", () => {
+	test("refuses legacy before the feedback poll, push or draft open", async () => {
+		const h = await building();
+		await h.world.editBodyBehindBack(h.n, `${await h.world.bodyOf(h.n)}\n## Units\n`);
+		const before = originRefs(h.origin, { ignoreLedger: true });
+		const { out, text } = await push(h);
+		expect(out.isError, text).toBe(true);
+		expect(text).toContain(`/livespec migrate-comments #${h.n}`);
+		expect(originRefs(h.origin, { ignoreLedger: true })).toBe(before);
+		expect(await openPulls(h)).toEqual([]);
+	});
+
 	test("Draft opened at build", async () => {
 		const h = await building();
 		const { out, text } = await push(h);
@@ -337,6 +348,8 @@ describe("change_push from build", () => {
 		expect(pulls).toHaveLength(1);
 		expect(pulls[0]).toMatchObject({ head: branchOf(h), draft: true });
 		expect(await prLine(h)).toBe(`#${pulls[0]?.number}`);
+		// The PR open refreshes the status note with the pull request link.
+		expect(await h.world.bodyOf(h.n)).toMatch(new RegExp(`<!-- livespec:status -->[\\s\\S]*\\*\\*Pull request:\\*\\* \\[#${pulls[0]?.number}\\]`));
 		expect(await statusComments(h, pulls[0]?.number ?? 0)).toHaveLength(1);
 		expect(await ofKind(h, "ship")).toEqual([]);
 		expect(originRefs(h.origin)).toContain(`${head(h)} refs/heads/${branchOf(h)}`);
@@ -347,9 +360,7 @@ describe("change_push from build", () => {
 		expect((await push(h)).out.isError).toBeFalsy();
 		await writeIn(h.root, "src/limit.ts", "more\n");
 		commitAll(h.root, "more");
-		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace("- [ ] done", "- [x] done"));
-		await h.session.comments?.invalidate(h.n);
-		await h.session.refresh();
+		await tickUnit(h, "U1");
 		const { out, text } = await push(h);
 		expect(out.isError, text).toBeFalsy();
 		const [pr] = await openPulls(h);

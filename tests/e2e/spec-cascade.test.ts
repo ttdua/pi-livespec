@@ -1,3 +1,6 @@
+import { ledgerChange } from "../helpers/legacy-to-ledger.ts";
+import { readChange } from "../../src/core/read-change.ts";
+import { seedChange } from "../helpers/legacy-to-ledger.ts";
 // End-to-end spec-diff cascade (questions-and-stuck "Spec-diff requirement cascade" and its neighbours): each
 // scenario drives a real trigger (`/livespec next`, `spec_gate`, `unit_finish`, session start, `change_sync`)
 // over a memory forge and a real git repository, and asserts what a user sees: the phase label, the unit status
@@ -7,7 +10,6 @@
 import { appendSeed } from "../helpers/ledger.ts";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { runNextCommand } from "../../src/commands/next.ts";
-import { parseChange } from "../../src/core/change.ts";
 import { unitDigest } from "../../src/core/digest.ts";
 import { resetGatesForTests } from "../../src/engine/gates.ts";
 import { readOwnRecords } from "../../src/ledger/records.ts";
@@ -32,6 +34,7 @@ import {
 	seedLock,
 	noFaults,
 	faultyForge,
+	untickGit,
 	changeBody,
 	dataOf,
 	doneUnits,
@@ -100,7 +103,7 @@ const staleUnits = (h: CascadeHarness): string[] => {
 
 /** An approved amendment of `unit` at its current digest, as `unit_amend` completes it. */
 async function amended(h: CascadeHarness, unit: string): Promise<void> {
-	const u = parseChange(await h.world.bodyOf(h.n)).units.find((x) => x.id === unit);
+	const u = (await ledgerChange(h, h.n)).units.find((x) => x.id === unit);
 	const digest = u ? unitDigest(u) : "";
 	const id = `amend-${unit}-${(await own(h)).length}`;
 	await seedOwn(h, "amendment", id, { request: id, action: "edit", unit, old: digest, new: digest, outcome: "approved", by: "alice", at: "2026-11-16T10:00:00.000Z", adapter: "in-session" });
@@ -151,9 +154,8 @@ describe("spec-diff cascade through the triggers", () => {
 		const answerNow: SelectFn = async (_title, options) => options.find((o) => o.startsWith(ENTRY_LABELS.own));
 		const h = await locked({ ui: { hasUI: true, select: answerNow, input: async () => ANSWER } });
 		ok(await h.call("spec_question", { text: "Is the cap per IP or per token?", candidates: [{ label: "per IP", description: "One cap per client IP." }, { label: "per token", description: "One cap per client token." }], recommended: "A", rationale: "The spec names client IPs." }), "spec_question");
-		const [question] = parseChange(await h.world.bodyOf(h.n)).questions;
-		expect(question).toMatchObject({ id: "Q1", checked: true, answer: ANSWER });
-		expect(await h.world.bodyOf(h.n)).toContain(`- [x] Q1 (blocking): Is the cap per IP or per token? — Answer: ${ANSWER}`);
+		const [question] = readChange(await h.world.bodyOf(h.n), (await h.session.ledger.read(h.n)).entries, await own(h)).questions;
+		expect(question).toMatchObject({ id: "Q1", kind: "blocking", text: "Is the cap per IP or per token?", checked: true, answer: ANSWER });
 		await next(h);
 		expect(await doneUnits(h)).toEqual(["U1", "U2", "U3"]);
 		expect(await stales(h, "")).toEqual([]);
@@ -201,9 +203,9 @@ describe("spec-diff cascade through the triggers", () => {
 		const audit = ["# audit-log", "", "## Requirements", "### Requirement: Retention", "Logs SHALL be kept.", "", "#### Scenario: Kept", "- **WHEN** x", "- **THEN** y", ""].join("\n");
 		const h = await locked({ files: { "specs/audit-log/spec.md": audit } });
 		// An approved amendment adds U5 covering audit-log; the lock's requirement_scope stays [rate-limit].
-		const body = await h.world.bodyOf(h.n);
-		const u5 = ["### U5 — Unit U5", "Covers: audit-log/Requirement: Retention", "Difficulty: low", "Tags: []", "Files: src/u5.ts", "Done means:", "- [a] works", "Scenarios:", "- [a] t.test.ts › U5", "Depends: —", "Verify: `true`", "- [x] done", "", ""].join("\n");
-		await h.world.editBodyBehindBack(h.n, body.replace("## Durable docs", `${u5}## Durable docs`));
+		const u5 = ["Covers: audit-log/Requirement: Retention", "Difficulty: low", "Tags: []", "Files: src/u5.ts", "Done means:", "- [a] works", "Scenarios:", "- [a] t.test.ts › U5", "Depends: —", "Verify: `true`"];
+		await appendSeed(h, { kind: "unit-plan", id: "U5", data: { unit: "U5", title: "Unit U5", block: u5 } });
+		await appendSeed(h, { kind: "unit-done", id: "U5", data: { unit: "U5", done: true } });
 		await amended(h, "U5");
 		await writeIn(h.root, "specs/audit-log/spec.md", audit.replace("Logs SHALL be kept.", "Logs SHALL be kept for 30 days."));
 		commitAll(h.root, "audit edit");
@@ -392,14 +394,14 @@ describe("spec-diff cascade through other triggers", () => {
 	test("Retried cascade counts once (via session_start)", async () => {
 		// The hooks harness: an https origin and a fake account, so session_start connects the forge.
 		const faults = noFaults();
-		const h = await harness({ branch: CHANGE_BRANCH, files: { [SPEC_PATH]: spec() }, forge: (world) => faultyForge(world.forge, faults) });
-		const n = await h.world.seedIssue({ title: "per-ip-cap", body: `Base: ${h.head}\nBranch: ${CHANGE_BRANCH}\n${changeBody()}`, labels: ["livespec", "livespec:phase/build"] });
-		await seedLock(h.world, n, createGit(h.root));
+		const h = await harness({ branch: CHANGE_BRANCH, files: { [SPEC_PATH]: spec() }, forge: (world) => faultyForge(world.forge, faults), sessionGit: untickGit(faults) });
+		const n = await seedChange(h, { title: "per-ip-cap", body: `Base: ${h.head}\nBranch: ${CHANGE_BRANCH}\n${changeBody()}`, labels: ["livespec", "livespec:phase/build"] });
+		await seedLock(h.world, n, createGit(h.root), h.root);
 		await writeIn(h.root, SPEC_PATH, spec(CAP_EDIT));
 		commitAll(h.root, "spec edit");
-		const view = { world: h.world, n } as unknown as CascadeHarness;
-		// The first start writes the stale comment, then the untick conflicts.
-		faults.conflictOnce = true;
+		const view = { world: h.world, n, root: h.root } as unknown as CascadeHarness;
+		// The first start writes the stale comment, then the `unit-done` append fails.
+		faults.untickFailsOnce = true;
 		await h.start();
 		expect(await stales(view, "spec.")).toHaveLength(1);
 		expect(await phaseOf(view)).toEqual(BUILD);
@@ -463,13 +465,19 @@ describe("spec-diff cascade through other triggers", () => {
 		ok(await h.call("unit_start", { unit: "U2" }), "unit_start U2");
 		await editSpec(h, CAP_EDIT);
 		const before = await own(h);
+		const ledgerBefore = (await h.session.ledger.read(h.n)).entries.length;
 		const [gate, finish] = await Promise.all([h.call("spec_gate", { target: "build", briefing: BRIEFING }), h.call("unit_finish", { unit: "U2" })]);
 		expect(gate.isError).toBe(true);
 		expect(finish.isError).toBe(true);
 		const cascades = await stales(h, "spec.");
 		expect(cascades).toHaveLength(1);
-		// Neither tool wrote a comment of its own (no gate, receipt or progress): only the cascade's stale.
-		expect(await newComments(h, before)).toEqual([["stale", cascades[0]?.id]]);
+		// Neither tool wrote a record of its own (no gate, receipt or progress): only the cascade's stale and its untick.
+		const forgeNew = (await own(h)).filter((m) => m.source === "forge" && !before.some((b) => b.ref === m.ref));
+		expect(forgeNew.map((m) => [m.kind, m.id])).toEqual([["stale", cascades[0]?.id]]);
+		// The ledger delta is exactly the cascade's untick(s): no receipt, progress or second cascade entry.
+		const delta = (await h.session.ledger.read(h.n)).entries.slice(ledgerBefore);
+		expect(delta.map((e) => [e.kind, e.id, (e.data as { done?: boolean }).done])).toEqual([["unit-done", "U3", false]]);
+		expect(new Set(delta.map((e) => e.id)).size).toBe(delta.length);
 		expect(await iterations(h)).toBe(1);
 		expect(await phaseOf(h)).toEqual(DEFINE);
 	});
@@ -508,7 +516,7 @@ describe("unit-planning re-approval", () => {
 
 /** Rule decision records for every unit, so `unit-classification` passes at the plan gate. */
 async function seedClassification(h: CascadeHarness): Promise<void> {
-	for (const u of parseChange(await h.world.bodyOf(h.n)).units) {
+	for (const u of (await ledgerChange(h, h.n)).units) {
 		const digest = unitDigest(u);
 		await appendSeed(h, decisionComment({ point: "tags", subject: u.id, digest, source: "rule", outcome: u.tags, reason: "rule" }));
 		await appendSeed(h, decisionComment({ point: "difficulty", subject: u.id, digest, source: "rule", outcome: u.difficulty, reason: "rule" }));

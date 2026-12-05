@@ -42,7 +42,7 @@ import type {
 	WriteResult,
 } from "./types.ts";
 import { type SnapshotKind, SnapshotStore } from "./snapshots.ts";
-import { bodyVersion, type ComparableIssue, changedFields } from "./version.ts";
+import { alertsFromVersion, bodyVersion, type ComparableIssue, changedFields } from "./version.ts";
 import { WIP_PREFIX, isWipTitle, stripWip } from "./wip.ts";
 
 export interface GiteaOptions {
@@ -73,16 +73,41 @@ export class GiteaForge implements Forge, LabelRepo {
 	readonly kind = "gitea";
 	private readonly http: GiteaTransport;
 	private readonly repoPath: string;
+	private readonly baseUrl: string;
+	private readonly fetchFn: typeof fetch;
+	private alerts = false;
+	private alertsRead = false;
 	/** What each version this adapter handed out looked like, to name changed fields on conflict. */
 	private readonly snapshots = new SnapshotStore();
 
 	constructor(opts: GiteaOptions) {
 		this.http = new GiteaTransport(opts);
+		this.baseUrl = opts.baseUrl;
+		this.fetchFn = opts.fetch ?? fetch;
 		this.repoPath = `/repos/${encodeURIComponent(opts.owner)}/${encodeURIComponent(opts.repo)}`;
+	}
+
+	/** From the version read by `whoami`; false until it was read and when it cannot be read. */
+	supportsAlerts(): boolean {
+		return this.alerts;
+	}
+
+	/** Reads `/api/v1/version` once; any failure leaves alerts unsupported. */
+	private async readAlertSupport(): Promise<void> {
+		if (this.alertsRead) return;
+		this.alertsRead = true;
+		try {
+			const res = await (this.fetchFn)(`${this.baseUrl.replace(/\/+$/, "")}/api/v1/version`, { signal: AbortSignal.timeout(5000) });
+			const json: unknown = res.ok ? await res.json() : undefined;
+			this.alerts = alertsFromVersion(typeof (json as { version?: unknown } | undefined)?.version === "string" ? (json as { version: string }).version : undefined);
+		} catch {
+			this.alerts = false;
+		}
 	}
 
 	async whoami(): Promise<{ login: string }> {
 		const user = await this.http.object("whoami", "GET", "/user", isUserDto);
+		await this.readAlertSupport();
 		return { login: String(user.login) };
 	}
 

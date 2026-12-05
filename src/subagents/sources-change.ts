@@ -1,6 +1,6 @@
 // Providers that read the change issue body: covered requirements, answered questions and issue sections.
 
-import { joinLines } from "../core/lines.ts";
+import { unitLines, unitsText } from "../core/read-change.ts";
 import type { Unit } from "../core/change.ts";
 import { parseSpec } from "../core/spec.ts";
 import { numberOf, placed, readText, sectionText, sha256, type Cx, type Provider } from "./source-kit.ts";
@@ -8,8 +8,8 @@ import type { Placed } from "./source-types.ts";
 
 const COVERS = /^(.+?)\/Requirement:\s*(.+)$/;
 
-/** The unit's block of the issue body, verbatim. */
-export const unitText = (cx: Cx, unit: Unit): string => joinLines(cx.ctx.state.change.lines.slice(unit.startLine, unit.endLine + 1));
+/** The unit's block, verbatim: its ledger `unit-plan` lines, or its lines in a legacy body. */
+export const unitText = (cx: Cx, unit: Unit): string => unitLines(unit).join("\n");
 
 /** The requirement blocks of `spec` named in `names`, as written in the spec file. */
 function requirementBlocks(text: string, capability: string, names: Set<string>): string {
@@ -73,13 +73,13 @@ export function answeredQuestions(all: boolean): Provider {
 	};
 }
 
-/** `issue#<n>` of the change issue: the whole body, the header only, or the `Units` section. */
+/** `issue#<n>` of the change issue: the whole body, the header only, or the units (from the ledger). */
 export function changeIssue(part: "body" | "header" | "units"): Provider {
 	return {
 		name: "change-issue",
 		async run({ ctx, reads }) {
 			const issue = await reads.issue(ctx.state.issue.number);
-			const text = part === "body" ? issue.body : part === "header" ? sectionText(ctx.state.change, "") : sectionText(ctx.state.change, "Units");
+			const text = part === "body" ? issue.body : part === "header" ? sectionText(ctx.state.change, "") : unitsText(ctx.state.change);
 			return [placed({ id: `issue#${issue.number}`, version: issue.updatedAt, title: `Change issue #${issue.number}: ${issue.title}`, text, untrusted: true })];
 		},
 	};

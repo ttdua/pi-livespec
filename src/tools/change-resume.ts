@@ -6,6 +6,7 @@
 // delete refuses and a rerun completes it. It pushes nothing else.
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { legacyBodyRefusal } from "../core/legacy-body.ts";
 import { parkedComment, wipBranch } from "../deps/parked.ts";
 import type { ParkedUnit } from "../engine/deps-facts.ts";
 import { type Git, GitError } from "../engine/git.ts";
@@ -17,7 +18,7 @@ import { guardedDeleteWip } from "../guard/push.ts";
 import { untrusted } from "../hooks/phase-card.ts";
 import { changeDependencies, DependencyReadError } from "../initiatives/readiness.ts";
 import { syncChange } from "../initiatives/sync.ts";
-import { afterForgeWrite, prepareWrite, requireChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
+import { afterForgeWrite, afterStatusChange, prepareWrite, requireChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
 import { registerLivespecTool } from "./register.ts";
 import { withStep } from "./request-flow.ts";
 import { childRefusal, type ToolCtx } from "./subagent-target.ts";
@@ -129,7 +130,7 @@ async function deleteWips(w: WriteContext, state: ChangeState, core: ParkedCore)
 
 async function resume(w: WriteContext, state: ChangeState, core: ParkedCore, signal?: AbortSignal): Promise<ToolResult<ChangeResumeDetails>> {
 	const n = state.issue.number;
-	const synced = await syncChange({ session: w.session, forge: w.forge, state, ...(signal ? { signal } : {}) });
+	const synced = await syncChange({ session: w.session, forge: w.forge, state, tool: TOOL, ...(signal ? { signal } : {}) });
 	if ("refused" in synced) {
 		await afterForgeWrite(w.session, n);
 		return refuse(`${synced.refused} The change stays parked.`);
@@ -149,6 +150,7 @@ async function resume(w: WriteContext, state: ChangeState, core: ParkedCore, sig
 	if (state.issue.labels.includes(LABEL_PARKED)) await w.forge.removeLabels(n, [LABEL_PARKED]);
 	await w.forge.createComment(n, parkedComment({ resumed: true, at: new Date().toISOString() }));
 	await afterForgeWrite(w.session, n);
+	await afterStatusChange(w.session, n);
 	const stale = synced.stale.length === 0 ? "" : ` ${synced.stale.join(", ")} regressed or cover a changed requirement, so they are unticked and stale.`;
 	const merged = wips.merged.length === 0 ? "no wip branch was left to merge" : `merged ${wips.merged.map(untrusted).join(", ")}`;
 	const gone = removal.deleted.length === 0 ? "" : ` Deleted remote ${removal.deleted.map(untrusted).join(", ")}.`;
@@ -166,7 +168,7 @@ export async function runChangeResume(params: ChangeResumeParams, ctx: ToolCtx, 
 		const change = requireChange(w.session);
 		if (!change.ok) return refuse(change.message);
 		const { state } = change;
-		const refused = stateRefusal(state, params.issue);
+		const refused = legacyBodyRefusal(TOOL, (await w.forge.getIssue(state.issue.number)).body, state.issue.number) ?? stateRefusal(state, params.issue);
 		if (refused !== undefined) return refuse(refused);
 		const core = state.parkedCore as ParkedCore;
 		const waiting = await waitRefusal(w, state, core);

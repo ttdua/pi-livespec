@@ -3,7 +3,9 @@ import { pickByLabel } from "../helpers/menu.ts";
 import { parseChange } from "../../src/core/change.ts";
 import { setHeaderLine } from "../../src/core/sections.ts";
 import { registerBuiltinRules, registerRule, resetRulesForTests } from "../../src/decide/registry.ts";
-import type { UnitInput } from "../../src/core/unit-blocks.ts";
+import type { UnitInput } from "../../src/core/unit-render.ts";
+import { readChange } from "../../src/core/read-change.ts";
+import { appendSeed } from "../helpers/ledger.ts";
 import { unitDigest } from "../../src/core/digest.ts";
 import { createGit } from "../../src/engine/git.ts";
 import { ForgeError } from "../../src/forge/errors.ts";
@@ -17,6 +19,7 @@ import { reconcileBase } from "../../src/tools/plan-units-steps.ts";
 import type { MemoryWorld } from "../forge/memory-forge.ts";
 import { BOT_LOGIN } from "../forge/world.ts";
 import { CHANGE_BRANCH } from "../hooks/helpers.ts";
+import { sectionText } from "../../src/core/sections.ts";
 import { commitAll, writeIn } from "../helpers/repo.ts";
 import type { FakeUI } from "../hooks/fake-pi.ts";
 import { cleanupDirs, textOf, type ToolHarness, toolHarness } from "./helpers.ts";
@@ -118,6 +121,9 @@ async function marked(h: Plan): Promise<MarkedComment[]> {
 const commentDecisions = async (h: Plan) => filterMarked(await h.world.forge.listComments(h.n), BOT_LOGIN).comments.filter((m) => m.kind === "decision");
 const decisions = async (h: Plan) => (await marked(h)).filter((m) => m.kind === "decision");
 const issueBody = (h: Plan) => h.world.bodyOf(h.n);
+/** The change read from the body and the ledger. */
+const changeOf = async (h: Plan) => readChange(await issueBody(h), (await h.session.ledger.read(h.n)).entries);
+const unitPlans = async (h: Plan) => (await h.session.ledger.read(h.n)).entries.filter((e) => e.kind === "unit-plan");
 const baseConfig = (h: Plan) => h.git("config", "--get", BASE_KEY);
 const isAncestor = (h: Plan, a: string): boolean => {
 	try {
@@ -133,7 +139,10 @@ describe("plan_units", () => {
 		const h = await planning();
 		const out = await h.plan();
 		expect(out.isError).toBe(false);
-		const [u1, u2] = parseChange(await issueBody(h)).units;
+		// One unit-plan entry per unit; the body holds no ## Units.
+		expect((await unitPlans(h)).map((e) => e.id)).toEqual(["U1", "U2"]);
+		expect(await issueBody(h)).not.toContain("## Units");
+		const [u1, u2] = (await changeOf(h)).units;
 		expect(u1).toMatchObject({ id: "U1", tags: ["security"], difficulty: "high", done: false });
 		expect(u2).toMatchObject({ id: "U2", tags: [], difficulty: "low", done: false, depends: ["U1"] });
 		const records = await decisions(h);
@@ -151,13 +160,17 @@ describe("plan_units", () => {
 		expect((await h.plan()).isError).toBe(false);
 		const base = parseChange(await issueBody(h)).header.base;
 		expect(base).toBe(upstream);
+		expect(sectionText(await issueBody(h), "Affected specs")).toContain(`/compare/${upstream}...${CHANGE_BRANCH})`);
 		expect(isAncestor(h, upstream)).toBe(true);
 		expect(baseConfig(h)).toBe(upstream);
 		expect(h.git("status", "--porcelain")).toBe("");
 	});
 
-	test("Unknown outcome with an unchanged base", async () => {
+	test("Unknown outcome with a moved base", async () => {
+		// The units are ledger entries now, so only a moved Base needs a body write: the Base write is lost and the
+		// re-read shows the old Base, so the tool does not report success and keeps livespecBase.
 		const h = await planning();
+		await advanceIntegration(h);
 		const before = await issueBody(h);
 		h.fault.next = "lost";
 		const out = await h.plan();
@@ -165,6 +178,44 @@ describe("plan_units", () => {
 		expect(textOf(out)).toContain("Rerun plan_units to reconcile");
 		expect(await issueBody(h)).toBe(before);
 		expect(baseConfig(h)).toBe(h.base);
+		expect((await unitPlans(h)).map((e) => e.id)).toEqual(["U1", "U2"]);
+		const beforeRetry = (await h.session.ledger.read(h.n)).entries;
+		const retry = await h.plan();
+		expect(retry.isError, textOf(retry)).toBe(false);
+		expect((await h.session.ledger.read(h.n)).entries).toEqual(beforeRetry);
+	});
+
+	test("an unchanged base is not written: no body write touches the Base line and the plan succeeds", async () => {
+		const h = await planning();
+		const writes: { prev: string; next: string }[] = [];
+		const inner = h.session.forge!.updateIssueBody.bind(h.session.forge);
+		h.session.forge!.updateIssueBody = async (n, body, version) => {
+			writes.push({ prev: await issueBody(h), next: body });
+			return inner(n, body, version);
+		};
+		const out = await h.plan();
+		expect(out.isError, textOf(out)).toBe(false);
+		// Only the status note may be rewritten: every written body keeps the Base of the body it replaces, and no Base line changes.
+		for (const { prev, next } of writes) {
+			expect(parseChange(next).header.base).toBe(parseChange(prev).header.base);
+			const before = prev.split("\n");
+			const changed = next.split("\n").filter((line) => !before.includes(line));
+			expect(changed.filter((line) => /^Base:/i.test(line))).toEqual([]);
+		}
+		expect((await unitPlans(h)).map((e) => e.id)).toEqual(["U1", "U2"]);
+		expect(baseConfig(h)).toBe(h.base);
+	});
+
+	test("a failed status write is visible in the tool result", async () => {
+		const h = await planning();
+		const inner = h.session.forge!.updateIssueBody.bind(h.session.forge);
+		h.session.forge!.updateIssueBody = async (n, body, version) =>
+			body.includes("<!-- livespec:status -->") ? { status: "conflict", current: version, changed: ["body"] } : inner(n, body, version);
+		const out = await h.plan();
+		expect(out.isError, textOf(out)).toBe(false);
+		expect(textOf(out)).toContain("Planned 2 units");
+		expect(textOf(out)).toContain("Warning:");
+		expect(textOf(out)).toContain("changed twice while its status note was written");
 	});
 
 	test("unknown outcome that the re-read confirms reports success", async () => {
@@ -204,6 +255,45 @@ describe("plan_units", () => {
 		expect(textOf(out)).toContain("Version conflict");
 		expect(parseChange(await issueBody(h)).header.base).toBe(h.base);
 		expect(baseConfig(h)).toBe(h.base);
+		// The entries stay; a rerun appends no entry again and writes Base.
+		expect((await unitPlans(h)).map((e) => e.id)).toEqual(["U1", "U2"]);
+		const originalDecisions = await decisions(h);
+		expect(originalDecisions.length).toBeGreaterThan(0);
+		await h.session.refresh();
+		expect((await h.plan()).isError).toBe(false);
+		expect(await decisions(h)).toEqual(originalDecisions);
+		expect((await unitPlans(h)).map((e) => e.id)).toEqual(["U1", "U2"]);
+		expect(parseChange(await issueBody(h)).header.base).not.toBe(h.base);
+	});
+
+	test("a rerun records a changed decision for the same contract", async () => {
+		const h = await planning();
+		const input = (tag: string) => [{ ...U1, extra_tags: [tag] }];
+		for (const tag of ["first", "second", "first"]) expect((await h.plan(input(tag))).isError).toBe(false);
+		const tags = (await decisions(h)).filter((record) => record.id === "tags.U1");
+		expect(tags.map((record) => (record.data as { outcome: string[] }).outcome)).toEqual([
+			expect.arrayContaining(["first"]), expect.arrayContaining(["second"]), expect.arrayContaining(["first"]),
+		]);
+	});
+
+	test("a rerun with a changed plan appends only the changed unit and drops a removed one", async () => {
+		const h = await planning();
+		expect((await h.plan([U1, U2, { ...U2, title: "Third", depends: [] }])).isError).toBe(false);
+		expect((await h.plan([U1, { ...U2, verify: "bun test readme2" }])).isError).toBe(false);
+		expect((await unitPlans(h)).map((e) => [e.id, (e.data as { dropped?: boolean }).dropped === true])).toEqual([
+			["U1", false], ["U2", false], ["U3", false], ["U2", false], ["U3", true],
+		]);
+		expect((await changeOf(h)).units.map((u) => [u.id, u.verify])).toEqual([["U1", "bun test auth"], ["U2", "bun test readme2"]]);
+	});
+
+	test("Write on a legacy body", async () => {
+		const h = await planning();
+		await h.world.editBodyBehindBack(h.n, `${await issueBody(h)}\n## Units\n`);
+		await h.session.refresh();
+		const out = await h.plan();
+		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain("/livespec migrate-comments");
+		expect(await unitPlans(h)).toEqual([]);
 	});
 
 	test("Change start still reconciles", async () => {
@@ -264,7 +354,7 @@ describe("plan_units", () => {
 	test("Agent cannot remove a tag", async () => {
 		const h = await planning();
 		expect((await h.plan([{ ...U1, extra_tags: ["perf"] }])).isError).toBe(false);
-		const u1 = parseChange(await issueBody(h)).units[0];
+		const u1 = (await changeOf(h)).units[0];
 		expect(u1?.tags).toEqual(["security", "perf"]);
 		const tags = (await decisions(h)).find((m) => m.id === "tags.U1");
 		expect((tags?.data as { agent_additions?: string[] }).agent_additions).toEqual(["perf"]);
@@ -307,7 +397,7 @@ describe("plan_units", () => {
 		const out = await h.plan();
 		expect(textOf(out)).not.toContain("Version conflict");
 		expect(out.isError).toBe(false);
-		const change = parseChange(await issueBody(h));
+		const change = await changeOf(h);
 		expect(change.units.map((u) => u.id)).toEqual(["U1", "U2"]);
 		expect(change.header.base).toBe(upstream);
 		expect(baseConfig(h)).toBe(upstream);
@@ -324,7 +414,6 @@ describe("plan_units", () => {
 		const body = await issueBody(h);
 		expect(body).toContain("edited elsewhere");
 		expect(parseChange(body).header.base).toBe(h.base);
-		expect(parseChange(body).units).toEqual([]);
 		expect(baseConfig(h)).toBe(h.base);
 	});
 
@@ -343,12 +432,23 @@ describe("plan_units", () => {
 		expect(baseConfig(h)).toBe(upstream);
 	});
 
+	test("refuses legacy before repairing livespecBase", async () => {
+		const h = await planning();
+		h.git("config", BASE_KEY, "old-config");
+		await h.world.editBodyBehindBack(h.n, `${await issueBody(h)}\n## Units\n`);
+		const out = await h.plan();
+		expect(out.isError, textOf(out)).toBe(true);
+		expect(textOf(out)).toContain(`/livespec migrate-comments #${h.n}`);
+		expect(baseConfig(h)).toBe("old-config");
+		expect((await h.session.ledger.read(h.n)).entries).toEqual([]);
+	});
+
 	test("refuses outside plan", async () => {
 		const h = await planning("define");
 		const out = await h.plan();
 		expect(out.isError).toBe(true);
 		expect(textOf(out)).toContain("issue#Units");
-		expect(parseChange(await issueBody(h)).units).toEqual([]);
+		expect((await changeOf(h)).units).toEqual([]);
 	});
 
 	test("refuses on a dirty tree", async () => {
@@ -371,10 +471,9 @@ describe("plan_units", () => {
 		expect(textOf(out)).toContain("pending");
 	});
 
-	/** Adds `line` under `## Questions` in the issue body, behind the bot's back, then refreshes the session. */
-	async function addQuestion(h: Plan, line: string): Promise<void> {
-		await h.world.editBodyBehindBack(h.n, (await issueBody(h)).replace("## Questions", `## Questions\n\n${line}`));
-		await h.session.refresh();
+	/** Opens question `id` of class `cls` in the ledger, then refreshes the session. */
+	async function addQuestion(h: Plan, id: string, cls: "blocking" | "non-blocking", text: string): Promise<void> {
+		await appendSeed(h, { kind: "question-open", id, data: { class: cls, text } });
 	}
 
 	/** Stores a request comment for `subject` with `mode` and refreshes the comment cache. */
@@ -386,33 +485,33 @@ describe("plan_units", () => {
 
 	test("Non-blocking question does not block plan_units", async () => {
 		const h = await planning();
-		await addQuestion(h, "- [ ] Q1 (non-blocking): x");
+		await addQuestion(h, "Q1", "non-blocking", "x");
 		await storeRequest(h, "question-Q1.lx3k2a", "question:Q1", "question", "async");
 		const out = await h.plan();
 		expect(out.isError).toBe(false);
-		expect(parseChange(await issueBody(h)).units).toHaveLength(2);
+		expect((await changeOf(h)).units).toHaveLength(2);
 	});
 
 	test("Reclassified question follows its current class", async () => {
 		const h = await planning();
-		await addQuestion(h, "- [ ] Q1 (non-blocking): x");
+		await addQuestion(h, "Q1", "non-blocking", "x");
 		await storeRequest(h, "question-Q1.lx3k2a", "question:Q1", "question", "blocking");
 		const written = await h.plan();
 		expect(written.isError).toBe(false);
-		expect(parseChange(await issueBody(h)).units).toHaveLength(2);
+		expect((await changeOf(h)).units).toHaveLength(2);
 
 		const g = await planning();
-		await addQuestion(g, "- [ ] Q2 (blocking): y");
+		await addQuestion(g, "Q2", "blocking", "y");
 		await storeRequest(g, "question-Q2.lx3k2a", "question:Q2", "question", "async");
 		const out = await g.plan();
 		expect(out.isError).toBe(true);
 		expect(textOf(out)).toContain("question:Q2");
-		expect(parseChange(await issueBody(g)).units).toEqual([]);
+		expect((await changeOf(g)).units).toEqual([]);
 	});
 
 	test("Applying non-blocking answer blocks plan_units", async () => {
 		const h = await planning();
-		await addQuestion(h, "- [ ] Q1 (non-blocking): x");
+		await addQuestion(h, "Q1", "non-blocking", "x");
 		const requestId = "question-Q1.lx3k2a";
 		const record = { id: requestId, kind: "question" as const, subject: "question:Q1" as const, mode: "async" as const, head_sha: h.head, snapshot: { id: "Q1", text: "?", requirements: [] }, summary: "?" };
 		await h.world.postComment(h.n, BOT_LOGIN, writeMarked("request", requestId, record));
@@ -422,7 +521,7 @@ describe("plan_units", () => {
 		const out = await h.plan();
 		expect(out.isError).toBe(true);
 		expect(textOf(out)).toContain("question:Q1");
-		expect(parseChange(await issueBody(h)).units).toEqual([]);
+		expect((await changeOf(h)).units).toEqual([]);
 	});
 
 	test.each([
@@ -436,7 +535,7 @@ describe("plan_units", () => {
 		const out = await h.plan();
 		expect(out.isError).toBe(true);
 		expect(textOf(out)).toContain(subject);
-		expect(parseChange(await issueBody(h)).units).toEqual([]);
+		expect((await changeOf(h)).units).toEqual([]);
 	});
 
 	test("Request for a missing question blocks", async () => {
@@ -497,7 +596,7 @@ describe("plan_units asks classification", () => {
 		await answerOnForge(h, "high");
 		const out = await h.plan([U1]);
 		expect(out.isError, textOf(out)).toBe(false);
-		expect(parseChange(await issueBody(h)).units[0]).toMatchObject({ id: "U1", difficulty: "high" });
+		expect((await changeOf(h)).units[0]).toMatchObject({ id: "U1", difficulty: "high" });
 		expect(await requestsOf(h)).toHaveLength(1);
 		const records = await decisions(h);
 		expect(records.map((m) => [m.id, (m.data as { source: string }).source]).sort()).toEqual([
@@ -507,7 +606,7 @@ describe("plan_units asks classification", () => {
 		// Both the rule record and the human answer are ledger entries.
 		expect(records.map((m) => m.source)).toEqual(["ledger", "ledger"]);
 		expect(await commentDecisions(h)).toEqual([]);
-		const digest = unitDigest(parseChange(await issueBody(h)).units[0]!);
+		const digest = unitDigest((await changeOf(h)).units[0]!);
 		expect((await humanDecision(h, "difficulty.U1"))?.data).toMatchObject({ digest });
 		const { state } = h.session.card.kind === "change" ? h.session.card : { state: undefined };
 		expect(state?.checks.filter((c) => c.check === "unit-classification")).toEqual([]);
@@ -518,7 +617,7 @@ describe("plan_units asks classification", () => {
 		const h = await planning("plan", SESSION_CHAIN, selectingId("high"));
 		const out = await h.plan([U1]);
 		expect(out.isError, textOf(out)).toBe(false);
-		expect(parseChange(await issueBody(h)).units[0]).toMatchObject({ difficulty: "high" });
+		expect((await changeOf(h)).units[0]).toMatchObject({ difficulty: "high" });
 		const difficulty = (await decisions(h)).filter((m) => m.id === "difficulty.U1");
 		expect(difficulty).toHaveLength(1);
 		expect(difficulty[0]?.data).toMatchObject({ source: "human", outcome: "high" });
@@ -535,6 +634,7 @@ describe("plan_units asks classification", () => {
 		expect(textOf(out)).toContain("not a list of tags");
 		expect(h.git("rev-parse", "HEAD")).toBe(head);
 		expect(await issueBody(h)).toBe(before);
+		expect(await unitPlans(h)).toEqual([]);
 	});
 
 	test("Answer kept across a refused run", async () => {
@@ -551,7 +651,7 @@ describe("plan_units asks classification", () => {
 		const out = await h.plan([U1]);
 		expect(out.isError, textOf(out)).toBe(false);
 		expect(h.ctx.ui.select).toHaveBeenCalledTimes(1);
-		expect(parseChange(await issueBody(h)).units[0]).toMatchObject({ difficulty: "high" });
+		expect((await changeOf(h)).units[0]).toMatchObject({ difficulty: "high" });
 	});
 
 	test("Changed tags change the difficulty question", async () => {

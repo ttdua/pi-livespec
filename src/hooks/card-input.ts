@@ -150,7 +150,7 @@ async function changeState(session: Session, pack: Pack, n: number, warning: str
 	const snapshot = await readChangeSnapshot({ forge, ledger: session.ledger, fetch, isReadOnly: () => forge.isReadOnly(), git: session.git, comments, caps, selfPhases: selfPhases(pack) }, n);
 	const ship = await shipFor(session, snapshot);
 	const { checks, unrun } = await evaluateChecks(pack, snapshot, { root: session.cwd, git: session.git, ...(ship === undefined ? {} : { ship }) });
-	const warnings = warning === undefined ? snapshot.warnings : [warning, ...snapshot.warnings];
+	const warnings = [...(warning === undefined ? [] : [warning]), ...(session.statusWarning === undefined ? [] : [session.statusWarning]), ...snapshot.warnings];
 	const phase = snapshot.phase.kind === "ok" ? snapshot.phase.id : "";
 	const unfamiliar = await readUnfamiliar(session.cwd, phase, snapshot.change);
 	const subagents = { ...snapshot.subagents, ...session.mainTurns, unfamiliar, laneHeads: await readLaneHeads(snapshot.subagents.lanes), mergedLaneHeads: await readMergedLaneHeads(session.git, snapshot.marked), laneLimit: session.config.user.lanes };

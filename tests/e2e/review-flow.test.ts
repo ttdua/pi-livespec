@@ -36,8 +36,7 @@ test("review sends U2 back to build, the rebuild is ticked, round 2 is clean and
 	await h.commit({ "src/limit.ts": "export const limit = 1;\n", "src/u1.ts": "export {};\n" });
 	const phaseOf = async () => (await h.world.forge.getIssue(h.n)).labels.find((l) => l.startsWith("livespec:phase/"))?.slice("livespec:phase/".length);
 	const tick = async () => {
-		const issue = await h.world.forge.getIssue(h.n);
-		await h.world.forge.updateIssueBody(h.n, issue.body.replaceAll("- [ ] pending", "- [x] done"), issue.version);
+		for (const u of await h.units()) if (!u.done) await h.tick(u.id);
 		await h.session.comments?.invalidate(h.n);
 		await h.session.refresh();
 	};

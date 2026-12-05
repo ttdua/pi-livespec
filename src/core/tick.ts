@@ -1,4 +1,5 @@
-import { parseChange } from "./change.ts";
+// Tick and untick of one change line of an initiative body; every other byte stays (unit done state is a ledger entry).
+
 import { CHANGE_ENTRY, parseInitiative } from "./initiative.ts";
 import { type Line, joinLines } from "./lines.ts";
 
@@ -15,20 +16,6 @@ function replaceLine(lines: Line[], index: number, text: string): string {
 	return joinLines(out);
 }
 
-const PENDING = "- [ ] pending";
-const DONE = "- [x] done";
-
-function flipUnit(body: string, id: string, from: "pending" | "done"): string {
-	const change = parseChange(body);
-	const unit = change.units.find((u) => u.id === id);
-	if (!unit) throw new TickError(`unit ${id} not found`);
-	if (unit.statusLine === -1) throw new TickError(`unit ${id} has no status line`);
-	const [expected, next] = from === "pending" ? [PENDING, DONE] : [DONE, PENDING];
-	if (unit.statusText === next) throw new TickError(`unit ${id} is already ${from === "pending" ? "done" : "pending"}`);
-	if (unit.statusText !== expected) throw new TickError(`unit ${id} status line is malformed: ${unit.statusText}`);
-	return replaceLine(change.lines, unit.statusLine, next);
-}
-
 function flipChange(body: string, n: number, checked: boolean): string {
 	const init = parseInitiative(body);
 	const entry = init.changes.find((c) => c.number === n);
@@ -36,15 +23,10 @@ function flipChange(body: string, n: number, checked: boolean): string {
 	if (entry.checked === checked) throw new TickError(`change #${n} is already ${checked ? "checked" : "unchecked"}`);
 	const text = (init.lines[entry.line] as Line).text;
 	if (!CHANGE_ENTRY.test(text)) throw new TickError(`change #${n} line is malformed`);
+	// Only the checkbox changes; the status note is recomputed by a separate write (`refreshInitiativeNote`).
 	return replaceLine(init.lines, entry.line, text.replace(/^- \[[ x]\]/, checked ? "- [x]" : "- [ ]"));
 }
 
-export function tickUnit(body: string, id: string): string {
-	return flipUnit(body, id, "pending");
-}
-export function untickUnit(body: string, id: string): string {
-	return flipUnit(body, id, "done");
-}
 export function tickChange(body: string, n: number): string {
 	return flipChange(body, n, true);
 }

@@ -185,9 +185,10 @@ export async function readMarkedComments(forge: Forge, issue: number): Promise<M
 
 /**
  * Keeps the marked comments written by `login`, in input order.
- * Foreign marked comments become warnings; plain comments are ignored silently.
+ * Foreign marked comments become warnings; plain comments are ignored silently. A ledger-kind comment whose id is in
+ * `migrated` (held in some entry's `from`) is ignored without the ledger-kind warning.
  */
-export function filterMarked(comments: Comment[], login: string): MarkedReadResult {
+export function filterMarked(comments: Comment[], login: string, migrated: ReadonlySet<string> = new Set()): MarkedReadResult {
 	const result: MarkedReadResult = { comments: [], warnings: [] };
 	const ignoredLedger = new Map<string, number>();
 
@@ -210,6 +211,7 @@ export function filterMarked(comments: Comment[], login: string): MarkedReadResu
 			continue;
 		}
 		if (isLedgerKind(parsed.kind)) {
+			if (migrated.has(comment.id)) continue;
 			ignoredLedger.set(parsed.kind, (ignoredLedger.get(parsed.kind) ?? 0) + 1);
 			continue;
 		}

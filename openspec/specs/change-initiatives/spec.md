@@ -7,7 +7,7 @@ Defines how work bigger than one change is organised: `initiative_propose` and t
 ## Requirements
 
 ### Requirement: Split rule
-The system SHALL register rule `split` with `registerRule`, configured as `decisions.split: { mode: rule }`. Its facts SHALL be built by code from the change: the number of capabilities in `Capabilities` and the number of units in `## Units`. It SHALL return `propose` when a count exceeds `limits.max_capabilities` or `limits.max_units`, else `single`, and it MUST NOT ask. In `shape`, when the outcome is `propose` and the change has no `Initiative` line, the phase card SHALL name `initiative_propose`.
+The system SHALL register rule `split` with `registerRule`, configured as `decisions.split: { mode: rule }`. Its facts SHALL be built by code from the change: the number of capabilities in `Capabilities` and the number of units in the ledger's `unit-plan` entries (dropped units excluded). It SHALL return `propose` when a count exceeds `limits.max_capabilities` or `limits.max_units`, else `single`, and it MUST NOT ask. In `shape`, when the outcome is `propose` and the change has no `Initiative` line, the phase card SHALL name `initiative_propose`.
 
 #### Scenario: Too many capabilities suggests an initiative
 - **WHEN** a change in `shape` declares four capabilities and `max_capabilities` is 3
@@ -18,7 +18,7 @@ The system SHALL register rule `split` with `registerRule`, configured as `decis
 - **THEN** `split` returns `single` and the card does not name `initiative_propose`
 
 ### Requirement: Initiative propose tool
-`initiative_propose` SHALL take a kebab-case initiative name, a goal, a capability list and a list of entries. Each entry has a kebab-case change name, a non-empty short Proposal with no level-2 heading, and `Depends` given as names of other entries or as `#<n>` of existing changes. Exactly one entry SHALL be the current change, named by its title. The tool SHALL run only while the current change is in `shape`, or when the change already has an `Initiative` line (see "Initiative amendment"). It SHALL send a blocking request for the named gate `initiative` through the approver chain. The review payload SHALL show the tracking issue and every entry with its Proposal and `Depends`. It MUST refuse, writing nothing, when:
+`initiative_propose` SHALL take a kebab-case initiative name, a goal, a capability list and a list of entries. Each entry has a kebab-case change name, a non-empty short Proposal (its `## What changes`) with no level-2 heading, and `Depends` given as names of other entries or as `#<n>` of existing changes. Exactly one entry SHALL be the current change, named by its title. The tool SHALL run only while the current change is in `shape`, or when the change already has an `Initiative` line (see "Initiative amendment"). It SHALL send a blocking request for the named gate `initiative` through the approver chain. The review payload SHALL show the tracking issue and every entry with its Proposal and `Depends`. It MUST refuse, writing nothing, when:
 - a name is not kebab-case;
 - a new entry's name equals the title of an open `livespec` issue;
 - for a new initiative, its name equals the title of an open `livespec:initiative` issue;
@@ -43,10 +43,10 @@ The system SHALL register rule `split` with `registerRule`, configured as `decis
 
 ### Requirement: Initiative gate completion
 The `initiative` gate SHALL be registered with `registerGate` and decided by a human; its result SHALL be the `gate` comment recorded with the human's adapter. When the answer is approved and valid, completion SHALL, before writing the `gate` comment and skipping each step already done:
-1. find the open issue labeled `livespec:initiative` titled with the initiative name, or create it with `Goal`, `Capabilities` and an empty `## Changes` section;
-2. for each entry other than the current change, in dependency order, find the open `livespec` issue with that title and `Initiative: #<T>`, or create it in `shape` with `Initiative: #<T>`, `Depends` resolved to issue numbers, `Capabilities: new [], modified []`, `Product impact: —`, the short Proposal and the empty remaining sections;
+1. find the open issue labeled `livespec:initiative` titled with the initiative name, or create it with the status note region, `Goal`, `Capabilities` and an empty `## Changes` section;
+2. for each entry other than the current change, in dependency order, find the open `livespec` issue with that title and `Initiative: #<T>`, or create it in `shape` with `Initiative: #<T>`, `Depends` resolved to issue numbers, `Capabilities: new [], modified []`, `Product impact: —`, the short Proposal as its `## What changes` section and the other sections empty;
 3. write the `## Changes` list of the tracking issue in dependency order, one `- [ ] #<n> <name> — Depends: <#…|—>` line per entry, through a versioned write;
-4. write `Initiative: #<T>`, `Depends` and the short Proposal on the current change through a versioned write.
+4. write `Initiative: #<T>`, `Depends` and the short Proposal as `## What changes` on the current change through a versioned write.
 
 The answer SHALL be superseded when, at validation, an entry name other than the current change's matches an open `livespec` issue without `Initiative: #<T>`, the initiative name of a new initiative matches an open `livespec:initiative` issue that this request did not create, or the resulting graph has a cycle. No unit SHALL be planned by completion.
 
@@ -67,7 +67,7 @@ The answer SHALL be superseded when, at validation, an entry name other than the
 - **THEN** no issue is created and the current change stays in `shape`
 
 ### Requirement: Initiative amendment
-When the current change has an `Initiative: #<T>` line, `initiative_propose` SHALL send a light `initiative` request that amends #<T>, and the review payload SHALL show only the affected entries. An amendment MAY add entries, edit the Proposal of a change whose `## Units` is empty, edit the `Depends` of a change with no `Branch` line, remove an abandoned dependency from any open change's `Depends` (started or parked included), and remove the entry of an abandoned change. It MUST refuse any other edit, naming it, and any amendment that creates a cycle.
+When the current change has an `Initiative: #<T>` line, `initiative_propose` SHALL send a light `initiative` request that amends #<T>, and the review payload SHALL show only the affected entries. An amendment MAY add entries, edit the Proposal of a change that has no `unit-plan` entry, edit the `Depends` of a change with no `Branch` line, remove an abandoned dependency from any open change's `Depends` (started or parked included), and remove the entry of an abandoned change. It MUST refuse any other edit, naming it, and any amendment that creates a cycle.
 
 On approval, completion SHALL create the new change issues and apply the edits as in "Initiative gate completion", writing each `Depends` edit both on the change's `Depends` line and in its entry, and appending new entries to the `## Changes` list. A removed entry no longer counts toward the initiative, so the `change_close` of the last remaining change closes the initiative as change-close "Close tool" step 2 defines.
 
@@ -88,7 +88,7 @@ On approval, completion SHALL create the new change issues and apply the edits a
 - **THEN** `initiative_propose` refuses and names the cycle
 
 #### Scenario: Planned change cannot be re-proposed
-- **WHEN** the amendment edits the Proposal of an entry whose `## Units` is not empty
+- **WHEN** the amendment edits the Proposal of an entry that has `unit-plan` entries
 - **THEN** the tool refuses, names the entry and says to use `change_split` or `unit_amend`
 
 ### Requirement: Change dependencies and readiness
@@ -140,7 +140,7 @@ When the change has an initiative, another entry of it is checked, and the local
 1. fetch the integration branch and, when its tip is not an ancestor of HEAD, run `git merge --no-edit origin/<integration branch>`; on a conflict it SHALL abort the merge, refuse, and say to merge by hand and rerun;
 2. record the integration tip as the new `Base` in the issue and in the `livespecBase` git config;
 3. run every done unit's `Verify` at HEAD and post one own `regression` comment with the old and new base, HEAD, and per unit the exit code, verdict and redacted output tail;
-4. untick every done unit whose `Verify` was red or invalid or whose `Covers` names a requirement changed in the living specs between the old and new base, in one versioned body write, and post a `stale` comment naming those units that is not a counted iteration. When any unit was unticked and the change is in a phase after `build`, the `stale` comment SHALL also list every phase after `build` and the phase label SHALL move to `build`.
+4. append a `unit-done` entry with `done: false` for every done unit whose `Verify` was red or invalid or whose `Covers` names a requirement changed in the living specs between the old and new base, and post a `stale` comment naming those units that is not a counted iteration. When any unit was unticked and the change is in a phase after `build`, the `stale` comment SHALL also list every phase after `build` and the phase label SHALL move to `build`.
 
 The marker kind `regression` SHALL be registered. A merge with conflicts resolved by hand SHALL need the review gate again, as ship-phase "Reviewed HEAD" defines.
 
@@ -184,8 +184,8 @@ The system SHALL register the waivable check `size-limits` and list it in the de
 - the change is parked, or a listed unit is named by its latest `parked` record.
 
 Otherwise it SHALL:
-1. create the new change issue in `shape` with the moved unit blocks under `## Units`, their status lines pending, `Initiative` copied from `#N`, `Depends: #N` only when a moved unit lists a unit that stays in `Depends`, and `Capabilities` naming the capabilities that the moved units' `Covers` name, as `modified`, or as `new` when `#N` declares them new;
-2. remove the moved units from `#N` and drop from `#N`'s `Capabilities` every capability that only moved units cover, with one versioned write;
+1. create the new change issue in `shape` with the moved units as new `unit-plan` entries in its ledger, not done, `Initiative` copied from `#N`, `Depends: #N` only when a moved unit lists a unit that stays in `Depends`, and `Capabilities` naming the capabilities that the moved units' `Covers` name, as `modified`, or as `new` when `#N` declares them new;
+2. append a `unit-plan` entry with `dropped: true` for each moved unit to `#N`'s ledger and drop from `#N`'s `Capabilities` every capability that only moved units cover, with one versioned write;
 3. post a `stale` comment on `#N` listing `plan` and every later phase, which is not a counted iteration, and, when `#N` is in a phase after `plan`, move its phase label to `plan`, so its plan gate must be approved again;
 4. when `#N` has an initiative, insert the new entry right after `#N`'s entry through a versioned write; otherwise, when the new change gets `Depends: #N`, create an initiative named `<#N's name>-split` listing `#N` and then the new change, and write its `Initiative` line on both.
 
@@ -216,3 +216,14 @@ The new change's plan gate SHALL be requested when it reaches `plan`.
 #### Scenario: Started unit cannot move
 - **WHEN** U5 is started and `change_split #35 --units U5 --into x` runs
 - **THEN** the tool refuses and names U5
+
+### Requirement: Initiative status note
+An initiative tracking issue body SHALL hold the status note region (change-issue-format "Status note") right after its `Goal` and `Capabilities` lines and before `## Changes`, showing the changes checked over all entries, the entries that are ready and not started, and the next human action. The `## Changes` list SHALL stay the human-readable checklist. The note SHALL be rewritten whenever an entry is ticked, added or removed.
+
+#### Scenario: Progress on the initiative
+- **WHEN** initiative #30 lists three entries, one ticked, and #35 is ready and not started
+- **THEN** the note shows `1 of 3 changes done`, names #35 as ready, and the `## Changes` list is unchanged
+
+#### Scenario: Tick rewrites the note
+- **WHEN** `change_close` ticks the entry of #35
+- **THEN** the checkbox of that line flips, the note shows `2 of 3 changes done`, and every other line is byte-identical

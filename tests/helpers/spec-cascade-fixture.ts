@@ -2,7 +2,10 @@
 // a change on its branch whose `rate-limit` spec is valid (every requirement has a scenario), a forge with
 // one-shot faults, and the helpers that seed the plan lock, edit the spec and read what the cascade wrote.
 
-import { parseChange } from "../../src/core/change.ts";
+import { readChange } from "../../src/core/read-change.ts";
+import { defaultGitExec, type GitExec } from "../../src/engine/git-exec.ts";
+import type { Ledger } from "../../src/ledger/index.ts";
+import { readLedger } from "../../src/ledger/store.ts";
 import { unitDigest } from "../../src/core/digest.ts";
 import type { Git } from "../../src/engine/git.ts";
 import { deriveIterations } from "../../src/engine/iterations.ts";
@@ -64,10 +67,37 @@ export const UNITS: U[] = [
 export const changeBody = (units: U[] = UNITS, header: string[] = []): string =>
 	[...header, "Depends: —", "Capabilities: new [], modified [rate-limit]", "Product impact: none — test fixture", "", "## Proposal", "Limit.", "## Design", "Counter.", "## Questions", "", "## Units", ...units.map(block), "## Durable docs", ""].join("\n");
 
-/** Forge faults a test arms; each fires once. `ops` lists every mutation in order. */
-type Faults = { ops: string[]; conflictOnce: boolean; commentFailsOnce: boolean; labelsFailOnce: boolean };
+/**
+ * Faults a test arms; each fires once. `ops` lists every mutation in order (`untick` is a `unit-done` ledger append).
+ * `untickFailsOnce` fails the first `unit-done` append (`untickFaults` or `untickGit` arm it).
+ */
+type Faults = { ops: string[]; untickFailsOnce: boolean; commentFailsOnce: boolean; labelsFailOnce: boolean };
 
-export const noFaults = (): Faults => ({ ops: [], conflictOnce: false, commentFailsOnce: false, labelsFailOnce: false });
+export const noFaults = (): Faults => ({ ops: [], untickFailsOnce: false, commentFailsOnce: false, labelsFailOnce: false });
+
+/** Wraps `ledger.append` so a `unit-done` append is recorded in `f.ops` and fails once while `f.untickFailsOnce`. */
+export function untickFaults(ledger: Ledger, f: Faults): void {
+	const append = ledger.append.bind(ledger);
+	ledger.append = async (n, input) => {
+		if (input.kind === "unit-done") {
+			if (f.untickFailsOnce) {
+				f.untickFailsOnce = false;
+				throw new Error("injected unit-done failure");
+			}
+			f.ops.push("untick");
+		}
+		return append(n, input);
+	};
+}
+
+/** A git runner that fails the ref update of a `unit-done` append once while `f.untickFailsOnce`. */
+export const untickGit = (f: Faults) => (real: GitExec): GitExec => (args, opts) => {
+	if (f.untickFailsOnce && args[0] === "update-ref" && args[2]?.startsWith("livespec: unit-done ")) {
+		f.untickFailsOnce = false;
+		return Promise.resolve({ code: 1, stdout: "", stderr: "injected unit-done failure" });
+	}
+	return real(args, opts);
+};
 
 export function faultyForge(inner: Forge, f: Faults): Forge {
 	const wrapped: Partial<Forge> = {
@@ -80,10 +110,6 @@ export function faultyForge(inner: Forge, f: Faults): Forge {
 			return inner.createComment(n, text);
 		},
 		updateIssueBody: async (n, text, version) => {
-			if (f.conflictOnce) {
-				f.conflictOnce = false;
-				return { status: "conflict", current: version, changed: ["body"] };
-			}
 			f.ops.push("body");
 			return inner.updateIssueBody(n, text, version);
 		},
@@ -119,6 +145,7 @@ export async function cascadeHarness(o: CascadeHarnessOptions = {}): Promise<Cas
 		...(o.ui === undefined ? {} : { ui: o.ui }),
 		...(o.config === undefined ? {} : { config: o.config }),
 	});
+	untickFaults(h.session.ledger, faults);
 	return { ...h, faults };
 }
 
@@ -128,8 +155,8 @@ type LockOptions = { headSha?: string; legacy?: boolean; scope?: string[] };
  * Posts an approved plan gate locking the issue's units, bound to `headSha` (default HEAD); unless `legacy`,
  * it records the requirement digests at HEAD for `scope` (default the change's scope).
  */
-export async function seedLock(world: MemoryWorld, n: number, git: Git, o: LockOptions = {}): Promise<void> {
-	const change = parseChange(await world.bodyOf(n));
+export async function seedLock(world: MemoryWorld, n: number, git: Git, root: string, o: LockOptions = {}): Promise<void> {
+	const change = readChange(await world.bodyOf(n), (await readLedger(defaultGitExec, root, n)).entries);
 	const scope = o.scope ?? requirementScope(change);
 	const head = await git.head();
 	const record = o.legacy ? {} : { requirements: await requirementDigests(git, head, scope), requirement_scope: scope };
@@ -148,7 +175,7 @@ export async function seedOwn(h: CascadeHarness, kind: string, id: string, data:
 
 /** Seeds the plan lock and refreshes; the fault log starts empty after it. */
 export async function lock(h: CascadeHarness, o: LockOptions = {}): Promise<void> {
-	await seedLock(h.world, h.n, h.session.git, o);
+	await seedLock(h.world, h.n, h.session.git, h.root, o);
 	await h.session.comments?.invalidate(h.n);
 	await h.session.refresh();
 	h.faults.ops.length = 0;
@@ -166,7 +193,7 @@ export async function own(h: ToolHarness): Promise<MarkedComment[]> {
 	return (await readOwnRecords(h.world.forge, h.session.ledger, h.n, { login: BOT_LOGIN })).records;
 }
 export const stales = async (h: ToolHarness, prefix: string) => (await own(h)).filter((m) => m.kind === "stale" && m.id.startsWith(prefix));
-export const doneUnits = async (h: ToolHarness) => parseChange(await h.world.bodyOf(h.n)).units.filter((u) => u.done).map((u) => u.id);
+export const doneUnits = async (h: Pick<ToolHarness, "world" | "n" | "root">) => readChange(await h.world.bodyOf(h.n), (await readLedger(defaultGitExec, h.root, h.n)).entries).units.filter((u) => u.done).map((u) => u.id);
 export const phaseOf = async (h: ToolHarness) => (await h.world.forge.getIssue(h.n)).labels.filter((l) => l.startsWith("livespec:phase/"));
 export const iterations = async (h: ToolHarness) => deriveIterations(await own(h)).count;
 export const dataOf = (m: MarkedComment | undefined) => (m?.data ?? {}) as Record<string, unknown>;

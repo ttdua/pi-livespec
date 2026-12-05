@@ -245,3 +245,18 @@ describe("prose gate comment", () => {
 		expect(() => registerKind("gate-answer")).toThrow();
 	});
 });
+
+describe("migrated ledger-kind comments", () => {
+	const body = (id: string) => `<!-- livespec:receipt:${id} -->\n\`\`\`yaml\nok: true\n\`\`\``;
+
+	it("Migrated comment: ignored without a warning when an entry holds its id in from", () => {
+		const result = filterMarked([comment("501", "naicoi", body("u1"))], "naicoi", new Set(["501"]));
+		expect(result.comments).toEqual([]);
+		expect(result.warnings).toEqual([]);
+	});
+
+	it("only the migrated comment is skipped; an unmigrated one still warns", () => {
+		const result = filterMarked([comment("501", "naicoi", body("u1")), comment("502", "naicoi", body("u2"))], "naicoi", new Set(["501"]));
+		expect(result.warnings).toEqual(["ignored 1 receipt comments: receipt records live in the ledger"]);
+	});
+});

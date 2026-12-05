@@ -5,6 +5,8 @@
 import { createHash } from "node:crypto";
 import { type Change, parseChange } from "../core/change.ts";
 import { unitDigest } from "../core/digest.ts";
+import { isLegacyBody, legacyHeadings } from "../core/legacy-body.ts";
+import { UNIT_HEADING } from "../core/unit-parse.ts";
 import type { MarkedComment } from "../forge/markers.ts";
 import type { Outcome } from "../interaction/approver.ts";
 
@@ -52,7 +54,6 @@ type Fact =
 	| { kind: "stale"; at: number; data: StaleData };
 
 const PLAN_PHASE = "plan";
-const QUESTIONS_SECTION = "## Questions";
 const OUTCOMES = new Set<string>(["approved", "approved_with_notes", "changes_requested", "dismissed"]);
 const ACTIONS = new Set<string>(["edit", "add", "drop"]);
 
@@ -178,7 +179,23 @@ function lockOf(facts: Fact[], base: Extract<Fact, { kind: "gate" }> | undefined
 	return locked;
 }
 
-/** Units in the body with no locked digest or a different current digest; none without a lock. */
+/**
+ * Units whose latest `unit-plan` record is `dropped`: out of the plan, so out of the lock (unit-planning "Digest lock
+ * and frozen units"). A `unit-plan` that changes a unit without an approved amendment keeps the old locked digest,
+ * so the unit reads as frozen below.
+ */
+function droppedUnits(marked: MarkedComment[]): Set<string> {
+	const latest = new Map<string, boolean>();
+	for (const m of marked) if (m.kind === "unit-plan" && isObject(m.data)) latest.set(m.id, m.data.dropped === true);
+	return new Set([...latest].filter(([, dropped]) => dropped).map(([id]) => id));
+}
+
+function withoutDropped(locked: Record<string, string> | undefined, dropped: Set<string>): Record<string, string> | undefined {
+	if (locked === undefined || dropped.size === 0) return locked;
+	return Object.fromEntries(Object.entries(locked).filter(([id]) => !dropped.has(id)));
+}
+
+/** Units of the change with no locked digest or a different current digest; none without a lock. */
 function frozenOf(change: Change, locked: Record<string, string> | undefined): string[] {
 	if (!locked) return [];
 	return change.units.filter((u) => locked[u.id] !== unitDigest(u)).map((u) => u.id);
@@ -219,7 +236,7 @@ function validGatesOf(facts: Fact[]): Record<string, GateResult | undefined> {
 export function deriveLocks(change: Change, marked: MarkedComment[]): LockState {
 	const facts = readFacts(marked);
 	const gate = lockGateOf(facts);
-	const locked = lockOf(facts, gate);
+	const locked = withoutDropped(lockOf(facts, gate), droppedUnits(marked));
 	const baseline = baselineOf(gate);
 	return {
 		locked,
@@ -230,13 +247,53 @@ export function deriveLocks(change: Change, marked: MarkedComment[]): LockState 
 	};
 }
 
-/** Line indices of the `## Questions` section, heading included, up to the next H2. */
-function questionLines(texts: string[]): Set<number> {
-	const skip = new Set<number>();
-	const start = texts.indexOf(QUESTIONS_SECTION);
-	if (start === -1) return skip;
-	for (let i = start; i < texts.length && (i === start || !texts[i]?.startsWith("## ")); i++) skip.add(i);
-	return skip;
+const LEGACY_STATUS = /^- \[[ xX]\] \S.*$/;
+
+/**
+ * Line indices an old-rules digest left out (`## Questions`) or blanked (the status line ending each `### U<n>` block
+ * under `## Units`), so a gate requested before the ledger held units still matches until migration. Fenced code
+ * blocks hold no sections; the headings come from the same reader as legacy detection.
+ */
+function legacyLines(texts: string[]): { skip: number[]; blank: number[] } {
+	const headings = legacyHeadings(texts);
+	const endOf = (start: number): number => {
+		let end = start + 1;
+		while (end < texts.length && !texts[end]?.startsWith("## ")) end++;
+		return end;
+	};
+	const skip: number[] = [];
+	const blank: number[] = [];
+	for (const h of headings) {
+		const end = endOf(h.index);
+		if (h.name === "Questions") {
+			for (let k = h.index; k < end; k++) skip.push(k);
+			continue;
+		}
+		for (let i = h.index + 1; i < end; i++) {
+			if (!UNIT_HEADING.test(texts[i] ?? "")) continue;
+			let stop = i + 1;
+			while (stop < end && !UNIT_HEADING.test(texts[stop] ?? "")) stop++;
+			let last = stop - 1;
+			while (last > i && (texts[last] ?? "").trim() === "") last--;
+			if (last > i && LEGACY_STATUS.test(texts[last] ?? "")) blank.push(last);
+		}
+	}
+	return { skip, blank };
+}
+
+/** Line indices of the status region, markers included. */
+function regionLines(change: Change): number[] {
+	const r = change.statusRegion;
+	return r ? Array.from({ length: r.end - r.start + 1 }, (_, k) => r.start + k) : [];
+}
+
+/** Line indices of the `## Changelog` section, heading included, up to the next H2. */
+function changelogLines(texts: string[]): number[] {
+	const start = texts.indexOf("## Changelog");
+	if (start === -1) return [];
+	const out = [start];
+	for (let i = start + 1; i < texts.length && !texts[i]?.startsWith("## "); i++) out.push(i);
+	return out;
 }
 
 /** Index of the header `PR:` line (before the first H2), or -1. */
@@ -246,18 +303,31 @@ function prLineIndex(texts: string[]): number {
 }
 
 /**
- * sha256 hex of the body without `## Questions`, with unit status lines blanked and line endings normalized.
- * `ignorePr` also leaves out the header `PR:` line, the one line `change_ship` writes itself.
+ * sha256 hex of the body without the status region and `## Changelog`, with line endings normalized.
+ * `ignorePr` also leaves out the header `PR:` line, the one line `change_ship` writes itself. `v2` is the rule set of
+ * requests marked `digest_version: 2`, applied whatever the body looks like. Without it, a legacy body (`## Units` or
+ * `## Questions`) is digested as before the ledger held units: without `## Questions` and with unit status lines blanked.
  */
-export function gateDigest(body: string, o: { ignorePr?: boolean } = {}): string {
-	const change = parseChange(body);
-	const texts = change.lines.map((l) => l.text);
-	const skip = questionLines(texts);
+export function gateDigest(body: string, o: { ignorePr?: boolean; v2?: boolean } = {}): string {
+	const parsed = parseChange(body);
+	const texts = parsed.lines.map((l) => l.text);
+	const legacy = o.v2 !== true && isLegacyBody(body) ? legacyLines(texts) : { skip: [], blank: [] };
+	const skip = new Set<number>(legacy.skip);
+	const blank = new Set<number>(legacy.blank);
 	if (o.ignorePr === true) {
 		const pr = prLineIndex(texts);
 		if (pr !== -1) skip.add(pr);
 	}
-	const status = new Set(change.units.map((u) => u.statusLine).filter((i) => i >= 0));
-	const kept = texts.flatMap((t, i) => (skip.has(i) ? [] : [status.has(i) ? "" : t]));
+	for (const i of regionLines(parsed)) skip.add(i);
+	for (const i of changelogLines(texts)) skip.add(i);
+	const kept = texts.flatMap((t, i) => (skip.has(i) ? [] : [blank.has(i) ? "" : t]));
 	return createHash("sha256").update(kept.join("\n")).digest("hex");
+}
+
+/** The digest rules a stored request was made under: `digest_version: 2` marks the ledger-era rules. */
+export const DIGEST_VERSION = 2;
+
+/** `gateDigest` under the rules of `request`. */
+export function digestUnder(request: { digest_version?: number } | undefined, body: string, o: { ignorePr?: boolean } = {}): string {
+	return gateDigest(body, { ...o, v2: request?.digest_version === DIGEST_VERSION });
 }

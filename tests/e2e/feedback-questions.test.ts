@@ -1,3 +1,4 @@
+import { ledgerChange } from "../helpers/legacy-to-ledger.ts";
 // A pull request feedback round keeps every human item as its own finding and raises one question per item
 // (finding-routing "Aggregate findings"; ship-phase feedback).
 
@@ -45,7 +46,7 @@ test("two conversation comments become two needs-decision findings and two disti
 	const findings = (aggregate?.data.findings ?? []) as AggregateFinding[];
 	expect(findings).toHaveLength(2);
 	expect(findings.map((f) => [f.location.replace(/:\d+$/, ""), f.route])).toEqual([[`pr#${h.pr}`, "question"], [`pr#${h.pr}`, "question"]]);
-	const questions = parseChange(await h.world.bodyOf(h.n)).questions.map((q) => q.text);
+	const questions = (await ledgerChange(h, h.n)).questions.map((q) => q.text);
 	expect(questions).toHaveLength(2);
 	const id = aggregate?.commentId;
 	expect(questions[0]).toContain(`finding:${id}:0`);

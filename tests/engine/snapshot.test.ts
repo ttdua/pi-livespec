@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import * as readChangeModule from "../../src/core/read-change.ts";
 import { parseChange, type Unit } from "../../src/core/change.ts";
 import { unitDigest } from "../../src/core/digest.ts";
 import { CommentsCache } from "../../src/engine/comments-cache.ts";
@@ -17,11 +18,17 @@ import type { Forge } from "../../src/forge/types.ts";
 import { requestComment } from "../../src/interaction/requests.ts";
 import { aggregateComment } from "../../src/review/records.ts";
 import { FIXTURE_BODY } from "../helpers/change-state.ts";
+import { FIXTURE_ENTRIES, fixtureBlock, NEW_BODY } from "../helpers/ledger-change.ts";
 import { commitAll, makeRepo, writeIn } from "../helpers/repo.ts";
 import { MemoryWorld } from "../forge/memory-forge.ts";
 import { BOT_LOGIN, OTHER_LOGIN } from "../forge/world.ts";
 
 const BUILD_LABELS = ["livespec", "livespec:phase/build"];
+
+vi.mock("../../src/core/read-change.ts", async (original) => {
+	const real = await original<typeof import("../../src/core/read-change.ts")>();
+	return { ...real, readChange: vi.fn(real.readChange) };
+});
 
 let dir: string;
 let world: MemoryWorld;
@@ -558,5 +565,42 @@ describe("ledger records", () => {
 			await world.forge.updateComment(gate.id, SETTLED.replaceAll("define", "ship").replace("Define", "Ship"), gate.version);
 			expect((await readChangeSnapshot(shared, n)).gateComments).toMatchObject([{ id: gate.id, state: "approved" }]);
 		});
+	});
+});
+
+describe("units and questions from the ledger", () => {
+	async function seedNew(): Promise<number> {
+		const n = await world.seedIssue({ title: "t", body: withBase(NEW_BODY, base), labels: BUILD_LABELS });
+		const ledger = createLedger(defaultGitExec, root);
+		for (const e of FIXTURE_ENTRIES) await ledger.append(n, { kind: e.kind, id: e.id, data: e.data });
+		return n;
+	}
+
+	test("the snapshot reads units, done state and questions from the ledger once", async () => {
+		const n = await seedNew();
+		await world.postComment(n, BOT_LOGIN, writeMarked("question", "Q2.question-Q2.1", { request: "question-Q2.1", class: "non-blocking", answer: "yes" }));
+		vi.mocked(readChangeModule.readChange).mockClear();
+		const state = await readChangeSnapshot(deps(), n);
+		expect(readChangeModule.readChange).toHaveBeenCalledTimes(1);
+		expect(state.change.units.map((u) => [u.id, u.done])).toEqual([["U1", true], ["U3", false]]);
+		expect(state.change.questions.map((q) => [q.id, q.kind, q.checked, q.answer])).toEqual([["Q1", "blocking", false, undefined], ["Q2", "non-blocking", true, "yes"]]);
+		expect(state.sections).toEqual({ Capabilities: true, Proposal: true, Design: true, Units: true });
+		expect(state.legacyBody).toBeUndefined();
+	});
+
+	test("Units is absent on a new body without unit-plan entries; Proposal reads ## What changes", async () => {
+		const n = await world.seedIssue({ title: "t", body: withBase(NEW_BODY, base), labels: BUILD_LABELS });
+		const state = await readChangeSnapshot(deps(), n);
+		expect(state.sections).toEqual({ Capabilities: true, Proposal: true, Design: true, Units: false });
+		const empty = await world.seedIssue({ title: "t", body: withBase(NEW_BODY.replace("Limit each client IP.", ""), base), labels: BUILD_LABELS });
+		expect((await readChangeSnapshot(deps(), empty)).sections.Proposal).toBe(false);
+	});
+
+	test("a dropped unit leaves Units absent", async () => {
+		const n = await world.seedIssue({ title: "t", body: withBase(NEW_BODY, base), labels: BUILD_LABELS });
+		const ledger = createLedger(defaultGitExec, root);
+		await ledger.append(n, { kind: "unit-plan", id: "U1", data: { unit: "U1", ...fixtureBlock("U1") } });
+		await ledger.append(n, { kind: "unit-plan", id: "U1", data: { unit: "U1", ...fixtureBlock("U1"), dropped: true } });
+		expect((await readChangeSnapshot(deps(), n)).sections.Units).toBe(false);
 	});
 });

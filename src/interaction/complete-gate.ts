@@ -2,12 +2,11 @@
 // `stale` comment on changes requested, then the gate result, which the
 // dispatcher's record writer writes last. The phase advance is derived by `nextStep`.
 
-import { parseChange } from "../core/change.ts";
 import { unitDigest } from "../core/digest.ts";
 import { gateEffects } from "../engine/gates.ts";
 import { validApproval } from "../engine/locks.ts";
 import type { AdapterName, Answered, GateSnapshot, RequestRecord } from "./approver.ts";
-import { type ApplyFn, phasesAfter, postOnce, readIssue, type Run } from "./complete-effects.ts";
+import { type ApplyFn, currentChange, phasesAfter, postOnce, readIssue, type Run } from "./complete-effects.ts";
 import { applyOverrides } from "./complete-overrides.ts";
 import { type AnswerData, snapshotOf } from "./requests.ts";
 import { staleComment } from "./stale.ts";
@@ -64,8 +63,10 @@ async function writeStale(run: Run, request: RequestRecord, target: string): Pro
 	await postOnce(run, "stale", request.id, staleComment(request.id, { reason: `${request.subject} changes requested`, phases }));
 }
 
-async function lockedDigests(run: Run): Promise<Record<string, string>> {
-	const units = parseChange((await readIssue(run)).body).units;
+/** The digests the plan gate displayed when it recorded them; a request stored before that locks the current units. */
+async function lockedDigests(run: Run, shown: Record<string, string> | undefined): Promise<Record<string, string>> {
+	if (shown !== undefined) return { ...shown };
+	const units = (await currentChange(run)).units;
 	return Object.fromEntries(units.map((u) => [u.id, unitDigest(u)]));
 }
 
@@ -81,7 +82,7 @@ export const applyGate: ApplyFn = async (run, record: AnswerData) => {
 	const isPhase = run.ctx.pack.phases.some((p) => p.id === target);
 	const superseded = record.verdict === "superseded";
 	const approvedPlan = validApproval({ outcome: answer.outcome, superseded }) && target === PLAN;
-	if (approvedPlan) await applyOverrides(run, answer);
+	if (approvedPlan) await applyOverrides(run, answer, request.id);
 	if (validApproval({ outcome: answer.outcome, superseded })) await runEffects(run, record, target);
 	if (!superseded && answer.outcome === "changes_requested" && isPhase) await writeStale(run, request, target);
 	const input: GateCommentInput = {
@@ -96,7 +97,7 @@ export const applyGate: ApplyFn = async (run, record: AnswerData) => {
 	if (shown !== undefined) input.findings = shown;
 	if (superseded) input.superseded = true;
 	if (approvedPlan) {
-		input.locked = await lockedDigests(run);
+		input.locked = await lockedDigests(run, snapshot.units);
 		if (run.ctx.agentSkills !== undefined) input.agentSkills = run.ctx.agentSkills;
 		// Recorded at the request's HEAD by `spec_gate`; a request stored before that release has neither.
 		if (snapshot.requirements !== undefined) input.requirements = snapshot.requirements;

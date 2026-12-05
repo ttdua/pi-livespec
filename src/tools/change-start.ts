@@ -11,6 +11,7 @@ import { parseChange } from "../core/change.ts";
 import { messageOf } from "../core/messages.ts";
 import { isKebabName } from "../core/names.ts";
 import { setHeaderLine } from "../core/sections.ts";
+import { repoUrlOf, withAffectedSpecs } from "../core/status-note.ts";
 import type { DepFact } from "../engine/deps-facts.ts";
 import { type Git, integrationBranch } from "../engine/git.ts";
 import { parkedRecord } from "../engine/parked.ts";
@@ -148,14 +149,15 @@ async function rollback(git: Git, branch: string, previous: string): Promise<voi
 
 type WriteOutcome = { kind: "written" } | { kind: "conflict"; changed: string[] } | { kind: "thrown"; error: unknown };
 
-function startBody(body: string, branch: string, base: string): string {
-	return setHeaderLine(setHeaderLine(body, BASE_KEY, base), BRANCH_KEY, branch);
+function startBody(issue: Issue, branch: string, base: string): string {
+	const body = setHeaderLine(setHeaderLine(issue.body, BASE_KEY, base), BRANCH_KEY, branch);
+	return withAffectedSpecs(body, repoUrlOf(issue.url));
 }
 
 /** Writes `Base:` and `Branch:` with the version that was read; a thrown error is returned, not raised. */
 async function recordStart(forge: CachedForge, issue: Issue, branch: string, base: string): Promise<WriteOutcome> {
 	try {
-		const r = await forge.updateIssueBody(issue.number, startBody(issue.body, branch, base), issue.version);
+		const r = await forge.updateIssueBody(issue.number, startBody(issue, branch, base), issue.version);
 		return r.status === "written" ? { kind: "written" } : { kind: "conflict", changed: r.changed };
 	} catch (error) {
 		return { kind: "thrown", error };

@@ -20,6 +20,7 @@ import { openDraftMode } from "../ship/push-open.ts";
 import { pushDraftMode } from "../ship/push-draft.ts";
 import { pushReadyMode } from "../ship/push-ready.ts";
 import { PUSH_TOOL, type PushBranch, refusePush, REMOTE } from "../ship/push-common.ts";
+import { freshLegacyRefusal } from "../ship/ship-writes.ts";
 import { cleanBranchRefusal, shipPhaseRefusal } from "../ship/ship-refusals.ts";
 import { prepareWrite, requireChange, type ToolResult, type WriteContext } from "./guard.ts";
 import { registerLivespecTool } from "./register.ts";
@@ -61,6 +62,8 @@ function modeOf(state: ChangeState, phase: string): Mode | string {
 const branchPusher = (w: WriteContext, n: number, pin: Pin): PushBranch => async (branch) => {
 	const moved = await pinRefusal(w, n, pin);
 	if (moved !== undefined) return moved;
+	const legacy = await freshLegacyRefusal(w.forge, n, PUSH_TOOL);
+	if (legacy) return legacy;
 	try {
 		await guardedPush(w.session.exec, w.session.cwd, REMOTE, `${pin.head}:refs/heads/${branch}`);
 		return undefined;
@@ -72,6 +75,11 @@ const branchPusher = (w: WriteContext, n: number, pin: Pin): PushBranch => async
 async function push(deps: { poll: ShipPoll }): Promise<ToolResult<undefined>> {
 	const w = await prepareWrite();
 	if (!w.ok) return refusePush(w.message);
+	const before = requireChange(w.session);
+	if (before.ok) {
+		const legacy = await freshLegacyRefusal(w.forge, before.state.issue.number, PUSH_TOOL);
+		if (legacy) return refusePush(legacy);
+	}
 	const phaseBefore = phaseOf(w.session);
 	const polled = await runPoll(deps.poll, w.session);
 	if ("refusal" in polled) return refusePush(polled.refusal);

@@ -22,6 +22,7 @@ import { parseChange } from "../../src/core/change.ts";
 import { unitDigest } from "../../src/core/digest.ts";
 import { writeMarked } from "../../src/forge/markers.ts";
 import { MemoryWorld } from "../forge/memory-forge.ts";
+import { legacyToLedger, questionResult, seedLedger } from "../helpers/legacy-to-ledger.ts";
 import { BOT_LOGIN } from "../forge/world.ts";
 import { FakePi, type FakeUI, fakeCtx } from "../hooks/fake-pi.ts";
 import { commitAll, makeRepo, writeIn } from "../helpers/repo.ts";
@@ -58,7 +59,7 @@ export type ToolHarnessOptions = {
 	/** Scripted dialogs of the tool `ctx`; without it the ctx has no UI. */
 	ui?: FakeUI;
 	/** Seeds an open change issue on `livespec/per-ip-cap` (or `branch`): `Base:` and `Branch:` lines, then `body`. */
-	change?: { body: string; phase?: string; /** Opens a draft pull request on the branch and names it on a `PR:` line, as a change that already ran `change_push` has. */ draft?: boolean };
+	change?: { body: string; phase?: string; /** Seeds the body as given, `## Units`/`## Questions` included (a legacy body); by default they move to the ledger. */ legacy?: boolean; /** Opens a draft pull request on the branch and names it on a `PR:` line, as a change that already ran `change_push` has. */ draft?: boolean };
 	/** With `change`: posts an approved plan `gate` comment locking every unit at its current digest. */
 	locked?: boolean;
 };
@@ -67,13 +68,18 @@ const CHANGE_BRANCH = "livespec/per-ip-cap";
 const LOCKED_AT = "2026-11-15T10:00:00.000Z";
 
 /** Seeds the change issue of `o.change` and, with `o.locked`, the approved plan gate that locks its units. */
-async function seedChange(world: MemoryWorld, o: ToolHarnessOptions, head: string, branch: string): Promise<number> {
+async function seedChange(world: MemoryWorld, o: ToolHarnessOptions, head: string, branch: string, root: string): Promise<number> {
 	if (!o.change) return 0;
 	const pr = o.change.draft === true ? await world.forge.createPullRequest({ head: branch, base: "main", title: "per-ip-cap", body: "", draft: true }) : undefined;
-	const body = `Base: ${head}\nBranch: ${branch}\n${pr === undefined ? "" : `PR: #${pr.number}\n`}${o.change.body}`;
+	const legacyBody = `Base: ${head}\nBranch: ${branch}\n${pr === undefined ? "" : `PR: #${pr.number}\n`}${o.change.body}`;
+	// A body given in the old format is seeded as the new body plus the ledger entries that hold its units and questions.
+	const converted = o.change.legacy === true ? { body: legacyBody, entries: [], answers: [] } : legacyToLedger(legacyBody);
+	const body = converted.body;
 	const n = await world.seedIssue({ title: "per-ip-cap", body, labels: ["livespec", `livespec:phase/${o.change.phase ?? "build"}`] });
+	await seedLedger(defaultGitExec, root, n, converted.entries);
+	for (const a of converted.answers) await world.postComment(n, BOT_LOGIN, questionResult(a.id, a.answer, a.cls));
 	if (o.locked) {
-		const locked = Object.fromEntries(parseChange(body).units.map((u) => [u.id, unitDigest(u)]));
+		const locked = Object.fromEntries(parseChange(legacyBody).units.map((u) => [u.id, unitDigest(u)]));
 		const data = { phase: "plan", outcome: "approved", notes: "", by: "alice", at: LOCKED_AT, adapter: "in-session", head_sha: head, waivers: [], locked };
 		await world.postComment(n, BOT_LOGIN, writeMarked("gate", "plan.self-1", data));
 	}
@@ -117,7 +123,7 @@ export async function toolHarness(o: ToolHarnessOptions = {}): Promise<ToolHarne
 	if (branch) git("switch", "-q", "-c", branch);
 	const head = git("rev-parse", "HEAD");
 	const world = new MemoryWorld();
-	const n = await seedChange(world, o, head, branch ?? "main");
+	const n = await seedChange(world, o, head, branch ?? "main", root);
 	const cacheRoot = join(home, "cache");
 	const forge = new CachedForge(o.forge ? o.forge(world) : world.forge, { cacheRoot, host: "git.example.test", owner: "acme", repo: "shop" });
 	const gitCalls: string[][] = [];

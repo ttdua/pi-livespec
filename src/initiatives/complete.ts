@@ -5,6 +5,7 @@
 
 import { parseChange } from "../core/change.ts";
 import { appendChange, type Initiative, initiativeBody, initiativeRequest, insertChangeBefore, parseInitiative, removeChange, setChangeDepends } from "../core/initiative.ts";
+import { legacyBodyRefusal } from "../core/legacy-body.ts";
 import { replaceSection, setHeaderLine } from "../core/sections.ts";
 import { gateEffects, registerGate, registerGateEffect, registerGateValidator } from "../engine/gates.ts";
 import { LABEL_INITIATIVE, LABEL_LIVESPEC, phaseLabel } from "../forge/labels.ts";
@@ -16,8 +17,10 @@ import type { AnswerData } from "../interaction/requests.ts";
 import { snapshotOf } from "../interaction/requests.ts";
 import { changeBody, dependsValue } from "../core/change-body.ts";
 import { type DraftDep, type DraftEntry, createOrder, draftCycle, existingDepends, type InitiativeDrafts, isInitiativeDrafts } from "./drafts.ts";
+import { hasPlanHistory, ProposalLedgerUnreadable } from "./proposal-plan.ts";
 import { readReferenced, TooManyDependencies } from "./propose-read.ts";
 import { initiativeNumber } from "./readiness.ts";
+import { refreshInitiativeNote } from "./status-note.ts";
 
 export const INITIATIVE_GATE = "initiative";
 export const INITIATIVE_TOOL = "initiative_propose";
@@ -25,8 +28,10 @@ export const INITIATIVE_TOOL = "initiative_propose";
 const FIRST_PHASE = "shape";
 
 /** Writes `edit(body)` on issue `n` with a version check; skipped when nothing changes. A conflict throws, so the next poll retries. */
-async function writeBody(forge: Forge, n: number, edit: (body: string) => string): Promise<void> {
+async function writeBody(forge: Forge, n: number, edit: (body: string) => string, change = false): Promise<void> {
 	const issue = await forge.getIssue(n);
+	const legacy = change && legacyBodyRefusal(INITIATIVE_TOOL, issue.body, n);
+	if (legacy) throw new Error(legacy);
 	const next = edit(issue.body);
 	if (next === issue.body) return;
 	const written = await forge.updateIssueBody(n, next, issue.version);
@@ -107,7 +112,7 @@ function changesList(body: string, d: InitiativeDrafts, ordered: DraftEntry[], n
 	return out;
 }
 
-/** Step 4 as a pure edit of one existing change: its Initiative line (current change), Depends and Proposal. */
+/** Step 4 as a pure edit of one existing change: its Initiative line (current change), Depends and `## What changes`. */
 function changeEdit(body: string, e: DraftEntry, o: { t: number; current: boolean; num: Numbers }): string {
 	let out = o.current && initiativeNumber(parseChange(body)) !== o.t ? setHeaderLine(body, "Initiative", `#${o.t}`) : body;
 	if (e.depends !== undefined) out = setHeaderLine(out, "Depends", dependsValue(numbered(e.depends, o.num)));
@@ -121,6 +126,8 @@ function changeEdit(body: string, e: DraftEntry, o: { t: number; current: boolea
  */
 export async function applyInitiative(run: Run, drafts: InitiativeDrafts, request: string): Promise<{ tracking: number; created: Record<string, number> }> {
 	const forge = run.ctx.forge;
+	const legacy = await legacyEdit(forge, drafts);
+	if (legacy) throw new Error(legacy);
 	const t = await trackingIssue(forge, drafts, request);
 	const ordered = createOrder(drafts.entries);
 	const created = await createEntries(forge, t, ordered);
@@ -128,8 +135,10 @@ export async function applyInitiative(run: Run, drafts: InitiativeDrafts, reques
 	await writeBody(forge, t, (body) => changesList(body, drafts, ordered, num));
 	for (const e of ordered) {
 		if (e.number === undefined) continue;
-		await writeBody(forge, e.number, (body) => changeEdit(body, e, { t, current: e.number === drafts.current, num }));
+		await writeBody(forge, e.number, (body) => changeEdit(body, e, { t, current: e.number === drafts.current, num }), true);
 	}
+	// After the dependency and body changes, so Ready/Next show the final lists.
+	await refreshInitiativeNote(forge, t);
 	return { tracking: t, created };
 }
 
@@ -192,11 +201,39 @@ async function cycleOrTooMany(forge: Forge, d: InitiativeDrafts, tracking: Issue
 	}
 }
 
+async function legacyEdit(forge: Pick<Forge, "getIssue">, drafts: InitiativeDrafts): Promise<string | undefined> {
+	for (const entry of drafts.entries) {
+		if (entry.number === undefined || (entry.number !== drafts.current && entry.proposal === undefined && entry.depends === undefined)) continue;
+		const issue = await forge.getIssue(entry.number);
+		const refused = legacyBodyRefusal(INITIATIVE_TOOL, issue.body, entry.number);
+		if (refused) return refused;
+	}
+	return undefined;
+}
+
+async function plannedEdit(ctx: CompletionCtx, drafts: InitiativeDrafts): Promise<string | undefined> {
+	if (drafts.amend === undefined) return undefined;
+	for (const entry of drafts.entries) {
+		if (entry.number === undefined || entry.proposal === undefined) continue;
+		try {
+			if (await hasPlanHistory(ctx.ledger, entry.number)) return `#${entry.number} already has units: change its plan with change_split or unit_amend instead`;
+		} catch (error) {
+			if (error instanceof ProposalLedgerUnreadable) return error.message;
+			throw error;
+		}
+	}
+	return undefined;
+}
+
 /** Supersedes an approval whose names are taken (by a change outside the initiative or another initiative), or whose graph now has a cycle. */
 async function validateInitiative(ctx: CompletionCtx, req: RequestRecord, ans: Answered): Promise<string | undefined> {
 	if (ans.outcome !== "approved" && ans.outcome !== "approved_with_notes") return undefined;
 	const d = draftsOf(req);
 	if (!d) return "the request holds no initiative drafts";
+	const legacy = await legacyEdit(ctx.forge, d);
+	if (legacy) return legacy;
+	const planned = await plannedEdit(ctx, d);
+	if (planned) return planned;
 	let tracking: Issue | undefined;
 	if (d.amend !== undefined) tracking = await ctx.forge.getIssue(d.amend);
 	else {

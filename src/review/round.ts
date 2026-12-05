@@ -1,6 +1,7 @@
 // The review round's state machine (design D2): from the change state, which stage a `spec_review` call runs next,
 // or why it refuses. Pure; every stage is derived from own marked comments.
 
+import { legacyStateRefusal } from "../core/legacy-body.ts";
 import type { Pack } from "../engine/pack-types.ts";
 import { liftsCap } from "../engine/iterations.ts";
 import { blockingRequests } from "../engine/request-mode.ts";
@@ -98,7 +99,7 @@ function laterStage(state: ChangeState, aggregate: { commentId: string; data: Fi
 
 /** Design D2: start, review, aggregate, verify, route, each skipped once its record exists for the current HEAD. */
 export function nextStage(state: ChangeState, pack: Pack): NextStage {
-	const general = generalRefusal(state);
+	const general = legacyStateRefusal("spec_review", state) ?? generalRefusal(state);
 	if (general !== undefined) return refused(general);
 	const run = latestRun(state.marked);
 	if (run === undefined) return startStage(state, pack);

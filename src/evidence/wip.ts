@@ -1,7 +1,7 @@
 // Work in progress from started units: busy only while an open `build` change has a unit whose
 // `unit-start` is newer than its latest receipt. A pending unit between starts does not block.
 
-import { parseChange } from "../core/change.ts";
+import { readChange } from "../core/read-change.ts";
 import { type WorkInProgress, type WorkInProgressFn, registerWorkInProgress } from "../content/wip.ts";
 import { LABEL_LIVESPEC, phaseLabel } from "../forge/labels.ts";
 import type { Forge, Issue } from "../forge/types.ts";
@@ -16,8 +16,8 @@ const IDLE: WorkInProgress = { busy: false };
 async function startedUnitOf(forge: Forge, ledger: Ledger, login: string, issue: Issue): Promise<WorkInProgress | undefined> {
 	// A ledger that cannot be verified is not idle: another clone may be building (agent-skills-content fail-safe).
 	if ((await ledger.ensureFetched(issue.number)) !== "fetched") throw new Error(`the ledger of #${issue.number} could not be fetched, so work in progress is unknown`);
-	const { records } = await readOwnRecords(forge, ledger, issue.number, { login });
-	const evidence = deriveUnitEvidence(parseChange(issue.body), records, undefined);
+	const { records, entries } = await readOwnRecords(forge, ledger, issue.number, { login });
+	const evidence = deriveUnitEvidence(readChange(issue.body, entries, records), records, undefined);
 	const unit = Object.keys(evidence.started)[0];
 	if (unit === undefined) return undefined;
 	return { busy: true, change: issue.number, reason: `change #${issue.number} has ${unit} started` };

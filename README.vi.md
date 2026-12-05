@@ -32,7 +32,7 @@ Tên lệnh, tool, key config, phase, label và từ khóa (SHALL, WHEN, THEN) �
 Trong session dài, agent hay quên bước: bỏ qua verify hoặc review, mất state, hoặc tuyên bố đã xong mà không có bằng chứng. Một skill chỉ *nhắc* agent làm đúng thì không ngăn được điều này. livespec chuyển quy trình vào extension:
 
 - **Extension nắm quy trình.** Một flow pack (YAML) định nghĩa các phase `shape → define → plan → build → review → ship → close`. livespec tính bước tiếp theo, hiển thị nó trên **phase card** mỗi lượt, và từ chối các tool mà state không cho phép.
-- **Change nằm trên issue.** Body của issue chứa proposal, design, câu hỏi và unit. Comment do tool viết chứa quyết định gate; receipt và review finding nằm trong git ledger. Mỗi change được ship đúng bằng một pull request.
+- **Change nằm trên issue.** Body của issue chứa what và why (proposal, design, status note và changelog); unit và câu hỏi là entry trong ledger, không nằm trong body. Comment do tool viết chứa quyết định gate; receipt và review finding nằm trong git ledger. Mỗi change được ship đúng bằng một pull request.
 - **Living spec nằm trong repo.** `specs/<capability>/spec.md` được sửa trực tiếp trên change branch, nên phần thay đổi spec là một phần của diff pull request.
 - **Bằng chứng do extension thu thập, không phải do agent tự nhận.** Mỗi unit có một lệnh `Verify`. livespec chạy lệnh đó, yêu cầu nó fail trước khi làm và pass sau khi làm, rồi ghi receipt. Chỉ livespec mới đánh dấu unit là done.
 - **Con người duyệt gate.** Yêu cầu duyệt, câu hỏi và stuck report đến với bạn qua dialog trong pi hoặc comment trên issue. Không tool nào nhận tham số "approved", nên agent không thể tự duyệt công việc của mình.
@@ -150,7 +150,7 @@ Dùng cho mọi change thêm hoặc đổi hành vi. Một change = một issue 
 | `shape` | agent phỏng vấn bạn | self gate (chỉ check) |
 | `define` | agent viết proposal và phần thay đổi spec | **human gate** |
 | `plan` | agent chia việc thành unit | self gate, **human** khi escalate |
-| `build` | agent (hoặc child implementer) build từng unit; draft pull request mở ở lần push đầu tiên | mọi unit được tick kèm receipt |
+| `build` | agent (hoặc child implementer) build từng unit; draft pull request mở ở lần push đầu tiên | mọi unit xong kèm receipt |
 | `review` | reviewer, verifier, agent sửa | self gate (`review-clean`) |
 | `ship` | agent điền bảng durable docs và đưa draft pull request sang ready | **human gate**, rồi `change_ship` |
 | `close` | bạn merge PR; agent đóng issue | `change_close` |
@@ -173,13 +173,13 @@ Khi change đã qua `shape`, card ghi `Run change_start #<n>`. Agent fetch integ
 
 ### 3. Define: proposal và spec
 
-Agent dùng `spec_write` để viết `Capabilities`, `Product impact`, `Proposal` và `Design` của issue, và sửa `specs/<capability>/spec.md` trên branch (requirement dùng SHALL/MUST và scenario dạng WHEN/THEN). Một spec reviewer có thể chạy để góp ý. Khi các check pass, agent request **define gate**: xem [Define gate](#define-gate-hành-vi-này-có-đúng-không).
+Agent dùng `spec_write` để viết `Capabilities`, `Product impact`, `What changes` và `Design` của issue, và sửa `specs/<capability>/spec.md` trên branch (requirement dùng SHALL/MUST và scenario dạng WHEN/THEN). Một spec reviewer có thể chạy để góp ý. Khi các check pass, agent request **define gate**: xem [Define gate](#define-gate-hành-vi-này-có-đúng-không).
 
 Câu hỏi agent không tự trả lời được sẽ thành request `spec_question` ([Câu hỏi](#câu-hỏi-trả-lời-điều-agent-không-thể-biết)). Một câu hỏi blocking giữ mọi gate đóng cho đến khi bạn trả lời.
 
 ### 4. Plan: các unit
 
-Agent viết mục `## Units` bằng `plan_units`. Mỗi unit trông như sau:
+Agent lập kế hoạch unit bằng `plan_units`, tool này ghi mỗi unit thành một entry `unit-plan` trong ledger (body không còn mục `## Units`). Contract của mỗi unit trông như sau:
 
 ```markdown
 ### U3 — Rate limit per IP
@@ -193,7 +193,6 @@ Scenarios:
 - [cap] test/ratelimit.test.ts › rejects 101st request
 Depends: U1
 Verify: `bun test ratelimit`
-- [ ] pending
 ```
 
 `Difficulty` và `Tags` do rule đặt, không phải agent. Trước gate, livespec chạy `Verify` của mọi unit trên `Base` trong một worktree tạm (`verify-red-on-base`): unit thường phải fail ở đó, chứng tỏ test kiểm tra điều gì đó mới. Sau đó nó request **plan gate**: xem [Plan gate](#plan-gate-cách-build-này-có-đúng-không). Khi được duyệt, digest của từng unit bị **khóa**; sửa unit về sau cần `unit_amend` và sự đồng ý của bạn.
@@ -204,7 +203,7 @@ Với mỗi unit sẵn sàng, card ghi `Build U<n>`. Vòng lặp là:
 
 1. `unit_start U<n>` kiểm tra tree sạch và dependency đã xong, chạy `Verify` và ghi receipt `unit-start`. `Verify` phải **đỏ** (fail).
 2. Agent (hoặc child implementer) viết test và code trong phạm vi `Files` của unit rồi commit.
-3. `unit_finish U<n>` chạy lại `Verify`. Khi **xanh** (pass), livespec ghi receipt có cả hai SHA và exit code, rồi tick unit.
+3. `unit_finish U<n>` chạy lại `Verify`. Khi **xanh** (pass), livespec ghi receipt có cả hai SHA và exit code, rồi ghi entry `unit-done`.
 
 **Draft pull request.** Approve plan gate chính là sự cho phép push. `change_push` đầu tiên trong `build` push branch, mở một draft pull request (trên Gitea, title có tiền tố `WIP: `), ghi `PR: #<n>` lên issue và đăng status comment. Các lần push sau diễn ra theo milestone, không theo từng commit: sau khi một unit xong (card nêu việc push khi còn unit đã xong chưa được push), hoặc bất cứ lúc nào bạn muốn CI chạy trên phần đang làm dở.
 
@@ -224,7 +223,7 @@ Khi session định kết thúc trong lúc còn unit đang dở hoặc tree bẩ
 
 Agent chạy `spec_review`. Tool này chạy mọi `Verify` tại `HEAD`, khởi chạy reviewer (reviewer toàn change luôn chạy; các persona security, performance và test chạy theo tag), gộp finding, gửi finding sang verifier, rồi định tuyến từng finding:
 
-- finding nằm trong `Files` của một unit sẽ untick unit đó và đưa change về `build`;
+- finding nằm trong `Files` của một unit sẽ mở lại unit đó (entry `unit-done` với `done: false`) và đưa change về `build`;
 - finding cần bạn quyết định trở thành câu hỏi;
 - finding ngoài phạm vi không bao giờ chặn; nó được liệt kê cho bạn ở ship gate dưới dạng follow-up;
 - hạ chuẩn (thêm `skip`/`only`, `@ts-ignore`, xóa test) luôn là CRITICAL.
@@ -241,7 +240,7 @@ Sau khi bạn duyệt, agent chạy `change_ship`. Tool này push commit đã re
 
 ### 8. Close
 
-**Bạn merge pull request trên forge.** livespec không bao giờ merge. Ở lần refresh tiếp theo, card ghi chuyển sang `close`, và agent chạy `change_close`: đăng bản tóm tắt, tick change trong initiative (nếu có) và đóng issue.
+**Bạn merge pull request trên forge.** livespec không bao giờ merge. Ở lần refresh tiếp theo, card ghi chuyển sang `close`, và agent chạy `change_close`: đăng bản tóm tắt, đánh dấu change đã xong trong initiative (nếu có) và đóng issue.
 
 Để bỏ change, hãy đóng pull request mà không merge, rồi bảo agent chạy `change_close --abandon <reason>`. `change_close --abandon` chỉ tự đóng draft pull request của change sau một dependency bị bỏ (lựa chọn D). Các trường hợp khác, và mọi pull request ready, bạn hãy tự đóng trước. (Change bị bỏ qua lựa chọn D của [Luồng 4](#luồng-4-phát-hiện-dependency-giữa-lúc-build) có thể abandon mà không cần pull request.)
 
@@ -371,11 +370,11 @@ Các quy tắc quyết định comment của bạn có được tính không:
 
 ### Define gate: hành vi này có đúng không?
 
-**Bạn thấy:** dòng `Capabilities`, dòng `Product impact`, Proposal (hoặc phần đầu kèm link), danh sách và thống kê các file thay đổi dưới `specs/`, cùng các cảnh báo glossary và các mục glossary mà diff thêm vào.
+**Bạn thấy:** dòng `Capabilities`, dòng `Product impact`, `What changes` (hoặc phần đầu kèm link), danh sách và thống kê các file thay đổi dưới `specs/`, cùng các cảnh báo glossary và các mục glossary mà diff thêm vào.
 
 **Cần đọc:**
 
-1. **Proposal** trên issue: vấn đề và phạm vi có đúng điều bạn yêu cầu không? Có gì thiếu hay vượt phạm vi?
+1. **What changes** trên issue: vấn đề và phạm vi có đúng điều bạn yêu cầu không? Có gì thiếu hay vượt phạm vi?
 2. **Spec diff** (`git diff <Base>..HEAD -- specs/` trên branch): mỗi requirement phải kiểm thử được, mỗi scenario là một cặp WHEN/THEN cụ thể. Các scenario này sẽ thành test.
 3. **Capabilities**: tên new và modified khớp với diff.
 4. **Product impact**: `updated` hoặc `none — <reason>`. Một capability mới mà ghi `none` là sai.
@@ -467,7 +466,7 @@ Dùng khi một mục tiêu cần nhiều change được ship riêng và phụ 
    Approve, hoặc request changes kèm notes. Vòng phụ thuộc và tên trùng bị từ chối trước khi đến tay bạn.
 4. **Khi được duyệt**, livespec tạo tracking issue (label `livespec:initiative`), các change issue mới ở `shape`, và liên kết change hiện tại.
 5. **Làm từng change** theo [Luồng 1](#luồng-1-một-change-đầy-đủ). Card hiển thị tiến độ của initiative và các change sẵn sàng bắt đầu. Change có dependency chưa merge hiện "waits for #A"; khi nó merge, **bạn bảo agent** chạy `change_start #N`.
-6. **Giữ branch cập nhật.** Khi một change anh em được merge, card yêu cầu `change_sync`: merge integration branch, chạy lại `Verify` của mọi unit đã xong và untick các unit bị hồi quy hoặc có requirement bị change anh em thay đổi.
+6. **Giữ branch cập nhật.** Khi một change anh em được merge, card yêu cầu `change_sync`: merge integration branch, chạy lại `Verify` của mọi unit đã xong và mở lại các unit bị hồi quy hoặc có requirement bị change anh em thay đổi.
 7. **Đóng change cuối cùng** sẽ đóng initiative kèm bản tóm tắt.
 
 Để thêm, sửa hoặc bỏ change về sau, bảo agent amend initiative; cùng `initiative` gate đó sẽ đến với bạn. Để chuyển các unit đang chờ của một change quá lớn sang change mới: `change_split #N --units U5,U6 --into <name>`.
@@ -545,6 +544,7 @@ livespec nhận diện executor theo khả năng (`spawn`, `wait`, `resume`, `ab
 | `/livespec skills status\|update\|pin <sha>\|unpin\|rollback` | quản lý clone agent-skills |
 | `/livespec audit [#T]` | drift audit chỉ đọc trên integration branch |
 | `/livespec migrate-openspec` | chuyển `openspec/specs/*/spec.md` sang `specs/` |
+| `/livespec migrate-comments <#issue>` | chuyển comment kiểu cũ của change đang mở sang ledger và viết lại issue body; chạy trước khi tiếp tục change như vậy |
 
 ### Tool của agent
 

@@ -49,6 +49,8 @@ describe("change_park", () => {
 		expect(h.git("branch", "--list", "*--lane-*")).toBe("");
 		expect(h.git("branch", "--show-current")).toBe(BRANCH);
 		expect(await labels(h)).toContain("livespec:parked");
+		// The park refreshes the status note: its next human action names the waiting.
+		expect(await h.world.bodyOf(h.n)).toMatch(/<!-- livespec:status -->[\s\S]*merge the dependencies this change waits for[\s\S]*<!-- \/livespec:status -->/);
 		const all = await h.marked();
 		expect(all.at(-1)?.kind).toBe("parked");
 		const record = all.at(-1)?.data as { waits_for: number[]; units: { unit: string; branch?: string; head?: string; lane: boolean }[] };

@@ -178,7 +178,7 @@ Only a `gate-result` entry SHALL count as a gate result: one written by a passin
 
 At completion, the plugin MUST re-check what the human saw:
 - HEAD equals the request's `head_sha`;
-- the gate digest of the issue body (without Questions, with unit status lines blanked) is unchanged;
+- the gate digest of the issue body (without the status note region and the `## Changelog` section) is unchanged;
 - the refusal conditions of the gate tool still do not hold, ignoring the request being completed, so an answer read while the working tree is dirty is superseded.
 
 These checks run once, when the answer is recorded. When any check fails, the result MUST be marked `superseded`, nothing advances, and the gate must be requested again. Completion MUST write its effects before the result, and a recorded answer whose effects were partly applied MUST be finished without being validated again.
@@ -196,7 +196,7 @@ These checks run once, when the answer is recorded. When any check fails, the re
 - **THEN** the gate is approved, not superseded, the change moves to `plan`, and no `gate` or `answer` comment is posted
 
 #### Scenario: Issue edited before the answer
-- **WHEN** a define gate is pending, someone edits the Proposal on the web without a new commit, and a writer then adds 👍
+- **WHEN** a define gate is pending, someone edits `## What changes` on the web without a new commit, and a writer then adds 👍
 - **THEN** the gate comment is settled `⚪ superseded` and the change stays in `define`
 
 #### Scenario: Dirty tree when the answer is read

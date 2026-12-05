@@ -4,6 +4,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { parseInitiative } from "../core/initiative.ts";
+import { sectionText } from "../core/sections.ts";
 import type { DepState } from "../engine/deps-facts.ts";
 import { LABEL_INITIATIVE, LABEL_LIVESPEC } from "../forge/labels.ts";
 import type { Forge, Issue } from "../forge/types.ts";
@@ -13,6 +14,8 @@ import { type InitiativeInput, type PlanCtx, planInitiative, referencedNumbers }
 import { readReferenced, TooManyDependencies } from "../initiatives/propose-read.ts";
 import { dependencyFact, initiativeNumber, mergedOn } from "../initiatives/readiness.ts";
 import type { ChangeState } from "../engine/state-types.ts";
+import type { Ledger } from "../ledger/index.ts";
+import { hasPlanHistory, ProposalLedgerUnreadable } from "../initiatives/proposal-plan.ts";
 import type { ApproverCtx } from "./approver-for.ts";
 import { prepareWrite, requireChange, type ToolResult, toolResult } from "./guard.ts";
 import { registerLivespecTool } from "./register.ts";
@@ -27,7 +30,7 @@ async function statesOf(forge: Forge, referenced: Map<number, Issue | "missing">
 }
 
 /** Reads the open changes, the issues the input names, and the amended initiative with its entries. */
-async function planCtx(forge: Forge, input: InitiativeInput, state: ChangeState): Promise<PlanCtx> {
+async function planCtx(forge: Forge, ledger: Pick<Ledger, "ensureFetched" | "read">, input: InitiativeInput, state: ChangeState): Promise<PlanCtx> {
 	const [changes, initiatives] = await Promise.all([
 		forge.searchIssues({ labels: [LABEL_LIVESPEC], state: "open" }),
 		forge.searchIssues({ labels: [LABEL_INITIATIVE], state: "open" }),
@@ -38,15 +41,30 @@ async function planCtx(forge: Forge, input: InitiativeInput, state: ChangeState)
 	const trackingIssue = t === undefined ? undefined : tracking.get(t);
 	const entries = trackingIssue === undefined || trackingIssue === "missing" ? [] : parseInitiative(trackingIssue.body).changes.map((c) => c.number);
 	const referenced = new Map([...tracking, ...(await readReferenced(forge, [state.issue.number, ...entries, ...referencedNumbers(input)]))]);
-	return { open, referenced, ...(t === undefined ? {} : { states: await statesOf(forge, referenced) }) };
+	if (t === undefined) return { open, referenced };
+	const numbers = new Set([state.issue.number, ...entries]);
+	const planned = await plannedOf(ledger, input, [...referenced.values()].filter((i): i is Issue => i !== "missing" && numbers.has(i.number)));
+	return { open, referenced, planned, states: await statesOf(forge, referenced) };
+}
+
+/** The open referenced changes whose ledger holds units (initiative "Initiative amendment": a planned change keeps its Proposal). */
+async function plannedOf(ledger: Pick<Ledger, "ensureFetched" | "read">, input: InitiativeInput, issues: Issue[]): Promise<Set<number>> {
+	const out = new Set<number>();
+	for (const issue of issues) {
+		if (issue.state !== "open" || !issue.labels.includes(LABEL_LIVESPEC)) continue;
+		const proposed = input.entries.find((entry) => entry.name === issue.title)?.proposal.trim();
+		if (!proposed || proposed === sectionText(issue.body, "Proposal")?.trim()) continue;
+		if (await hasPlanHistory(ledger, issue.number)) out.add(issue.number);
+	}
+	return out;
 }
 
 /** The plan context, or a refusal when the dependency chains are too long to check for a cycle. */
-async function readPlanCtx(forge: Forge, input: InitiativeInput, state: ChangeState): Promise<PlanCtx | { refused: string }> {
+async function readPlanCtx(forge: Forge, ledger: Pick<Ledger, "ensureFetched" | "read">, input: InitiativeInput, state: ChangeState): Promise<PlanCtx | { refused: string }> {
 	try {
-		return await planCtx(forge, input, state);
+		return await planCtx(forge, ledger, input, state);
 	} catch (error) {
-		if (error instanceof TooManyDependencies) return { refused: `${error.message}.` };
+		if (error instanceof TooManyDependencies || error instanceof ProposalLedgerUnreadable) return { refused: `${error.message}.` };
 		throw error;
 	}
 }
@@ -79,7 +97,7 @@ export async function runInitiativePropose(params: unknown, ctx: ApproverCtx): P
 	const briefed = proposerBriefing((params as { briefing?: unknown } | undefined)?.briefing, []);
 	if (!briefed.ok) return refuse(`${briefed.message}.`);
 	const input = inputOf(params);
-	const read = await readPlanCtx(w.forge, input, change.state);
+	const read = await readPlanCtx(w.forge, w.ledger, input, change.state);
 	if ("refused" in read) return refuse(read.refused);
 	const planned = planInitiative(input, change.state, read);
 	if ("refused" in planned) return refuse(planned.refused);

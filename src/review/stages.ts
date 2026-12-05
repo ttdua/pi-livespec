@@ -193,7 +193,7 @@ async function routeStage(c: StageCtx): Promise<StageReport> {
 	let effects: RouteEffects;
 	try {
 		effects = await applyRoutes({
-			forge: c.w.forge, issue, branch: c.state.change.header.branch,
+			forge: c.w.forge, ledger: c.w.ledger, issue, branch: c.state.change.header.branch,
 			ask: (p) => routingQuestion(c, p),
 			reask: (p) => routingQuestion(c, p),
 			afterWrite: () => afterForgeWrite(c.w.session, issue),

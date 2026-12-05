@@ -8,7 +8,7 @@ Defines the flow engine: the `changeState` snapshot, `nextStep`, the named check
 
 ### Requirement: Change state from issue and git
 The engine SHALL build `changeState` only from the change issue, the pull request its `PR` line names, the change's ledger, and git:
-- from the issue: the phase label, the parsed body, own marked comments, unit status lines and Questions;
+- from the issue: the phase label, the parsed body, own marked comments, the units, their done state and the questions read from the ledger (`readChange`);
 - from the ledger: its entries, read from the local ref without fetching except for the first fetch of ledger-store "Ledger fetched before use", and whether a sync is pending;
 - from the pull request: its number, its state, whether it is merged and when, and whether it is a draft;
 - from git: the current branch, HEAD, a clean or dirty tree, the diff of `specs/` from `Base` to HEAD, the pushed head `refs/remotes/origin/<branch>` when it exists, and the done units whose latest receipt's `post.sha` is not an ancestor of the pushed head (**unpushed units**); when the pushed head is unknown or an ancestry check fails, the unpushed units SHALL be **unknown**, never an empty list.
@@ -36,7 +36,7 @@ From the own records, the own marked comments and ledger entries merged as ledge
 - **THEN** `changeState` shows U2 started
 
 #### Scenario: Done unit is never started
-- **WHEN** U2 has a `unit-start` entry and no receipt, and a human ticked U2 on the web
+- **WHEN** U2 has a `unit-start` entry and no receipt, and U2 has a later `unit-done` entry
 - **THEN** `changeState` does not show U2 started
 
 #### Scenario: Pull request state
@@ -81,12 +81,13 @@ From the own records, the own marked comments and ledger entries merged as ledge
 7. an approved `new-dependency` result whose follow-up is not done: the step of discovered-dependencies "New dependency follow-up";
 8. the `change_iterations` cap blocking, as questions-and-stuck "Iteration cap" defines it;
 9. open blocking question;
+9a. a legacy change body (change-issue-format "Legacy body refusal"): run `/livespec migrate-comments <#issue>`;
 10. frozen or stale units, while a lock exists and the phase is at or after the phase that outputs `issue#Units`;
 11. missing phase output;
 12. failing check not waived by the phase's valid gate result, except a waivable check at a phase whose gate phase-gates "Self gate escalation" covers and whose escalation forecast is `human`, which falls through to the gate step (rule 21) so it is reported as an escalation;
 13. in a `per: unit` phase, a blocked unit: send a stuck report with `spec_stuck`;
 14. in a `per: unit` phase, a started unit: finish it with `unit_finish`;
-15. in a `per: unit` phase, a receipted unit that is not ticked: run `unit_finish` again;
+15. in a `per: unit` phase, a receipted unit that is not done: run `unit_finish` again;
 16. in `build`, `review` and `ship`, the `change_sync` step of change-initiatives "Sync with the integration branch";
 17. in `build`, while the forge is writable: no `PR` line, open the draft pull request with `change_push`; a draft pull request with unpushed units, push them with `change_push`; unknown unpushed units, or a `PR` line whose pull request cannot be read: say what is unknown and to run `change_push` (or fetch), and report no advance; a ready pull request in `build`: say to convert it back to a draft on the forge, and report no advance;
 18. in `build`, the next pending unit whose `Depends` are done, or the units waiting on `Depends` when none is ready; when no unit is pending and a change-level pull request finding (review-findings "Pull request findings during build") is unresolved, name the finding, `unit_amend --add` and `finding_rebut`, and report no advance;
@@ -114,9 +115,13 @@ In the last phase of the flow, once no earlier rule applies, the sentence MUST s
 - **WHEN** the change is in `define` with an open blocking question Q1 and a failing `spec-format` check
 - **THEN** the next sentence asks to answer Q1
 
+#### Scenario: Legacy body first
+- **WHEN** a started change in `build` has a body with `## Units`
+- **THEN** the next sentence names `/livespec migrate-comments`, whatever the phase steps would say
+
 #### Scenario: Missing output
-- **WHEN** the change is in `define`, started, with no open blocking question and an empty `## Proposal`
-- **THEN** the next sentence asks to write the Proposal with `spec_write`
+- **WHEN** the change is in `define`, started, with no open blocking question and an empty `## What changes`
+- **THEN** the next sentence asks to write What changes with `spec_write`
 
 #### Scenario: Not started
 - **WHEN** the change is in `define` and its issue has no `Branch` line

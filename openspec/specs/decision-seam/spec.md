@@ -128,7 +128,7 @@ The system SHALL define the small-fix pull request body format for decision reco
 
 ### Requirement: Human override of classification
 At an approved plan gate or amendment gate, the human MAY change a unit's `Difficulty` or `Tags`. The plugin SHALL then:
-1. rewrite only that unit's line in the body;
+1. append a `unit-plan` entry for that unit with the new `difficulty` or `tags` and the same `block` and `amends` naming the approved request;
 2. post a new decision record with source `human`, the new outcome, and `overridden_by` holding who, when, and the previous outcome.
 
 The agent MUST NOT be able to remove a rule-assigned tag or change `Difficulty`.

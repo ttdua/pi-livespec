@@ -5,7 +5,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { messageOf } from "../core/messages.ts";
 import { withEvidenceLock } from "../evidence/lock.ts";
 import type { ChangeState } from "../engine/state-types.ts";
-import { closeDraft, closeInitiative, closeRefusal, type CloseEvents, initiativeNumber, initiativeRefusal, postChangeSummary, summaryData, type CloseSummary } from "../ship/close.ts";
+import { closeDraft, closeInitiative, closeRefusal, type CloseEvents, initiativeNumber, initiativeRefusal, postChangeSummary, summaryData, type CloseSummary, writeClosedNote } from "../ship/close.ts";
 import type { Forge } from "../forge/types.ts";
 import { baseOf, linkedPullRequest } from "../ship/linked-pull-request.ts";
 import type { Session } from "../hooks/session.ts";
@@ -44,12 +44,13 @@ async function draftRefusal(w: WriteContext, state: ChangeState): Promise<string
 }
 
 /** The idempotent writes in order; the caller reports a throw. Returns the initiative-closed event data. */
-async function writeClose(w: WriteContext, state: ChangeState, abandon: string | undefined, data: CloseSummary): Promise<CloseEvents["initiativeClosed"]> {
+async function writeClose(w: WriteContext, state: ChangeState, abandon: string | undefined, data: CloseSummary, warnings: string[]): Promise<CloseEvents["initiativeClosed"]> {
 	const n = state.issue.number;
 	const initiative = initiativeNumber(state.change.header);
 	if (abandon !== undefined && state.pr?.state === "open") await closeDraft(w.forge, state.pr.number, abandon, () => draftRefusal(w, state));
 	await postChangeSummary(w.forge, state, data);
-	const initiativeClosed = abandon === undefined && initiative !== undefined ? await closeInitiative(w.forge, initiative, n, data) : undefined;
+	const initiativeClosed = abandon === undefined && initiative !== undefined ? await closeInitiative(w.forge, initiative, n, data, warnings) : undefined;
+	await writeClosedNote(w.forge, state);
 	await closeChangeIssue(w.forge, n);
 	return initiativeClosed;
 }
@@ -66,8 +67,9 @@ async function close(p: ChangeCloseParams, pi: Emitter): Promise<ToolResult<unde
 	const n = state.issue.number;
 	const initiative = initiativeNumber(state.change.header);
 	let initiativeClosed: CloseEvents["initiativeClosed"];
+	const warnings: string[] = [];
 	try {
-		initiativeClosed = await writeClose(w, state, abandon, summaryData(state, state.pr, abandon));
+		initiativeClosed = await writeClose(w, state, abandon, summaryData(state, state.pr, abandon), warnings);
 	} catch (error) {
 		await refreshQuietly(w.session, n); // the failure reported is the write error; a refresh problem here adds nothing
 		return toolResult(`${TOOL} failed: ${messageOf(error)}. Steps already done are kept; run ${TOOL} again.`, undefined, true);
@@ -75,7 +77,7 @@ async function close(p: ChangeCloseParams, pi: Emitter): Promise<ToolResult<unde
 	// The issue is closed: from here every failure is reported, never an error result, and the events always go first.
 	const closed = { change: n, ...(state.pr === undefined ? {} : { pr: state.pr.number }), ...(initiative === undefined ? {} : { initiative }), ...(abandon === undefined ? {} : { abandoned: true as const }) };
 	const ledger = await removeLedgerQuietly(w, n, abandon);
-	const problems = [emitQuietly(pi, { closed, ...(initiativeClosed === undefined ? {} : { initiativeClosed }) }), await refreshQuietly(w.session, n), ledger].filter((m): m is string => m !== undefined);
+	const problems = [...warnings, emitQuietly(pi, { closed, ...(initiativeClosed === undefined ? {} : { initiativeClosed }) }), await refreshQuietly(w.session, n), ledger].filter((m): m is string => m !== undefined);
 	const note = problems.length === 0 ? "" : ` Closed, but: ${problems.join("; ")}.`;
 	return toolResult(`Closed change #${n}${abandon === undefined ? "" : ` (abandoned: ${abandon.trim()})`}.${note}`, undefined);
 }

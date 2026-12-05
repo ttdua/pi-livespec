@@ -4,6 +4,7 @@
 
 import type { Ship } from "./ship-check.ts";
 import { pinRefusal } from "./push-pin.ts";
+import { freshLegacyRefusal } from "./ship-writes.ts";
 
 /** The branch push of the checked commit: the refusal text on failure, undefined on success. */
 export type PushChecked = (branch: string, sha: string) => Promise<string | undefined>;
@@ -15,5 +16,7 @@ export async function pushShip(s: Ship, push: PushChecked): Promise<string | und
 	if (ledger.status !== "synced") return `the ledger could not be pushed: ${ledger.status === "pending" ? ledger.reason : ledger.message}.`;
 	const moved = await pinRefusal(s.w, n, { head: s.state.git.head, branch: s.branch, ledgerTip: s.ledgerTip });
 	if (moved !== undefined) return moved;
+	const legacy = await freshLegacyRefusal(s.w.forge, n, "change_ship");
+	if (legacy) return legacy;
 	return push(s.branch, s.state.git.head);
 }

@@ -8,7 +8,7 @@ import { agg, aggregate, rebut, run, stuckAnswer, stuckReport, verifier } from "
 import type { MarkedComment } from "../../src/forge/markers.ts";
 
 const key = (m: MarkedComment, i: number) => `${m.ref}:${i}`;
-const question = (text: string, checked: boolean): Question => ({ id: "Q1", kind: "non-blocking", text, checked, line: 1 });
+const question = (text: string, checked: boolean): Question => ({ id: "Q1", kind: "non-blocking", text, checked });
 
 describe("findingState", () => {
 	it("Refuted finding", () => {

@@ -36,6 +36,7 @@ import { RedactingForge } from "../forge/redact.ts";
 import { drainEvidenceLocks } from "../evidence/lock.ts";
 import { createLedger, type Ledger } from "../ledger/index.ts";
 import { pollApprovals } from "../interaction/poll.ts";
+import { refreshStatusNote } from "../core/status-refresh.ts";
 import { runSpecCascade } from "../interaction/spec-cascade.ts";
 import { type FeedbackPollResult, pollFeedback } from "../ship/feedback-poll.ts";
 import { isChildSession } from "../subagents/child.ts";
@@ -116,6 +117,8 @@ export class Session {
 	accountNotice?: string;
 	/** Command comments the last approval poll ignored, with the reason; copied into the change state. */
 	commandWarnings: string[] = [];
+	/** The last status note write that failed (a conflict after its retry); reported on the card and in tool results. */
+	statusWarning: string | undefined;
 	/** Turns completed and the context usage after the last one; the card input copies them into `ChangeState.subagents`. */
 	readonly mainTurns: { turnsCompleted: number; contextPercent?: number } = { turnsCompleted: 0 };
 	/** The approval poll in flight; concurrent callers share it, so one answer completes once per session. */
@@ -250,7 +253,13 @@ export class Session {
 		if (!this.initialized) return;
 		const fetch = o.fetch ?? true;
 		await resolveAndSnapshot(this, fetch);
-		if (await applyAdvance(this)) await resolveAndSnapshot(this, fetch);
+		if (!(await applyAdvance(this))) return;
+		await resolveAndSnapshot(this, fetch);
+		// A phase change shows in the status note (change-issue-format "Status note"); a failure is recorded only.
+		const card = this.card;
+		if (card.kind !== "change") return;
+		await refreshStatusNote(this, card.state.issue.number);
+		await resolveAndSnapshot(this, fetch);
 	}
 }
 

@@ -19,7 +19,7 @@ import { guardedPush } from "../guard/push.ts";
 import { untrusted } from "../hooks/phase-card.ts";
 import { changeDependencies, DependencyReadError } from "../initiatives/readiness.ts";
 import { laneComment, type LaneRecord, latestLaneClose } from "../subagents/state.ts";
-import { afterForgeWrite, prepareWrite, requireChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
+import { afterStatusChange, prepareWrite, requireChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
 import { registerLivespecTool } from "./register.ts";
 import { withStep } from "./request-flow.ts";
 import { childRefusal, type ToolCtx } from "./subagent-target.ts";
@@ -236,7 +236,7 @@ async function park(p: Park): Promise<ToolResult<ChangeParkDetails>> {
 	const kept = await closeLanes(p, units, parked);
 	await p.w.forge.addLabels(n, [LABEL_PARKED]);
 	await p.w.forge.createComment(n, parkedComment({ waits_for: p.prereq, units: parked, at: new Date().toISOString() }));
-	await afterForgeWrite(p.w.session, n);
+	await afterStatusChange(p.w.session, n);
 	const waits = p.prereq.map((d) => `#${d}`).join(", ");
 	const branches = parked.flatMap((u) => (u.branch === undefined ? [] : [u.branch]));
 	const keptText = kept.length === 0 ? "" : ` Kept the local lane branches ${kept.join(", ")}: they hold commits no wip branch has.`;

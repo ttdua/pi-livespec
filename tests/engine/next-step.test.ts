@@ -14,6 +14,7 @@ import type { MarkedComment } from "../../src/forge/markers.ts";
 import type { Answered, RequestKind, RequestRecord, Subject } from "../../src/interaction/approver.ts";
 import type { AppliedAnswer, PendingRequest } from "../../src/interaction/requests.ts";
 import { FIXTURE_BODY, stateFor } from "../helpers/change-state.ts";
+import { ledgerFixtureChange } from "../helpers/ledger-change.ts";
 import { writeMarked } from "../../src/forge/markers.ts";
 import { dispatchComment, rebuttalComment } from "../../src/subagents/records.ts";
 import { aggregate, run as reviewRun } from "../review/review-fixtures.ts";
@@ -147,10 +148,28 @@ describe("nextStep", () => {
 		expect(step.blockingQuestions.map((q) => q.id)).toEqual(["Q1"]);
 	});
 
+	test("Legacy body first", () => {
+		const legacy = state("build", NO_QUESTION, { legacyBody: true });
+		const step = nextStep(pack, legacy);
+		expect(step.next).toBe("The issue body is in the old format: run /livespec migrate-comments #7 before continuing.");
+		expect(nextStep(pack, state("build", NO_QUESTION)).next).not.toContain("migrate-comments");
+	});
+
+	test("Legacy body comes after a blocking question and before frozen units", () => {
+		expect(nextStep(pack, state("define", FIXTURE_BODY, { legacyBody: true })).next).toBe("Answer blocking question Q1 before continuing.");
+		const lock = { locked: {}, frozen: ["U1"], staleUnits: [], gates: {} };
+		expect(nextStep(pack, state("build", NO_QUESTION, { legacyBody: true, lock })).next).toContain("migrate-comments");
+	});
+
+	test("A new-format change reads its units and questions from the ledger", () => {
+		const s = stateFor("build", { change: ledgerFixtureChange(), pr: { number: 41, state: "open", merged: false, draft: true, pushedHead: "a".repeat(40) } });
+		expect(nextStep(pack, s).next).toBe("Answer blocking question Q1 before continuing.");
+	});
+
 	test("Missing output", () => {
 		const sections = { Capabilities: true, Proposal: false, Design: true, Units: true };
 		const step = nextStep(pack, state("define", NO_QUESTION, { sections }));
-		expect(step.next).toBe("Write Proposal with spec_write.");
+		expect(step.next).toBe("Write What changes with spec_write.");
 	});
 
 	test("missing Capabilities comes first in output order", () => {

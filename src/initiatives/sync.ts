@@ -11,8 +11,10 @@ import type { Unit } from "../core/change.ts";
 // Side effect: registers the `regression` marker kind, so `writeMarked` accepts it outside the extension entry.
 import "../deps/markers.ts";
 import { parseChange } from "../core/change.ts";
+import { legacyBodyRefusal } from "../core/legacy-body.ts";
+import { readChange } from "../core/read-change.ts";
 import { setHeaderLine } from "../core/sections.ts";
-import { untickUnit } from "../core/tick.ts";
+import { repoUrlOf, withAffectedSpecs } from "../core/status-note.ts";
 import { advancePhase } from "../engine/advance.ts";
 import { type Git, integrationBranch } from "../engine/git.ts";
 import type { Pack } from "../engine/pack-types.ts";
@@ -27,9 +29,11 @@ import { untrusted } from "../hooks/phase-card.ts";
 import type { Session } from "../hooks/session.ts";
 import { phasesAfter } from "../interaction/complete-effects.ts";
 import { staleComment } from "../interaction/stale.ts";
+import { lastForgeRef } from "../ledger/merge.ts";
+import { appendUnitDone } from "../ledger/unit-entries.ts";
 import { livespecBaseKey } from "../tools/change-start.ts";
 
-export type SyncContext = { session: Session; forge: CachedForge; state: ChangeState; signal?: AbortSignal };
+export type SyncContext = { session: Session; forge: CachedForge; state: ChangeState; signal?: AbortSignal; tool?: "change_resume" };
 export type SyncResult = { base: string; stale: string[] } | { refused: string };
 
 export type RegressionUnit = { unit: string; exit: number | null; verdict: "green" | "red" | "invalid"; tail: string };
@@ -41,6 +45,8 @@ const BASE_KEY = "Base";
 
 /** `own` holds the ids of own marked comments, read fresh, so a rerun at the same HEAD posts nothing twice. */
 type Synced = { ctx: SyncContext; pack: Pack; git: Git; oldBase: string; base: string; head: string; own: Set<string> };
+
+const syncLegacy = (ctx: SyncContext, body: string): string | undefined => legacyBodyRefusal(ctx.tool ?? "change_sync", body, ctx.state.issue.number);
 
 const markedKey = (kind: string, id: string): string => `${kind}\0${id}`;
 
@@ -118,8 +124,8 @@ async function staleUnits(s: Synced, runs: RegressionUnit[]): Promise<string[]> 
 }
 
 /**
- * The `stale` comment first, then one versioned untick of the units still done, then a later phase back to
- * build. A conflict on the untick refuses; the stale mark already blocks the units until they are amended.
+ * The `stale` comment first, then a `unit-done` false entry per unit still done, then a later phase back to
+ * build. The stale mark blocks the units until they are amended.
  */
 async function markStale(s: Synced, units: string[]): Promise<string | undefined> {
 	const { forge, state } = s.ctx;
@@ -128,14 +134,14 @@ async function markStale(s: Synced, units: string[]): Promise<string | undefined
 	const past = state.phase.kind === "ok" && later.includes(state.phase.id);
 	const id = `stale.sync.${s.head}`;
 	const reason = `regression after syncing to ${REMOTE} ${s.base}`;
+	const ledger = s.ctx.session.ledger;
+	const [issue, read] = await Promise.all([forge.getIssue(n), ledger.read(n)]);
+	const legacy = syncLegacy(s.ctx, issue.body);
+	if (legacy) return legacy;
 	await postOnce(s, "stale", id, staleComment(id, { reason, phases: past ? later : [], units }));
-	const issue = await forge.getIssue(n);
-	const done = new Set(parseChange(issue.body).units.filter((u) => u.done).map((u) => u.id));
-	const body = units.filter((u) => done.has(u)).reduce((b, unit) => untickUnit(b, unit), issue.body);
-	if (body !== issue.body) {
-		const written = await forge.updateIssueBody(n, body, issue.version);
-		if (written.status === "conflict") return `#${n} changed while ${units.join(", ")} were unticked (${written.changed.join(", ")}); Base is unchanged, rerun change_sync.`;
-	}
+	const done = new Set(readChange(issue.body, read.entries).units.filter((u) => u.done).map((u) => u.id));
+	const after = lastForgeRef(state.marked);
+	for (const unit of units.filter((u) => done.has(u))) await appendUnitDone(ledger, n, unit, false, after === undefined ? {} : { after });
 	if (past) await advancePhase(forge, n, BUILD_PHASE, s.pack);
 	return undefined;
 }
@@ -146,8 +152,10 @@ async function markStale(s: Synced, units: string[]): Promise<string | undefined
 async function recordBase(s: Synced): Promise<string | undefined> {
 	const n = s.ctx.state.issue.number;
 	const issue = await s.ctx.forge.getIssue(n);
+	const legacy = syncLegacy(s.ctx, issue.body);
+	if (legacy) return legacy;
 	if (parseChange(issue.body).header.base !== s.base) {
-		const written = await s.ctx.forge.updateIssueBody(n, setHeaderLine(issue.body, BASE_KEY, s.base), issue.version);
+		const written = await s.ctx.forge.updateIssueBody(n, withAffectedSpecs(setHeaderLine(issue.body, BASE_KEY, s.base), repoUrlOf(issue.url)), issue.version);
 		if (written.status === "conflict") return `#${n} changed while Base was written (${written.changed.join(", ")}); Base is unchanged, rerun change_sync.`;
 	}
 	await s.git.configSet(livespecBaseKey(s.ctx.state.change.header.branch as string), s.base);
@@ -160,6 +168,8 @@ async function recordBase(s: Synced): Promise<string | undefined> {
 export async function syncChange(ctx: SyncContext): Promise<SyncResult> {
 	const { session, state } = ctx;
 	const git = session.git;
+	const legacy = syncLegacy(ctx, (await ctx.forge.getIssue(state.issue.number)).body);
+	if (legacy) return { refused: legacy };
 	if (!session.pack.ok) return { refused: "the flow pack is not valid." };
 	const pre = await preconditionRefusal(ctx, git);
 	if (pre !== undefined) return { refused: pre };
@@ -176,6 +186,8 @@ export async function syncChange(ctx: SyncContext): Promise<SyncResult> {
 async function regressAndMark(s: Synced): Promise<SyncResult> {
 	const runs = await regressionRuns(s);
 	if (runs === undefined) return { refused: "Verify was aborted (the tool call was cancelled or the session is shutting down); no regression record was written. Rerun change_sync." };
+	const legacy = syncLegacy(s.ctx, (await s.ctx.forge.getIssue(s.ctx.state.issue.number)).body);
+	if (legacy) return { refused: legacy };
 	const data: RegressionData = { base_from: s.oldBase, base_to: s.base, head: s.head, units: runs };
 	const id = `regression.${s.head}`;
 	await postOnce(s, "regression", id, writeMarked("regression", id, data));

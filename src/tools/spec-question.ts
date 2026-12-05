@@ -1,23 +1,24 @@
-// `spec_question` (design D12, D5): appends `- [ ] Q<n> (blocking): <text>` to
-// `## Questions` and sends it through the approver chain, or sends an open
-// question again with `reask`. The agent never picks the class: only livespec
-// code (finding routing, `origin: "routing"`) raises a non-blocking question.
-// A blocking question is a blocking request, a non-blocking one is async.
-// "Answer later" in session rewrites the question as non-blocking before the
-// next adapter gets an async request; with no adapter left it stays open.
+// `spec_question` (design D2, D12): appends a `question-open` ledger entry `Q<n>` and sends it through the
+// approver chain, or sends an open question again with `reask`. The agent never picks the class: only livespec
+// code (finding routing, `origin: "routing"`) raises a non-blocking question. A blocking question is a blocking
+// request, a non-blocking one is async. "Answer later" in session appends a non-blocking `question-open` entry
+// before the next adapter gets an async request; with no adapter left it stays open.
 // Completion lives in `complete-question.ts`.
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { type Change, parseChange, type Question } from "../core/change.ts";
-import { appendQuestion, reclassifyQuestion } from "../core/question-lines.ts";
+import type { Change, Question } from "../core/change.ts";
+import { legacyBodyRefusal } from "../core/legacy-body.ts";
+import { readChange } from "../core/read-change.ts";
 import type { ChangeState } from "../engine/state-types.ts";
-import type { CachedForge } from "../forge/cache.ts";
+import type { Ledger } from "../ledger/index.ts";
+import { lastForgeRef } from "../ledger/merge.ts";
+import { appendNewQuestion, appendQuestionClass } from "../ledger/unit-entries.ts";
 import { type ApprovalRequest, isSubject, type QuestionClass, type QuestionSnapshot, type Subject } from "../interaction/approver.ts";
 import { neutralise } from "../interaction/briefing.ts";
 import { openRequestFor, prepareRequest } from "../interaction/requests.ts";
 import { type CandidateRequest, candidateRequest, candidateShape } from "./question-candidates.ts";
 import type { ApproverCtx } from "./approver-for.ts";
-import { prepareWrite, requireChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
+import { afterLedgerWrite, prepareWrite, requireChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
 import { registerLivespecTool } from "./register.ts";
 import { sendRequest } from "./request-flow.ts";
 
@@ -39,15 +40,10 @@ function questionSubject(id: string): Subject | undefined {
 	const subject = `${SUBJECT_PREFIX}${id}`;
 	return isSubject(subject) ? subject : undefined;
 }
-/** The reclassify write of "answer later": the first try plus one retry after a version conflict. */
-const RECLASSIFY_TRIES = 2;
 const DEFERRED_TEXT = (id: string) => `${id} is now non-blocking and stays open with no adapter left to ask; send it again later with spec_question { reask: "${id}" }.`;
 
 const refusal = (message: string): { refused: string } => ({ refused: `${TOOL} refused: ${message}` });
 const CLASS_REMOVED = "class was removed; questions are blocking until the human chooses answer later.";
-
-/** Thrown by the "answer later" hook when the body changed under the reclassification. */
-class ReclassifyConflict extends Error {}
 
 // --- pure planning -------------------------------------------------------------------
 
@@ -69,7 +65,7 @@ export function questionForm(p: SpecQuestionParams, o: QuestionOrigin = {}): Que
 /** The open question that `reask` names. */
 export function reaskTarget(change: Change, id: string): Question | { refused: string } {
 	const q = change.questions.find((x) => x.id === id);
-	if (!q) return refusal(`${id} is not in ## Questions.`);
+	if (!q) return refusal(`${id} is not a question of the change.`);
 	if (q.checked) return refusal(`${id} is answered.`);
 	return q;
 }
@@ -101,40 +97,32 @@ export function questionRequest(state: ChangeState, q: { id: string; text: strin
 
 // --- I/O -----------------------------------------------------------------------------
 
-/** Appends the question with one version-checked body write. */
-async function appendToBody(forge: CachedForge, n: number, form: Extract<QuestionForm, { action: "ask" }>): Promise<{ id: string; body: string } | { refused: string }> {
-	const issue = await forge.getIssue(n);
-	const appended = appendQuestion(issue.body, form.class, form.text);
-	const written = await forge.updateIssueBody(n, appended.body, issue.version);
-	if (written.status === "conflict") return refusal(`the issue changed while the question was written (${written.changed.join(", ") || "unknown fields"}); nothing was written, call it again.`);
-	return appended;
+/** Appends the question as a `question-open` entry with the next free number. */
+async function appendToLedger(ledger: Ledger, state: ChangeState, form: Extract<QuestionForm, { action: "ask" }>): Promise<string> {
+	const after = lastForgeRef(state.marked);
+	return appendNewQuestion(ledger, state.issue.number, { class: form.class, text: form.text }, after === undefined ? {} : { after });
 }
 
-/** "Answer later": rewrites the question to non-blocking, version-checked, before the next adapter is asked. */
-function reclassifyHook(forge: CachedForge, n: number, id: string): () => Promise<void> {
-	const attempt = async (): Promise<boolean> => {
-		const issue = await forge.getIssue(n);
-		const next = reclassifyQuestion(issue.body, id, "non-blocking");
-		if (next === issue.body) return true;
-		return (await forge.updateIssueBody(n, next, issue.version)).status === "written";
-	};
+/** "Answer later": a non-blocking `question-open` entry with the same text, before the next adapter is asked. */
+function deferHook(ledger: Ledger, state: ChangeState, q: { id: string; text: string }): () => Promise<void> {
 	return async () => {
-		// One retry over a fresh read: a concurrent edit elsewhere in the body should not lose the deferral.
-		for (let i = 0; i < RECLASSIFY_TRIES; i++) if (await attempt()) return;
-		throw new ReclassifyConflict(`the issue changed while ${id} was made non-blocking`);
+		const after = lastForgeRef(state.marked);
+		await appendQuestionClass(ledger, state.issue.number, q.id, { class: "non-blocking", text: q.text }, after === undefined ? {} : { after });
 	};
 }
 
 async function resolveQuestion(w: WriteContext, state: ChangeState, form: QuestionForm, p: SpecQuestionParams): Promise<Resolved | { refused: string }> {
 	const n = state.issue.number;
+	const body = (await w.forge.getIssue(n)).body;
+	const legacy = legacyBodyRefusal(TOOL, body, n);
+	if (legacy) return { refused: legacy };
 	if (form.action === "ask") {
 		const candidates = candidateRequest(p, form.text);
 		if ("refused" in candidates) return refusal(candidates.refused);
-		const appended = await appendToBody(w.forge, n, form);
-		return "refused" in appended ? appended : { id: appended.id, text: form.text, class: form.class, body: appended.body, candidates };
+		const id = await appendToLedger(w.ledger, state, form);
+		return { id, text: form.text, class: form.class, body, candidates };
 	}
-	const body = (await w.forge.getIssue(n)).body;
-	const q = reaskTarget(parseChange(body), form.id);
+	const q = reaskTarget(readChange(body, (await w.ledger.read(n)).entries, state.marked), form.id);
 	if ("refused" in q) return q;
 	const candidates = candidateRequest(p, q.text);
 	if ("refused" in candidates) return refusal(candidates.refused);
@@ -158,24 +146,19 @@ export async function runSpecQuestion(p: SpecQuestionParams, ctx: ApproverCtx, o
 	const q = await resolveQuestion(w, state, form, p);
 	if ("refused" in q) return toolResult(q.refused, undefined, true);
 	const request = questionRequest(state, q, { body: q.body, now: new Date() });
-	let result: ToolResult<undefined>;
-	try {
-		result = await sendRequest(w, state, request, ctx, {
-			tool: TOOL,
-			retry: `call spec_question { reask: "${q.id}" }`,
-			deferred: { hook: reclassifyHook(w.forge, state.issue.number, q.id), text: DEFERRED_TEXT(q.id) },
-		});
-	} catch (error) {
-		if (!(error instanceof ReclassifyConflict)) throw error;
-		result = toolResult(`${TOOL}: ${error.message}`, undefined, true);
-	}
+	if (form.action === "ask") await afterLedgerWrite(w.session, state.issue.number);
+	const result = await sendRequest(w, state, request, ctx, {
+		tool: TOOL,
+		retry: `call spec_question { reask: "${q.id}" }`,
+		deferred: { hook: deferHook(w.ledger, state, q), text: DEFERRED_TEXT(q.id) },
+	});
 	return form.action === "ask" && result.isError ? notSent(q.id, result) : result;
 }
 
 /** A new question was appended but not sent: name it, so a retry asks it again instead of adding another. */
 export function notSent(id: string, result: ToolResult<undefined>): ToolResult<undefined> {
 	const reason = result.content.map((c) => c.text).join("\n").replace(/[.\s]+$/, "");
-	return toolResult(`${id} was added to ## Questions but not sent: ${reason}; send it with spec_question { reask: "${id}" }.`, undefined, true);
+	return toolResult(`${id} was added to the change's questions but not sent: ${reason}; send it with spec_question { reask: "${id}" }.`, undefined, true);
 }
 
 export function registerSpecQuestion(pi: ExtensionAPI): void {
@@ -183,7 +166,7 @@ export function registerSpecQuestion(pi: ExtensionAPI): void {
 		name: "spec_question",
 		label: "Ask a livespec question",
 		description:
-			"Ask the human one question about the current livespec change. { text } appends `- [ ] Q<n> (blocking): <text>` to ## Questions and sends it through the approver chain; only the human can make it non-blocking (answer later). { reask: \"Q<n>\" } sends an open question again. Every call needs 2 to 4 candidates, recommended and rationale. The answer comes only from the human; this tool takes no answer.",
+			"Ask the human one question about the current livespec change. { text } adds a blocking question Q<n> to the change and sends it through the approver chain; only the human can make it non-blocking (answer later). { reask: \"Q<n>\" } sends an open question again. Every call needs 2 to 4 candidates, recommended and rationale. The answer comes only from the human; this tool takes no answer.",
 		// Plain JSON-schema literal; cast avoids a typebox dependency. No answer parameter.
 		parameters: {
 			type: "object",

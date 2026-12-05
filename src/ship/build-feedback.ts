@@ -1,7 +1,7 @@
 // Build feedback rounds (design D7, pull-request-feedback "Build feedback round"): the draft's new feedback becomes
 // `pull-request` finding summaries routed to pending units, with no review round, stale comment or move.
 
-import { parseChange } from "../core/change.ts";
+import { readChange } from "../core/read-change.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import { unitCommits } from "../evidence/unit-commits.ts";
 import type { MarkedComment } from "../forge/markers.ts";
@@ -146,13 +146,13 @@ async function routingQuestion(p: SpecQuestionParams): Promise<string | undefine
 
 /**
  * One non-blocking routing question per `needs-decision` finding of `entries` that no question names, raised as the
- * route stage raises one (finding-routing "Route effects"). A question that cannot be sent stays in `## Questions` and
- * is recorded; it is not asked again here (the next step says to send it with `spec_question`).
+ * route stage raises one (finding-routing "Route effects"). A question that cannot be sent is recorded and
+ * not asked again here (the next step says to send it with `spec_question`).
  */
 async function raiseQuestions(t: Target, entries: MarkedComment[]): Promise<void> {
-	const deps = { forge: t.forge, issue: t.state.issue.number, ask: routingQuestion, reask: routingQuestion };
+	const deps = { forge: t.forge, ledger: t.session.ledger, issue: t.state.issue.number, ask: routingQuestion, reask: routingQuestion };
 	const out: RouteEffects = { posted: [], rejected: [] };
-	const asked = parseChange((await t.forge.getIssue(t.state.issue.number)).body).questions;
+	const asked = readChange((await t.forge.getIssue(t.state.issue.number)).body, (await t.session.ledger.read(t.state.issue.number)).entries, t.state.marked).questions;
 	for (const m of entries) {
 		const { findings } = m.data as FindingSummaryData;
 		for (const [index, finding] of findings.entries()) {

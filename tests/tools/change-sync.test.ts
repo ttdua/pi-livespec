@@ -1,6 +1,8 @@
+import { ledgerChange } from "../helpers/legacy-to-ledger.ts";
 import { appendSeed } from "../helpers/ledger.ts";
 import { afterEach, describe, expect, test } from "vitest";
 import { parseChange } from "../../src/core/change.ts";
+import { sectionText } from "../../src/core/sections.ts";
 import { resetGatesForTests } from "../../src/engine/gates.ts";
 import "../../src/initiatives/facts.ts";
 import { unitDigest } from "../../src/core/digest.ts";
@@ -88,7 +90,7 @@ function faultyForge(inner: Forge, faults: Faults): Forge {
 		return inner.createComment(n, text);
 	};
 	const updateIssueBody: Forge["updateIssueBody"] = async (n, body, version) =>
-		faults.has(BODY_CONFLICT) ? { status: "conflict", current: version, changed: ["body"] } : inner.updateIssueBody(n, body, version);
+		(faults.has(BODY_CONFLICT) || (faults.has("status") && body.includes("<!-- livespec:status -->"))) ? { status: "conflict", current: version, changed: ["body"] } : inner.updateIssueBody(n, body, version);
 	return new Proxy(inner, {
 		get(target, prop) {
 			if (prop === "createComment") return createComment;
@@ -127,7 +129,7 @@ async function siblingMerges(h: ToolHarness, files: Record<string, string>): Pro
 const own = async (h: ToolHarness): Promise<MarkedComment[]> => filterMarked(await h.world.forge.listComments(h.n), BOT_LOGIN).comments;
 const ofKind = async (h: ToolHarness, kind: string) => (await own(h)).filter((m) => m.kind === kind);
 const header = async (h: ToolHarness) => parseChange(await h.world.bodyOf(h.n)).header;
-const doneUnits = async (h: ToolHarness) => parseChange(await h.world.bodyOf(h.n)).units.filter((u) => u.done).map((u) => u.id);
+const doneUnits = async (h: ToolHarness) => (await ledgerChange(h, h.n)).units.filter((u) => u.done).map((u) => u.id);
 const labels = async (h: ToolHarness) => (await h.world.forge.getIssue(h.n)).labels;
 
 describe("change_sync", () => {
@@ -145,6 +147,20 @@ describe("change_sync", () => {
 		await siblingMerges(h, { "other.txt": "o\n" });
 		expect(cardState(h).state.deps).toMatchObject({ siblingMerged: false, integrationAhead: true });
 		expect(cardState(h).step.next).not.toContain("change_sync");
+	});
+
+	test("refuses legacy before merge or regression writes", async () => {
+		const h = await harness();
+		await siblingMerges(h, { "sibling.txt": "sibling\n" });
+		const legacy = `${await h.world.bodyOf(h.n)}\n## Units\n`;
+		await h.world.editBodyBehindBack(h.n, legacy);
+		const head = h.git("rev-parse", "HEAD");
+		const out = await h.call("change_sync");
+		expect(out.isError, textOf(out)).toBe(true);
+		expect(textOf(out)).toContain(`/livespec migrate-comments #${h.n}`);
+		expect(await h.world.bodyOf(h.n)).toBe(legacy);
+		expect(h.git("rev-parse", "HEAD")).toBe(head);
+		expect(await ofKind(h, "regression")).toEqual([]);
 	});
 
 	test("Regression receipts", async () => {
@@ -167,6 +183,7 @@ describe("change_sync", () => {
 			],
 		});
 		expect((await header(h)).base).toBe(tip);
+		expect(sectionText(await h.world.bodyOf(h.n), "Affected specs")).toContain(`/compare/${tip}...livespec/per-ip-cap)`);
 		expect(h.git("config", "--get", "branch.livespec/per-ip-cap.livespecBase")).toBe(tip);
 		expect(h.git("merge-base", "--is-ancestor", "origin/main", "HEAD")).toBe("");
 		expect(await doneUnits(h)).toEqual(["U1", "U2"]);
@@ -183,6 +200,8 @@ describe("change_sync", () => {
 		expect(out.isError, textOf(out)).toBeFalsy();
 		expect((await ofKind(h, "regression"))[0]?.data).toMatchObject({ units: [{ unit: "U1", verdict: "green" }, { unit: "U2", verdict: "red", exit: 1 }] });
 		expect(await doneUnits(h)).toEqual(["U1"]);
+		// The untick is a `unit-done` entry with `done: false`; the body has no unit status line.
+		expect((await h.session.ledger.read(h.n)).entries.filter((e) => e.kind === "unit-done" && e.id === "U2").at(-1)?.data).toEqual({ unit: "U2", done: false });
 		expect(await labels(h)).toContain("livespec:phase/build");
 		const stale = await ofKind(h, "stale");
 		expect(stale).toHaveLength(1);
@@ -200,6 +219,17 @@ describe("change_sync", () => {
 		expect(stale[0]?.data).toMatchObject({ units: ["U2"], phases: ["review", "ship", "close"], after_plan: false });
 		expect(await labels(h)).toContain("livespec:phase/build");
 		expect(await labels(h)).not.toContain("livespec:phase/review");
+		expect(await doneUnits(h)).toEqual(["U1"]);
+		expect(await h.world.bodyOf(h.n)).toContain("**Phase:** build");
+	});
+
+	test("a status conflict is reported without undoing the ledger untick", async () => {
+		const h = await harness({ phase: "review", faults: new Set(["status"]) });
+		await siblingMerges(h, { "sibling.txt": "s\n" });
+		const out = await h.call("change_sync");
+		expect(out.isError, textOf(out)).toBeFalsy();
+		expect(textOf(out)).toContain("changed twice while its status note was written");
+		expect(cardState(h).state.warnings.join("\n")).toContain("changed twice while its status note was written");
 		expect(await doneUnits(h)).toEqual(["U1"]);
 	});
 
@@ -267,7 +297,7 @@ describe("change_sync", () => {
 	test("a failed stale write leaves the unit ticked, never unticked with a receipt", async () => {
 		const faults: Faults = new Set(["stale"]);
 		const h = await harness({ units: [...UNITS, PENDING_U3], faults });
-		const u2 = parseChange(await h.world.bodyOf(h.n)).units.find((u) => u.id === "U2");
+		const u2 = (await ledgerChange(h, h.n)).units.find((u) => u.id === "U2");
 		const sha = h.git("rev-parse", "HEAD");
 		await appendSeed(h, { kind: "receipt", id: "U2.r", data: { unit: "U2", digest: unitDigest(u2 as never), verify: "sh u2.sh", pre: { sha, exit: 1 }, post: { sha, exit: 0 }, output: "", start: "U2.s" } });
 		await siblingMerges(h, { "sibling.txt": "s\n" });
@@ -281,7 +311,7 @@ describe("change_sync", () => {
 		expect(cardState(h).step.next).toMatch(/Amend U2 with unit_amend/);
 	});
 
-	test("a conflict on the untick refuses with Base unchanged, and a rerun completes the untick", async () => {
+	test("a conflict on the Base write refuses with Base unchanged after the untick, and a rerun completes it", async () => {
 		const faults: Faults = new Set([BODY_CONFLICT]);
 		const h = await harness({ units: [...UNITS, PENDING_U3], faults });
 		const before = (await header(h)).base;
@@ -290,7 +320,8 @@ describe("change_sync", () => {
 		expect(out.isError).toBe(true);
 		expect(textOf(out)).toContain("Base is unchanged, rerun change_sync");
 		expect((await ofKind(h, "stale"))[0]?.data).toMatchObject({ units: ["U2"], after_plan: false });
-		expect(await doneUnits(h)).toEqual(["U1", "U2"]);
+		// The untick is a ledger entry: it lands before the Base write that conflicts.
+		expect(await doneUnits(h)).toEqual(["U1"]);
 		expect((await header(h)).base).toBe(before);
 		expect(h.git("config", "--default", "unset", "--get", "branch.livespec/per-ip-cap.livespecBase")).not.toBe(tip);
 		faults.clear();

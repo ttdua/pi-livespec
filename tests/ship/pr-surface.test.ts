@@ -4,6 +4,7 @@ import { parseSurface } from "../../src/forge/markers.ts";
 import { renderPullRequest, renderStatus, surfaceInput } from "../../src/ship/pr-surface.ts";
 import { readGfm } from "../helpers/gfm.ts";
 import { FIXTURE_BODY, stateFor } from "../helpers/change-state.ts";
+import { ledgerFixtureChange } from "../helpers/ledger-change.ts";
 
 const withBody = (text: string) => stateFor("build", { change: parseChange(text) }, text);
 const render = (text: string) => renderPullRequest(surfaceInput(withBody(text))).body;
@@ -23,6 +24,16 @@ describe("renderPullRequest", () => {
 		expect(body).toContain("Depends: U1");
 		expect(body).toContain("Covers: rate-limit/Requirement: Per-IP cap");
 		expect(body).toContain("- [cap] the 101st request within 60 s from one IP gets 429");
+	});
+
+	test("units and their details come from the ledger on a new body", () => {
+		const s = stateFor("build", { change: ledgerFixtureChange() });
+		const body = renderPullRequest(surfaceInput(s)).body;
+		expect(body).toContain("\n- [x] **U1** Request context\n- [ ] **U3** Rate limit per IP\n");
+		expect(body).toContain("<summary>U3 — Rate limit per IP</summary>");
+		expect(body).toContain("Verify: `npm test -- ratelimit`");
+		expect(body).toContain("- [cap] the 101st request within 60 s from one IP gets 429");
+		expect(renderStatus(surfaceInput(s))).toContain("U3");
 	});
 
 	test("No closing keyword", () => {

@@ -14,7 +14,7 @@ import { ledgerAsRecord, mergeRecords } from "./merge.ts";
  * `stale`: the current login is unknown or a gate surface could not be read, so some own records were not read.
  * `login` is the account the read used (absent when unknown); `gateComments` are its own prose gate comments on every surface read.
  */
-export type OwnRecords = { records: MarkedComment[]; warnings: string[]; stale: boolean; login?: string; gateComments: GateCommentRef[] };
+export type OwnRecords = { records: MarkedComment[]; warnings: string[]; stale: boolean; login?: string; gateComments: GateCommentRef[]; /** The ledger entries read, in read order. */ entries: LedgerEntry[] };
 
 export type OwnRecordsOptions = {
 	comments?: Comment[];
@@ -33,7 +33,9 @@ export const UNKNOWN_LOGIN_WARNING = "the forge is unreachable and the current l
  * (design D7). `o.login` skips the `whoami` call. Ledger read problems and a pending sync become warnings.
  */
 export async function readOwnRecords(forge: Forge, ledger: Ledger, n: number, o: OwnRecordsOptions = {}): Promise<OwnRecords> {
-	const [own, read, pending] = await Promise.all([ownComments(forge, n, o), ledger.read(n), ledger.pending(n)]);
+	const read = await ledger.read(n);
+	const migrated = new Set(read.entries.flatMap((e) => (e.from === undefined ? [] : [e.from])));
+	const [own, pending] = await Promise.all([ownComments(forge, n, o, migrated), ledger.pending(n)]);
 	const gates = await readGateSurfaces(own, read.entries, n, o);
 	const warnings: string[] = [];
 	const project = (e: LedgerEntry): MarkedComment | undefined => {
@@ -48,6 +50,7 @@ export async function readOwnRecords(forge: Forge, ledger: Ledger, n: number, o:
 		stale: own.stale || gates.warnings.length > 0,
 		...(own.login === undefined ? {} : { login: own.login }),
 		gateComments: gates.refs,
+		entries: read.entries,
 	};
 }
 
@@ -62,11 +65,11 @@ const pendingWarning = (n: number): string => `the ledger of #${n} has entries n
 
 type Own = { comments: MarkedComment[]; raw: Comment[]; warnings: string[]; stale: boolean; login?: string };
 
-async function ownComments(forge: Forge, n: number, o: OwnRecordsOptions): Promise<Own> {
+async function ownComments(forge: Forge, n: number, o: OwnRecordsOptions, migrated: ReadonlySet<string>): Promise<Own> {
 	const login = o.login ?? (await currentLogin(forge));
 	if (login === undefined) return { comments: [], raw: [], warnings: [UNKNOWN_LOGIN_WARNING], stale: true };
 	const raw = o.comments ?? (await forge.listComments(n));
-	return { ...filterMarked(raw, login), raw, stale: false, login };
+	return { ...filterMarked(raw, login, migrated), raw, stale: false, login };
 }
 
 type GateSurfaces = { refs: GateCommentRef[]; unknown: Set<number>; warnings: string[] };
@@ -129,4 +132,34 @@ async function currentLogin(forge: Forge): Promise<string | undefined> {
 		if (isOffline(error)) return undefined;
 		throw error;
 	}
+}
+
+/** Data of a `unit-plan` entry; `unit` names the unit file and repeats the entry id. */
+export type UnitPlanData = { unit: string; title: string; difficulty?: string; tags?: string[]; block: string[]; dropped?: true; amends?: string; splitInto?: number };
+export type QuestionOpenData = { class: "blocking" | "non-blocking"; text: string };
+
+/** Latest `unit-plan` per unit id (append order); a `dropped` latest entry removes the unit. */
+export function latestUnitPlans(entries: LedgerEntry[]): Map<string, UnitPlanData> {
+	const out = new Map<string, UnitPlanData>();
+	for (const e of entries) {
+		if (e.kind !== "unit-plan") continue;
+		const d = e.data as UnitPlanData;
+		if (d.dropped === true) out.delete(e.id);
+		else out.set(e.id, d);
+	}
+	return out;
+}
+
+/** Done state per unit id from the latest `unit-done` entry. */
+export function unitDoneState(entries: LedgerEntry[]): Map<string, boolean> {
+	const out = new Map<string, boolean>();
+	for (const e of entries) if (e.kind === "unit-done") out.set(e.id, (e.data as { done: boolean }).done);
+	return out;
+}
+
+/** Latest `question-open` per question id. */
+export function latestQuestions(entries: LedgerEntry[]): Map<string, QuestionOpenData> {
+	const out = new Map<string, QuestionOpenData>();
+	for (const e of entries) if (e.kind === "question-open") out.set(e.id, e.data as QuestionOpenData);
+	return out;
 }

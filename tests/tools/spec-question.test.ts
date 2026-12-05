@@ -2,7 +2,9 @@ import { BRIEFING, validBriefing } from "../helpers/briefing.ts";
 import { pickByLabel } from "../helpers/menu.ts";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, test } from "vitest";
-import { parseChange } from "../../src/core/change.ts";
+import { readChange } from "../../src/core/read-change.ts";
+import { legacyToLedger, questionResult, seedLedger } from "../helpers/legacy-to-ledger.ts";
+import { defaultGitExec } from "../../src/engine/git-exec.ts";
 import { unitDigest } from "../../src/core/digest.ts";
 import { filterMarked, type MarkedComment, writeMarked } from "../../src/forge/markers.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
@@ -48,8 +50,11 @@ async function change(phase: string, o: Opts = {}): Promise<Q> {
 	const base = h.git("rev-parse", "HEAD");
 	await writeIn(h.root, "specs/rate-limit/spec.md", SPEC);
 	commitAll(h.root, "spec");
-	const body = (o.edit ?? ((b: string) => b))(resumeBody(base));
-	const n = await h.world.seedIssue({ title: "per-ip-cap", body, labels: ["livespec", `livespec:phase/${phase}`] });
+	// The legacy fixture as the new body plus the ledger entries and answers that hold its units and questions.
+	const seed = legacyToLedger((o.edit ?? ((b: string) => b))(resumeBody(base)));
+	const n = await h.world.seedIssue({ title: "per-ip-cap", body: seed.body, labels: ["livespec", `livespec:phase/${phase}`] });
+	await seedLedger(defaultGitExec, h.root, n, seed.entries);
+	for (const a of seed.answers) await h.world.postComment(n, BOT_LOGIN, questionResult(a.id, a.answer, a.cls));
 	await h.session.refresh();
 	return { ...h, n, ask: (params) => h.call("spec_question", params) };
 }
@@ -69,8 +74,16 @@ async function marked(h: Q): Promise<MarkedComment[]> {
 	return filterMarked(await h.world.forge.listComments(h.n), BOT_LOGIN).comments;
 }
 const ofKind = async (h: Q, kind: string) => (await marked(h)).filter((m) => m.kind === kind);
-const questions = async (h: Q) => parseChange(await h.world.bodyOf(h.n)).questions;
-const lineOf = async (h: Q, id: string) => (await h.world.bodyOf(h.n)).split("\n").find((l) => l.includes(` ${id} (`));
+/** The change read from the body, the ledger and the own records. */
+const changeOf = async (h: Q) => readChange(await h.world.bodyOf(h.n), (await h.session.ledger.read(h.n)).entries, await marked(h));
+const questions = async (h: Q) => (await changeOf(h)).questions;
+/** Question `id` as the old body line read: its latest `question-open` entry and its answer. */
+const lineOf = async (h: Q, id: string) => {
+	const q = (await questions(h)).find((x) => x.id === id);
+	return q && `- [${q.checked ? "x" : " "}] ${q.id} (${q.kind}): ${q.text}${q.answer === undefined ? "" : ` — Answer: ${q.answer}`}`;
+};
+/** The `question-open` entries of `id`, in append order. */
+const openEntries = async (h: Q, id: string) => (await h.session.ledger.read(h.n)).entries.filter((e) => e.kind === "question-open" && e.id === id).map((e) => e.data);
 
 function card(h: Q) {
 	const c = h.session.card;
@@ -89,7 +102,7 @@ async function seedMarked(h: Q, body: string): Promise<void> {
 
 /** An approved plan gate that locks the current units. */
 async function lockPlan(h: Q): Promise<void> {
-	const locked = Object.fromEntries(parseChange(await h.world.bodyOf(h.n)).units.map((u) => [u.id, unitDigest(u)]));
+	const locked = Object.fromEntries((await changeOf(h)).units.map((u) => [u.id, unitDigest(u)]));
 	const data = { phase: "plan", outcome: "approved", notes: "", by: "alice", at: AT, adapter: "in-session", head_sha: h.head, waivers: [], locked };
 	await seedMarked(h, writeMarked("gate", "plan.self-1", data));
 	await h.session.refresh();
@@ -106,6 +119,9 @@ describe("spec_question", () => {
 		const out = await h.ask(asked("Which store keeps the counters?"));
 		expect(out.isError, textOf(out)).toBe(false);
 		expect(await lineOf(h, "Q3")).toBe("- [ ] Q3 (blocking): Which store keeps the counters?");
+		// A ledger entry with the next number; the body is not written.
+		expect(await openEntries(h, "Q3")).toEqual([{ class: "blocking", text: "Which store keeps the counters?" }]);
+		expect(await h.world.bodyOf(h.n)).not.toContain("## Questions");
 		const requests = await ofKind(h, "request");
 		expect(requests).toHaveLength(1);
 		expect(requests[0]?.data).toMatchObject({ kind: "question", subject: "question:Q3", mode: "blocking", snapshot: { id: "Q3", text: "Which store keeps the counters?" } });
@@ -174,6 +190,7 @@ describe("spec_question", () => {
 		const out = await h.ask(asked("Which store keeps the counters?"));
 		expect(out.isError, textOf(out)).toBe(false);
 		expect(await lineOf(h, "Q3")).toBe("- [ ] Q3 (non-blocking): Which store keeps the counters?");
+		expect(await openEntries(h, "Q3")).toEqual([{ class: "blocking", text: "Which store keeps the counters?" }, { class: "non-blocking", text: "Which store keeps the counters?" }]);
 		expect(card(h).step.pending).toEqual([expect.objectContaining({ subject: "question:Q3", mode: "async" })]);
 		expect(card(h).step.next).not.toContain("question:Q3");
 		expect(card(h).step.blockingQuestions).toEqual([]);
@@ -183,11 +200,11 @@ describe("spec_question", () => {
 		const h = await change("build", { config: SESSION_CHAIN, ui: human({ answer: "per client token" }), edit: allDone });
 		await lockPlan(h);
 		const labels = await phaseLabels(h);
-		const before = parseChange(await h.world.bodyOf(h.n)).units;
+		const before = (await changeOf(h)).units;
 		const out = await h.ask(asked("Is the cap per IP or per token?"));
 		expect(out.isError).toBe(false);
 		expect(await phaseLabels(h)).toEqual(labels);
-		const units = parseChange(await h.world.bodyOf(h.n)).units;
+		const units = (await changeOf(h)).units;
 		expect(units.find((u) => u.id === "U3")?.done).toBe(true);
 		expect(units.map((u) => unitDigest(u))).toEqual(before.map((u) => unitDigest(u)));
 		expect(await ofKind(h, "stale")).toEqual([]);
@@ -212,7 +229,7 @@ describe("spec_question", () => {
 		const out = await h.ask(asked("Which store keeps the counters?"));
 		expect(out.isError).toBe(false);
 		expect(await lineOf(h, "Q3")).toBe("- [ ] Q3 (blocking): Which store keeps the counters?");
-		expect((await ofKind(h, "question"))[0]?.data).toMatchObject({ answer: "", by: BOT_LOGIN, adapter: "in-session" });
+		expect((await ofKind(h, "question")).find((m) => m.id.startsWith("Q3."))?.data).toMatchObject({ answer: "", by: BOT_LOGIN, adapter: "in-session" });
 		expect(card(h).step.blockingQuestions.map((q) => q.id)).toEqual(["Q3"]);
 	});
 
@@ -266,7 +283,7 @@ describe("spec_question", () => {
 		const h = await change("define", { config: SESSION_CHAIN });
 		const out = await h.ask(asked("Which store keeps the counters?"));
 		expect(out.isError).toBe(true);
-		expect(textOf(out)).toContain('Q3 was added to ## Questions but not sent: ');
+		expect(textOf(out)).toContain("Q3 was added to the change's questions but not sent: ");
 		expect(textOf(out)).toContain('send it with spec_question { reask: "Q3" }');
 		expect((await questions(h)).map((q) => q.id)).toEqual(["Q1", "Q2", "Q3"]);
 		expect(await ofKind(h, "request")).toEqual([]);
@@ -279,37 +296,40 @@ describe("spec_question", () => {
 		await h.session.refresh();
 		const out = await h.ask(asked("Which store keeps the counters?"));
 		expect(out.isError).toBe(true);
-		expect(textOf(out)).toContain('Q3 was added to ## Questions but not sent: ');
+		expect(textOf(out)).toContain("Q3 was added to the change's questions but not sent: ");
 		expect(textOf(out)).toContain('reask: "Q3"');
 		expect((await questions(h)).map((q) => q.id)).toEqual(["Q1", "Q2", "Q3"]);
 	});
 
-	test("answer later retries the reclassification once after a version conflict", async () => {
-		let conflicts = 0;
-		const h: Q = await change("define", {
-			config: BOTH_CHAIN,
-			ui: human({ later: true }),
-			forge: (world) =>
-				new Proxy(world.forge, {
-					get(target, prop, receiver) {
-						if (prop !== "updateIssueBody") return Reflect.get(target, prop, receiver);
-						return async (n: number, body: string, expect: never) => {
-							if (conflicts === 0 && body.includes("Q3 (non-blocking)")) {
-								conflicts++;
-								await world.editBodyBehindBack(n, (await world.bodyOf(n)).replace("Limit each client IP.", "Limit each client IP address."));
-							}
-							return target.updateIssueBody(n, body, expect);
-						};
-					},
-				}),
-		});
+	test("answer later writes no body: a concurrent body edit does not stop the deferral", async () => {
+		const h: Q = await change("define", { config: BOTH_CHAIN, ui: human({ later: true }) });
+		const append = h.session.ledger.append.bind(h.session.ledger);
+		let edited = "";
+		// The concurrent edit lands during the deferral: right before its `question-open` class update.
+		h.session.ledger.append = async (n, input) => {
+			if (input.kind === "question-open" && input.id === "Q3" && edited === "" && (input.data as { class: string }).class === "non-blocking") {
+				edited = (await h.world.bodyOf(h.n)).replace("Limit each client IP.", "Limit each client IP address.");
+				await h.world.editBodyBehindBack(h.n, edited);
+			}
+			return append(n, input);
+		};
 		const out = await h.ask(asked("Which store keeps the counters?"));
-		expect(conflicts).toBe(1);
 		expect(out.isError).toBe(false);
-		const body = await h.world.bodyOf(h.n);
-		expect(body).toContain("- [ ] Q3 (non-blocking): Which store keeps the counters?");
-		expect(body).toContain("Limit each client IP address.");
+		expect(edited).not.toBe("");
+		expect(await h.world.bodyOf(h.n)).toBe(edited);
+		expect(await lineOf(h, "Q3")).toBe("- [ ] Q3 (non-blocking): Which store keeps the counters?");
 		expect((await ofKind(h, "request"))[0]?.data).toMatchObject({ subject: "question:Q3", mode: "async" });
+	});
+
+	test("Write on a legacy body", async () => {
+		const h = await change("define", { config: FORGE_CHAIN });
+		await h.world.editBodyBehindBack(h.n, `${await h.world.bodyOf(h.n)}\n## Questions\n- [ ] Q1 (blocking): old\n`);
+		await h.session.refresh();
+		const out = await h.ask(asked("Which store keeps the counters?"));
+		expect(out.isError).toBe(true);
+		expect(textOf(out)).toContain("/livespec migrate-comments");
+		expect(await openEntries(h, "Q3")).toEqual([]);
+		expect(await ofKind(h, "request")).toEqual([]);
 	});
 
 	test("text must be one line and exactly one of text or reask is given", async () => {
@@ -440,7 +460,7 @@ describe("spec_question candidates", () => {
 		const out = await h.ask(asked("Which store keeps the counters?"));
 		expect(out.isError).toBe(false);
 		expect(seen[0]?.some((o) => o.startsWith("Redis"))).toBe(true);
-		expect((await ofKind(h, "question"))[0]?.data).toMatchObject({ answer: "In-memory", adapter: "in-session" });
+		expect((await ofKind(h, "question")).find((m) => m.id.startsWith("Q3."))?.data).toMatchObject({ answer: "In-memory", adapter: "in-session" });
 	});
 
 	test("the prefilled forge command answers with exactly the label", async () => {
@@ -452,6 +472,6 @@ describe("spec_question candidates", () => {
 		expect(command).toBe("/livespec answer Q3 In-memory");
 		await writerSays(h, command!);
 		await h.call("spec_next");
-		expect((await ofKind(h, "question"))[0]?.data).toMatchObject({ answer: "In-memory", adapter: "forge" });
+		expect((await ofKind(h, "question")).find((m) => m.id.startsWith("Q3."))?.data).toMatchObject({ answer: "In-memory", adapter: "forge" });
 	});
 });

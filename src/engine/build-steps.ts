@@ -35,7 +35,7 @@ function questionStep(state: ChangeState, q: Question, label: string): string | 
 	if (q.checked) return undefined;
 	const subject = `question:${q.id}`;
 	if (isSubject(subject) && openRequestFor(state.requests, subject) !== undefined) return `Wait for the answer to ${q.id}, which holds ${label}.`;
-	return `${q.id} for ${label} was added to ## Questions but not sent: send it with spec_question { reask: "${q.id}" }.`;
+	return `${q.id} for ${label} is open in the ledger but not sent: send it with spec_question { reask: "${q.id}" }.`;
 }
 
 function findingStep(state: ChangeState, o: UnresolvedFinding): string {

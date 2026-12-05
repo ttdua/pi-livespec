@@ -1,3 +1,4 @@
+import { isSeedRecord, seedChange } from "../helpers/legacy-to-ledger.ts";
 import { afterEach, describe, expect, test } from "vitest";
 import { pickByLabel } from "../helpers/menu.ts";
 import { filterMarked, type MarkedComment, writeMarked } from "../../src/forge/markers.ts";
@@ -32,13 +33,13 @@ type Stuck = ToolHarness & { n: number; stuck(params: unknown): ReturnType<ToolH
 
 async function change(o: { config?: string; ui?: FakeUI } = {}): Promise<Stuck> {
 	const h = await toolHarness({ branch: CHANGE_BRANCH, ...(o.config ? { config: o.config } : {}), ...(o.ui ? { ui: o.ui } : {}) });
-	const n = await h.world.seedIssue({ title: "per-ip-cap", body: resumeBody(h.head), labels: ["livespec", "livespec:phase/build"] });
+	const n = await seedChange(h, { title: "per-ip-cap", body: resumeBody(h.head), labels: ["livespec", "livespec:phase/build"] });
 	await h.session.refresh();
 	return { ...h, n, stuck: (params) => h.call("spec_stuck", params) };
 }
 
 async function marked(h: Stuck): Promise<MarkedComment[]> {
-	return filterMarked(await h.world.forge.listComments(h.n), BOT_LOGIN).comments;
+	return filterMarked(await h.world.forge.listComments(h.n), BOT_LOGIN).comments.filter((m) => !isSeedRecord(m));
 }
 const ofKind = async (h: Stuck, kind: string) => (await marked(h)).filter((m) => m.kind === kind);
 

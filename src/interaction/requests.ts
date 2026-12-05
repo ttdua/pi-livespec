@@ -4,7 +4,7 @@
 
 import { firstGateAnswer } from "../ledger/gate-records.ts";
 import { hasForgeAnswer } from "../decide/answered.ts";
-import { gateDigest } from "../engine/locks.ts";
+import { DIGEST_VERSION, gateDigest } from "../engine/locks.ts";
 import { type MarkedComment, writeMarked } from "../forge/markers.ts";
 import { neutralise } from "./briefing.ts";
 import { choiceKindOf, offeredChoiceIds } from "./describe-actions.ts";
@@ -112,7 +112,10 @@ export function prepareRequest(input: PrepareInput): RequestRecord {
 	};
 	if (input.options !== undefined) record.options = input.options;
 	if (input.briefing !== undefined) record.briefing = input.briefing;
-	if (input.kind === "gate") record.gate_digest = gateDigest(input.body);
+	if (input.kind === "gate") {
+		record.gate_digest = gateDigest(input.body, { v2: true });
+		record.digest_version = DIGEST_VERSION;
+	}
 	return record;
 }
 

@@ -5,7 +5,8 @@ import { ledgerRecord } from "../helpers/ledger.ts";
 import { registerBuiltinRules } from "../../src/decide/registry.ts";
 import { unitDigest } from "../../src/core/digest.ts";
 import { registerBuiltinChecks } from "../../src/engine/checks.ts";
-import { gatePayload, type ReviewFacts } from "../../src/engine/gate-payload.ts";
+import { gatePayload, type ReviewFacts, unitTable } from "../../src/engine/gate-payload.ts";
+import { FIXTURE_ENTRIES, unitPlan } from "../helpers/ledger-change.ts";
 import { untrusted } from "../../src/hooks/phase-card.ts";
 import "../../src/deps/markers.ts";
 import {
@@ -161,8 +162,10 @@ describe("gatePayload", () => {
 				"Gate plan for #7 per-ip-cap.",
 				"",
 				"Units:",
-				"- U1 — Request context · Difficulty: low · Tags: [] · Covers: request-context/Requirement: Client IP",
-				"- U3 — Rate limit per IP · Difficulty: medium · Tags: [security, api] · Covers: rate-limit/Requirement: Per-IP cap",
+				"| Unit | Title | Difficulty | Tags | Covers | Depends | State |",
+				"|---|---|---|---|---|---|---|",
+				"| U1 | Request context | low | [] | request-context/Requirement: Client IP | — | done |",
+				"| U3 | Rate limit per IP | medium | [security, api] | rate-limit/Requirement: Per-IP cap | U1 | pending |",
 				"",
 				"Decisions:",
 				"- tags.U1: no path or keyword matched",
@@ -174,6 +177,14 @@ describe("gatePayload", () => {
 		expect(payload.links).toEqual([FACTS.issueUrl]);
 	});
 
+	test("the plan payload shows the unit table from the ledger entries", () => {
+		const entries = [...FIXTURE_ENTRIES, unitPlan("U3", { dropped: true })];
+		const payload = gatePayload(ready("plan"), pack, "plan", { ...FACTS, entries });
+		expect(payload.summary).toContain("| U1 | Request context | low | [] | request-context/Requirement: Client IP | — | done |");
+		expect(payload.summary).not.toContain("| U3 |");
+		expect(unitTable(FIXTURE_ENTRIES)).toContain("| U3 | Rate limit per IP | medium | [security, api] | rate-limit/Requirement: Per-IP cap | U1 | pending |");
+	});
+
 	test("Define payload", () => {
 		const payload = gatePayload(ready("define"), pack, "define", FACTS);
 		expect(payload.summary).toBe(
@@ -183,7 +194,7 @@ describe("gatePayload", () => {
 				"Capabilities: new [], modified [rate-limit]",
 				"Product impact: none — internal limit only",
 				"",
-				"Proposal:",
+				"What changes:",
 				"Limit each client IP.",
 				`Full text: ${FACTS.issueUrl}`,
 				"",
@@ -208,7 +219,7 @@ describe("gatePayload", () => {
 	test("long proposal is cut to its first lines", () => {
 		const long = NO_QUESTION.replace("Limit each client IP.", ["l1", "l2", "l3", "l4", "l5", "l6", "l7"].join("\n"));
 		const summary = gatePayload(ready("define", {}, long), pack, "define", { specsStat: "", specsFiles: [], specsDiff: "" }).summary;
-		expect(summary).toContain("Proposal:\nl1\nl2\nl3\nl4\nl5\n…\n\nSpec diff");
+		expect(summary).toContain("What changes:\nl1\nl2\nl3\nl4\nl5\n…\n\nSpec diff");
 	});
 
 	test("ship payload lists the durable docs table", () => {

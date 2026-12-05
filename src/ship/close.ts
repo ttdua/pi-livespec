@@ -2,15 +2,23 @@
 // change issue and its initiative tracking issue. Each step checks its own record or state first.
 
 import type { Change } from "../core/change.ts";
+import { declaredCapabilities, parseChange } from "../core/change.ts";
+import { messageOf } from "../core/messages.ts";
 import { parseInitiative } from "../core/initiative.ts";
+import { isLegacyBody } from "../core/legacy-body.ts";
+import { joinLines } from "../core/lines.ts";
+import { sectionText } from "../core/sections.ts";
+import { statusFacts } from "../core/status-refresh.ts";
+import { renderStatusNote, writeStatusNote } from "../core/status-note.ts";
 import { tickChange } from "../core/tick.ts";
+import { refreshInitiativeNote } from "../initiatives/status-note.ts";
 import { latestDependencyChoice } from "../engine/deps-facts.ts";
 import type { ChangeState } from "../engine/state-types.ts";
-import { type MarkedComment, parseSurface, readMarkedComments, registerKind, writeMarked, writeSurface } from "../forge/markers.ts";
+import { parseSurface, registerKind, writeSurface } from "../forge/markers.ts";
 import type { Forge } from "../forge/types.ts";
-import { reviewRounds } from "../review/status.ts";
+import { renderTemplate } from "../forge/templates.ts";
 import { CLOSE_PHASE } from "./phase.ts";
-import { escapeBlock } from "./surface-escape.ts";
+import { escapeBlock, neutralizeClosing } from "./surface-escape.ts";
 import { writeBodyWithRetry } from "./versioned-write.ts";
 
 export const CLOSE_SUMMARY_KIND = "close-summary";
@@ -18,13 +26,23 @@ registerKind(CLOSE_SUMMARY_KIND);
 
 export const INITIATIVE_SUMMARY_ID = "close-summary.initiative";
 
-/** `pr` is absent only on the abandon of a change with no `PR` line after choice D `drop`. */
-export type CloseSummary = { pr?: number; mergedAt?: string; units: string[]; durableDocs: string[]; reviewRounds: number; abandoned?: string };
+/** `pr` is absent only on the abandon of a change with no `PR` line after choice D `drop`; `mergedAt` is absent on an abandon. */
+export type CloseSummary = { shipped: string; pr?: { number: number; url?: string }; mergedAt?: string; specs: string[]; followUps: string };
 
 export type CloseEvents = { closed: { change: number; pr?: number; initiative?: number; abandoned?: true }; initiativeClosed?: { initiative: number; changes: number[] } };
 
-const summaryComment = (id: string, data: CloseSummary): string => writeMarked(CLOSE_SUMMARY_KIND, id, data);
-const hasSummary = (marked: MarkedComment[], id: string): boolean => marked.some((m) => m.kind === CLOSE_SUMMARY_KIND && m.id === id);
+const NONE = "—";
+const marker = (id: string): string => `<!-- livespec:${CLOSE_SUMMARY_KIND}:${id} -->`;
+const prLink = (pr: CloseSummary["pr"]): string => (pr === undefined ? NONE : pr.url === undefined ? `#${pr.number}` : `[#${pr.number}](${pr.url})`);
+
+/** The marker line, then the template text: the summary carries no record data (the marker line alone identifies it). */
+const summaryComment = (id: string, text: string): string => `${marker(id)}\n${text}`;
+
+/** Whether the own account already posted the summary `id` on `issue` (its marker is the first line of an own comment). */
+async function hasSummary(forge: Pick<Forge, "whoami" | "listComments">, issue: number, id: string): Promise<boolean> {
+	const [{ login }, comments] = await Promise.all([forge.whoami(), forge.listComments(issue)]);
+	return comments.some((c) => c.author === login && c.body.split("\n", 1)[0]?.trimEnd() === marker(id));
+}
 
 /** A change with no `PR` line whose latest valid `new-dependency` result chose D with action `drop`. */
 export function droppedWithoutPr(state: Pick<ChangeState, "change" | "marked">): boolean {
@@ -73,15 +91,18 @@ export function closeRefusal(state: ChangeState, abandon: string | undefined): s
 	return undefined;
 }
 
-/** The summary data of the change, per the `close-summary` contract; without a pull request it holds no `pr`. */
+/** The summary data of the change; the abandon reason is the shipped text, and the merge time is absent. */
 export function summaryData(state: ChangeState, pr: ChangeState["pr"], abandon: string | undefined): CloseSummary {
+	const body = joinLines(state.change.lines);
+	const link = pr === undefined ? undefined : statusFacts(state).pr;
+	const specs = declaredCapabilities(state.change);
+	const open = state.change.questions.filter((q) => q.kind === "non-blocking" && !q.checked).map((q) => `- ${q.id}: ${q.text}`);
 	return {
-		...(pr === undefined ? {} : { pr: pr.number }),
-		...(pr?.mergedAt === undefined ? {} : { mergedAt: pr.mergedAt }),
-		units: state.change.units.map((u) => `${u.id} ${u.done ? "done" : "pending"}`),
-		durableDocs: state.change.durableDocs.map((r) => `${r.file} — ${r.status}`),
-		reviewRounds: reviewRounds(state.marked, undefined).value,
-		...(abandon === undefined ? {} : { abandoned: abandon.trim() }),
+		shipped: abandon !== undefined ? abandon.trim() : (sectionText(body, "What changes") ?? sectionText(body, "Proposal") ?? NONE),
+		...(pr === undefined ? {} : { pr: { number: pr.number, ...(link === undefined ? {} : { url: link.url }) } }),
+		...(abandon !== undefined || pr?.mergedAt === undefined ? {} : { mergedAt: pr.mergedAt }),
+		specs,
+		followUps: abandon !== undefined || open.length === 0 ? NONE : open.join("\n"),
 	};
 }
 
@@ -91,11 +112,28 @@ export function initiativeNumber(header: Change["header"]): number | undefined {
 	return m ? Number(m[1]) : undefined;
 }
 
-/** Posts the change's `close-summary` unless the issue already carries it. */
+/** Posts the change's `close-summary` unless the own account already posted it on the issue. */
 export async function postChangeSummary(forge: Forge, state: ChangeState, data: CloseSummary): Promise<void> {
 	const id = `close-summary.${state.issue.number}`;
-	if (hasSummary(state.marked, id)) return;
-	await forge.createComment(state.issue.number, summaryComment(id, data));
+	if (await hasSummary(forge, state.issue.number, id)) return;
+	const text = renderTemplate("close-summary", { shipped: data.shipped, pr: prLink(data.pr), mergedAt: data.mergedAt ?? NONE, specs: data.specs.length === 0 ? NONE : data.specs.join(", "), followUps: data.followUps });
+	await forge.createComment(state.issue.number, summaryComment(id, text));
+}
+
+/**
+ * Rewrites the status note of the change issue to `closed` right before it closes (version-checked write). Skipped when
+ * the issue is already closed (a retry) or still holds a legacy body, which has no status note; never refuses the close.
+ */
+export async function writeClosedNote(forge: Forge, state: ChangeState): Promise<void> {
+	const n = state.issue.number;
+	if ((await forge.getIssue(n)).state === "closed") return;
+	const note = renderStatusNote({ ...statusFacts(state), next: "nothing; the change is closed", closed: true }, forge.supportsAlerts());
+	const written = await writeBodyWithRetry(forge, n, (body) => {
+		if (isLegacyBody(body)) return undefined;
+		const next = writeStatusNote(body, note);
+		return next === body ? undefined : next;
+	});
+	if (written.status === "conflict") throw new Error(`#${n} kept changing while its status note was written; call change_close again`);
 }
 
 /** The refusal when the tracking issue does not list the change (read-only; run before any write), else undefined. */
@@ -116,16 +154,36 @@ async function tickEntry(forge: Forge, tracking: number, change: number): Promis
 	return written.body;
 }
 
+/** One line per change of the initiative with its pull request link (the closing change's own link is in `data`). */
+async function initiativeChanges(forge: Forge, changes: ReturnType<typeof parseInitiative>["changes"], change: number, data: CloseSummary): Promise<string> {
+	const lines: string[] = [];
+	for (const c of changes) {
+		let pr = c.number === change ? data.pr : undefined;
+		if (pr === undefined) {
+			const issue = await forge.getIssue(c.number).catch(() => undefined);
+			const n = issue === undefined ? undefined : /^#(\d+)$/.exec((parseChange(issue.body).header.pr ?? "").trim())?.[1];
+			if (issue !== undefined && n !== undefined) pr = { number: Number(n), ...(issue.url === undefined ? {} : { url: issue.url.replace(/\/issues\/\d+\/?$/, `/issues/${n}`) }) };
+		}
+		lines.push(`- #${c.number} ${neutralizeClosing(c.name)} — ${prLink(pr)}`);
+	}
+	return lines.join("\n");
+}
+
 /** Ticks the entry; closes the tracking issue (after its own summary) once every entry is checked. Returns the initiative-closed event data when its summary exists. */
-export async function closeInitiative(forge: Forge, tracking: number, change: number, data: CloseSummary): Promise<CloseEvents["initiativeClosed"]> {
+export async function closeInitiative(forge: Forge, tracking: number, change: number, data: CloseSummary, warnings: string[] = []): Promise<CloseEvents["initiativeClosed"]> {
 	const body = await tickEntry(forge, tracking, change);
+	// A separate write: the tick flipped only the checkbox; the note's counts, Ready and Next follow from the new list.
+	// A conflict twice does not stop the close: the next initiative write repairs the note.
+	await refreshInitiativeNote(forge, tracking).catch((error: unknown) => {
+		warnings.push(messageOf(error));
+	});
 	const changes = parseInitiative(body).changes;
 	if (!changes.every((c) => c.checked)) return undefined;
-	const { comments } = await readMarkedComments(forge, tracking);
-	let summarized = hasSummary(comments, INITIATIVE_SUMMARY_ID);
+	let summarized = await hasSummary(forge, tracking, INITIATIVE_SUMMARY_ID);
 	if ((await forge.getIssue(tracking)).state === "open") {
 		if (!summarized) {
-			await forge.createComment(tracking, summaryComment(INITIATIVE_SUMMARY_ID, data));
+			const text = renderTemplate("initiative-summary", { changes: await initiativeChanges(forge, changes, change, data), followUps: NONE });
+			await forge.createComment(tracking, summaryComment(INITIATIVE_SUMMARY_ID, text));
 			summarized = true;
 		}
 		await forge.closeIssue(tracking);

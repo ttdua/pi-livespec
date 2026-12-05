@@ -15,7 +15,7 @@ import { staleComment } from "../interaction/stale.ts";
 import { latestRun, reviewRunComment } from "../review/records.ts";
 import { roundNumber } from "../review/round.ts";
 import { pullRequestFeedbackKeys } from "../subagents/records.ts";
-import { afterForgeWrite } from "../tools/guard.ts";
+import { afterStatusChange } from "../tools/guard.ts";
 import { buildRound } from "./build-feedback.ts";
 import { gateChatter } from "./gate-chatter.ts";
 import { collectFeedback, type FeedbackItem } from "./feedback.ts";
@@ -100,7 +100,7 @@ async function pollChange(t: Target): Promise<FeedbackPollResult> {
 	const interrupted = interruptedRound(marked);
 	if (interrupted !== undefined) {
 		const refused = await staleAndMove(t, marked, interrupted, latestRun(marked)?.feedbackKeys?.length ?? 0);
-		await afterForgeWrite(t.session, t.state.issue.number);
+		await afterStatusChange(t.session, t.state.issue.number);
 		return refused === undefined ? { ingested: 0 } : { failed: refused };
 	}
 	if (unrouted(marked)) return SKIPPED;
@@ -108,7 +108,7 @@ async function pollChange(t: Target): Promise<FeedbackPollResult> {
 	if (t.state.phase.kind === "ok" && t.state.phase.id === BUILD_PHASE) return buildRound({ ...t, state: { ...t.state, marked } }, items, checks);
 	if (items.length === 0) return { ingested: 0 };
 	const refused = await postRound(t, marked, items);
-	await afterForgeWrite(t.session, t.state.issue.number);
+	await afterStatusChange(t.session, t.state.issue.number);
 	return refused === undefined ? { ingested: items.length } : { failed: refused };
 }
 

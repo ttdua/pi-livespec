@@ -18,22 +18,22 @@ describe("change", () => {
 			depends: ["U1"],
 			verify: "npm test -- ratelimit",
 			done: false,
-			statusText: "- [ ] pending",
 		});
+		expect(u?.block?.at(-1)).toBe("Verify: `npm test -- ratelimit`");
 		expect(u?.doneMeans).toEqual([{ label: "cap", text: "the 101st request within 60 s from one IP gets 429" }]);
 		expect(u?.scenarios).toEqual([{ label: "cap", ref: "test/ratelimit.test.ts › rejects 101st request" }]);
 	});
 
 	it("a done-means item is not mistaken for the status line", () => {
 		const c = parseChange("## Units\n### U1 — a\nDone means:\n- [x] shipped\nVerify: `npm test`\n");
-		expect(c.units[0]).toMatchObject({ statusLine: -1, statusText: "" });
+		expect(c.units[0]).toMatchObject({ done: false, block: ["### U1 — a", "Done means:", "- [x] shipped", "Verify: `npm test`"] });
 		expect(c.units[0]?.doneMeans).toEqual([{ label: "x", text: "shipped" }]);
 	});
 
 	it("keeps malformed status lines tolerant, with raw text exposed", () => {
 		const c = parseChange("## Units\n### U1 — a\n- [ ] done\n\n### U2 — b\n- [x] pending\n");
-		expect(c.units[0]).toMatchObject({ statusLine: 2, done: false, statusText: "- [ ] done" });
-		expect(c.units[1]).toMatchObject({ statusLine: 5, done: true, statusText: "- [x] pending" });
+		expect(c.units[0]).toMatchObject({ done: false, block: ["### U1 — a"] });
+		expect(c.units[1]).toMatchObject({ done: true, block: ["### U2 — b"] });
 	});
 
 	it("round trips CRLF, empty and unterminated last unit", () => {
@@ -44,7 +44,7 @@ describe("change", () => {
 		const c = parseChange(cut);
 		expect(serializeChange(c)).toBe(cut);
 		expect(c.units[1]?.done).toBe(false);
-		expect(c.units[1]?.statusLine).toBe(c.lines.length - 1);
+		expect(c.units[1]?.block?.at(-1)).toBe("Verify: `npm test -- ratelimit`");
 	});
 
 	it("optional ownership lines", () => {
@@ -126,6 +126,24 @@ describe("change", () => {
 		expect(u?.files).toEqual([]);
 		expect(u?.verify).toBeUndefined();
 		expect(u?.difficulty).toBeUndefined();
-		expect(u?.statusLine).toBe(-1);
+		expect(u?.block).toEqual(["### U10 — Bare", "Covers: a/Requirement: b"]);
+	});
+});
+
+describe("what-and-why body", () => {
+	it("a legacy body with Proposal, Questions and Units still parses", () => {
+		const c = parseChange(fixture);
+		expect(c.units.length).toBeGreaterThan(0);
+		expect(c.questions.length).toBeGreaterThan(0);
+		expect(c.statusRegion).toBeUndefined();
+		expect(serializeChange(c)).toBe(fixture);
+	});
+
+	it("finds the status region and still reads the ownership lines", () => {
+		const body = "Depends: —\nCapabilities: new [], modified [a]\n<!-- livespec:status -->\n> x\n<!-- /livespec:status -->\n\n## Why\n";
+		const c = parseChange(body);
+		expect(c.statusRegion).toEqual({ start: 2, end: 4 });
+		expect(c.header.capabilities).toEqual({ new: [], modified: ["a"] });
+		expect(serializeChange(c)).toBe(body);
 	});
 });

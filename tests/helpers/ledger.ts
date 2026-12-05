@@ -8,7 +8,7 @@ import type { Session } from "../../src/hooks/session.ts";
 import { lastForgeRef } from "../../src/ledger/merge.ts";
 import { appendEntry } from "../../src/ledger/store.ts";
 import { BOT_LOGIN } from "../forge/world.ts";
-import type { AppendInput } from "../../src/ledger/entry.ts";
+import { type AppendInput, type LedgerEntry, LedgerError } from "../../src/ledger/entry.ts";
 import type { Ledger } from "../../src/ledger/index.ts";
 
 /** A ledger with no entries that is always fetched and never pending; `append` refuses. */
@@ -16,6 +16,9 @@ export function emptyLedger(): Ledger {
 	return {
 		read: async () => ({ entries: [], warnings: [] }),
 		append: async () => {
+			throw new Error("emptyLedger does not take appends");
+		},
+		appendMigrated: async () => {
 			throw new Error("emptyLedger does not take appends");
 		},
 		ensureFetched: async () => "fetched",
@@ -50,9 +53,10 @@ type SeedTarget = { root: string; n: number; world: { forge: Forge }; session: S
  * Appends `input` to the change's ledger, anchored after the last own comment, then refreshes the session.
  * Local write only: no fetch and no background sync per entry.
  */
-export async function appendSeed(h: SeedTarget, input: AppendInput): Promise<void> {
+export async function appendSeed(h: SeedTarget, input: AppendInput, o: { refresh?: boolean } = {}): Promise<void> {
 	const after = lastForgeRef(filterMarked(await h.world.forge.listComments(h.n), BOT_LOGIN).comments);
 	await appendEntry(h.session.exec, h.root, h.n, { ...input, ...(after === undefined ? {} : { after }) });
+	if (o.refresh === false) return;
 	await h.session.comments?.invalidate(h.n);
 	await h.session.refresh();
 }
@@ -61,4 +65,24 @@ export async function appendSeed(h: SeedTarget, input: AppendInput): Promise<voi
 export async function ledgerKindComments(h: { n: number; world: { forge: Forge } }): Promise<string[]> {
 	const bodies = (await h.world.forge.listComments(h.n)).map((c) => c.body);
 	return bodies.filter((b) => LEDGER_KINDS.some((k) => b.startsWith(`<!-- livespec:${k}:`)));
+}
+
+/** An in-memory ledger: appends keep order and honour `refuseIf` (a refused append throws `LedgerError("refused")`). */
+export function memoryLedger(seed: AppendInput[] = []): Ledger & { entries: LedgerEntry[] } {
+	const entries: LedgerEntry[] = [];
+	let seq = 0;
+	const add = (input: AppendInput): LedgerEntry => {
+		if (input.refuseIf?.(entries)) throw new LedgerError("refused", `the append of \`${input.kind}\` ${input.id} was refused`);
+		seq += 1;
+		const entry: LedgerEntry = { ref: `${input.id}~${seq.toString(16).padStart(8, "0")}`, kind: input.kind, id: input.id, seq, at: new Date(Date.UTC(2026, 10, 20, 10, 0, seq)).toISOString(), data: input.data, ...(input.after === undefined ? {} : { after: input.after }) };
+		entries.push(entry);
+		return entry;
+	};
+	for (const s of seed) add(s);
+	return {
+		...emptyLedger(),
+		entries,
+		read: async () => ({ entries: [...entries], warnings: [] }),
+		append: async (_n, input) => add(input),
+	};
 }

@@ -25,7 +25,7 @@ afterEach(async () => {
 });
 
 const FORGE_CHAIN = "integrationBranch: main\ninteraction: { adapter: [forge] }\n";
-const SHAPE_BODY = "Depends: —\nCapabilities: new [], modified []\nProduct impact: —\n\n## Proposal\nCap each IP.\n\n## Design\n\n## Questions\n\n## Units\n\n## Durable docs\n";
+const SHAPE_BODY = "Depends: —\nCapabilities: new [], modified []\nProduct impact: —\n\n## What changes\nCap each IP.\n\n## Design\n\n## Durable docs\n";
 
 /** A scripted in-session human: the gate summary picks `pick`; follow-ups answer "no". */
 function human(pick: string, input?: string): FakeUI {
@@ -212,6 +212,7 @@ describe("initiative gate completion", () => {
 		expect(ac.header.depends).toEqual([]);
 		expect(sectionText(a?.body ?? "", "Proposal")).toBe("Read the client IP.");
 		expect(t.body).toContain("Goal: Limit requests");
+		expect(t.body).toContain("0 of 2 changes done");
 		expect(parseInitiative(t.body).changes.map((c) => [c.number, c.name, c.depends])).toEqual([
 			[a?.number, "add-request-context", []],
 			[h.n, "per-ip-cap", [a?.number]],
@@ -360,6 +361,41 @@ async function inInitiative(h: ToolHarness, o: { depends?: number[]; entries: (n
 }
 
 describe("initiative amendments", () => {
+	const editProposal = { briefing: BRIEFING, name: "limits", goal: "", capabilities: [], entries: [{ name: "per-ip-cap", proposal: "New proposal.", depends: [] }] };
+	const tombstone = { kind: "unit-plan", id: "U1", data: { unit: "U1", title: "Removed", block: [], dropped: true } } as const;
+
+	test("proposal edit refuses when the affected ledger is unreadable", async () => {
+		const h = await shape({ config: FORGE_CHAIN });
+		await inInitiative(h, { entries: (n) => [`- [ ] #${n} per-ip-cap — Depends: —`] });
+		const ledger = h.session.ledger;
+		const read = ledger.read.bind(ledger);
+		ledger.read = async (n) => ({ ...await read(n), unreadable: ["units/U1.yaml"] });
+		const out = await h.call("initiative_propose", editProposal);
+		expect(out.isError, textOf(out)).toBe(true);
+		expect(textOf(out)).toContain(`ledger of #${h.n}`);
+		expect(await ofKind(h, "request")).toEqual([]);
+	});
+
+	test("proposal edit refuses a ledger containing only a tombstone", async () => {
+		const h = await shape({ config: FORGE_CHAIN });
+		await inInitiative(h, { entries: (n) => [`- [ ] #${n} per-ip-cap — Depends: —`] });
+		await h.session.ledger.append(h.n, { ...tombstone, data: { ...tombstone.data, block: [] } });
+		const out = await h.call("initiative_propose", editProposal);
+		expect(out.isError, textOf(out)).toBe(true);
+		expect(textOf(out)).toContain("change_split or unit_amend");
+		expect(await ofKind(h, "request")).toEqual([]);
+	});
+
+	test("approval supersedes a proposal edit when a plan arrived during review", async () => {
+		const h = await shape({ config: FORGE_CHAIN });
+		await inInitiative(h, { entries: (n) => [`- [ ] #${n} per-ip-cap — Depends: —`] });
+		const out = await h.call("initiative_propose", editProposal);
+		expect(out.isError, textOf(out)).toBe(false);
+		await h.session.ledger.append(h.n, { kind: "unit-plan", id: "U1", data: { unit: "U1", title: "Plan", block: [] } });
+		await forgeApprove(h);
+		expect(sectionText(await h.world.bodyOf(h.n), "What changes")).toBe("Cap each IP.");
+		expect((await ofKind(h, "gate")).at(-1)?.data).toMatchObject({ superseded: true });
+	});
 	test("New change added midway", async () => {
 		const h = await shape({ phase: "build", ui: human("approve") });
 		const t = await inInitiative(h, { entries: (n) => [`- [ ] #${n} per-ip-cap — Depends: —`] });
@@ -370,6 +406,29 @@ describe("initiative amendments", () => {
 		expect(audit?.labels).toContain("livespec:phase/shape");
 		expect(parseInitiative(await h.world.bodyOf(t)).changes.map((c) => c.name)).toEqual(["per-ip-cap", "audit-log"]);
 		expect(await trackingIssues(h)).toHaveLength(1);
+	});
+
+	test("refuses edits to a legacy change before initiative completion", async () => {
+		const h = await shape({ phase: "build", ui: human("approve") });
+		const dep = await h.world.seedIssue({ title: "request-context", body: "Depends: —\n", labels: ["livespec"], state: "closed" });
+		const t = await inInitiative(h, { depends: [dep], entries: (n) => [`- [ ] #${dep} request-context — Depends: —`, `- [ ] #${n} per-ip-cap — Depends: #${dep}`] });
+		const legacy = `${await h.world.bodyOf(h.n)}\n## Units\n`;
+		await h.world.editBodyBehindBack(h.n, legacy);
+		const list = await h.world.bodyOf(t);
+		const out = await h.call("initiative_propose", { briefing: BRIEFING, name: "limits", goal: "", capabilities: [], entries: [], remove: [`#${h.n}:#${dep}`, `#${dep}`] });
+		expect(textOf(out)).toContain(`/livespec migrate-comments #${h.n}`);
+		expect(await h.world.bodyOf(h.n)).toBe(legacy);
+		expect(await h.world.bodyOf(t)).toBe(list);
+	});
+
+	test("initiative readiness is refreshed after an unstarted change loses an abandoned dependency", async () => {
+		const h = await shape({ ui: human("approve") });
+		const dep = await h.world.seedIssue({ title: "abandoned", body: "Depends: —\n", labels: ["livespec"], state: "closed" });
+		const other = await h.world.seedIssue({ title: "other", body: `Depends: #${dep}\n`, labels: ["livespec", "livespec:phase/shape"] });
+		const t = await inInitiative(h, { entries: (n) => [`- [ ] #${dep} abandoned — Depends: —`, `- [ ] #${other} other — Depends: #${dep}`, `- [ ] #${n} per-ip-cap — Depends: —`] });
+		const out = await h.call("initiative_propose", { ...editProposal, entries: [], remove: [`#${other}:#${dep}`, `#${dep}`] });
+		expect(out.isError, textOf(out)).toBe(false);
+		expect(await h.world.bodyOf(t)).toContain(`**Ready:** #${other} other`);
 	});
 
 	test("Abandoned dependency removed from a started change", async () => {

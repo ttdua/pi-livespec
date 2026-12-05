@@ -1,6 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { renderStatusNote } from "../../src/core/status-note.ts";
 import { afterEach, describe, expect, test } from "vitest";
+import { sectionText } from "../../src/core/sections.ts";
 import { parseChange } from "../../src/core/change.ts";
 import { setSession } from "../../src/hooks/session-store.ts";
 import { commitAll, writeIn } from "../helpers/repo.ts";
@@ -17,13 +19,17 @@ const TEMPLATE = [
 	"Capabilities: new [], modified []",
 	"Product impact: —",
 	"",
-	"## Proposal",
+	"## Why",
+	"",
+	"## What changes",
+	"",
+	"## Out of scope",
+	"",
+	"## Affected specs",
 	"",
 	"## Design",
 	"",
-	"## Questions",
-	"",
-	"## Units",
+	"## Changelog",
 	"",
 	"## Durable docs",
 	"",
@@ -43,7 +49,10 @@ describe("change_new", () => {
 		expect(out.details).toEqual({ number: issue?.number });
 		expect(issue?.title).toBe("rate-limit");
 		expect(issue?.labels).toEqual(["livespec", "livespec:phase/shape"]);
-		expect(issue?.body).toBe(TEMPLATE);
+		// The template with the status note region after the ownership lines and before the first section.
+		expect(issue?.body).toBe(TEMPLATE.replace("Product impact: —\n", `Product impact: —\n<!-- livespec:status -->\n${renderStatusNote({ phase: "shape", next: "none; the agent shapes the change" }, true)}\n<!-- /livespec:status -->\n`));
+		expect(issue?.body).not.toContain("## Units");
+		expect(issue?.body).not.toContain("## Questions");
 		const header = parseChange(issue?.body ?? "").header;
 		expect(header.depends).toEqual([]);
 		expect(header.capabilities).toEqual({ new: [], modified: [] });
@@ -124,6 +133,8 @@ describe("change_new from_fix", () => {
 		expect(parsed.header.branch).toBe("livespec/retry-budget");
 		expect(parsed.header.base).toBe(base);
 		expect(issue?.body).toContain("Moved from fix/retry:\n- Fix a typo\n- Add a retry budget\n");
+		expect(sectionText(issue?.body ?? "", "Why")).toBe("—");
+		expect(sectionText(issue?.body ?? "", "Out of scope")).toBe("—");
 		expect(h.git("branch", "--show-current")).toBe("livespec/retry-budget");
 		expect(h.git("rev-parse", "HEAD")).toBe(head);
 		expect(h.git("branch", "--list", "fix/retry")).toBe("");
@@ -257,5 +268,19 @@ describe("change_new from_fix failure after the issue exists", () => {
 		expect(textOf(out)).toContain(`git config branch.livespec/retry-budget.livespecBase ${base}`);
 		expect(textOf(out)).not.toContain("git branch -m");
 		expect(h.git("branch", "--show-current")).toBe("livespec/retry-budget");
+	});
+});
+
+describe("change_new body", () => {
+	test("has the seven sections, no Questions or Units, and the status note before the first section", async () => {
+		const h = await toolHarness();
+		await h.call("change_new", { name: "rate-limit" });
+		const [issue] = await h.world.forge.searchIssues({ state: "all" });
+		const headings = (issue?.body ?? "").split("\n").filter((l) => l.startsWith("## "));
+		expect(headings).toEqual(["## Why", "## What changes", "## Out of scope", "## Affected specs", "## Design", "## Changelog", "## Durable docs"]);
+		const lines = (issue?.body ?? "").split("\n");
+		expect(lines.indexOf("<!-- livespec:status -->")).toBeGreaterThan(lines.indexOf("Product impact: —"));
+		expect(lines.indexOf("<!-- /livespec:status -->")).toBeLessThan(lines.indexOf("## Why"));
+		expect(issue?.body).toContain("- **Phase:** shape");
 	});
 });

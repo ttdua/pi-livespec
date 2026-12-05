@@ -4,9 +4,8 @@
 // the rendered unit's digest. Nothing is posted here; the caller posts the records
 // it needs once the plan is valid (plan_units only rule ones, unit_amend all).
 
-import { parseChange, type Unit } from "../core/change.ts";
 import { unitDigest } from "../core/digest.ts";
-import { type RenderableUnit, renderUnit, type UnitInput } from "../core/unit-blocks.ts";
+import { type RenderableUnit, renderedUnit, type UnitInput } from "../core/unit-render.ts";
 import { type Decided, decide } from "../decide/seam.ts";
 import type { DecisionAsker } from "./decide-ask.ts";
 import type { DecisionRecord } from "../decide/records.ts";
@@ -45,13 +44,6 @@ export type ClassifiedUnits = { units: RenderableUnit[]; records: DecisionRecord
 export type Pending = { status: "pending"; point: string; subject: string; requestId: string };
 export type ClassifyResult = ({ status: "classified" } & ClassifiedUnits) | Pending;
 
-/** The unit as the body would parse it, for its digest; Difficulty and Tags do not affect the digest. */
-function parsedUnit(u: RenderableUnit): Unit {
-	const unit = parseChange(`## Units\n${renderUnit(u).join("\n")}\n`).units[0];
-	if (!unit) throw new Error(`unit ${u.id} does not render as a unit block`);
-	return unit;
-}
-
 type Settled = { status: "decided"; decided: Decided } | Pending;
 
 /** Runs one decision point for a unit; a pending ask comes back as `Pending`. */
@@ -76,7 +68,7 @@ function record(point: string, subject: string, digest: string, d: Decided): Dec
 
 
 async function classifyOne(id: string, input: UnitInput, config: Pack["decisions"], ask?: DecisionAsker): Promise<ClassifyResult> {
-	const digest = unitDigest(parsedUnit({ ...input, id, difficulty: "low", tags: [] }));
+	const digest = unitDigest(renderedUnit({ ...input, id, difficulty: "low", tags: [] }));
 	const tagFacts = { title: input.title, covers: input.covers, files: input.files, doneMeans: input.done_means.map((d) => d.text), extraTags: input.extra_tags ?? [] };
 	const tags = await settle("tags", tagFacts, config.tags, id, digest, ask);
 	if (tags.status === "pending") return tags;
