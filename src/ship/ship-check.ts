@@ -16,6 +16,7 @@ import { settleLedger } from "./ledger-settle.ts";
 import { SHIP_PHASE } from "./phase.ts";
 import { ingestedRefusal, runPoll, type ShipPoll } from "./poll-gate.ts";
 import { latestShipRecord } from "./records.ts";
+import { freshLegacyRefusal } from "./ship-writes.ts";
 import { isReviewed } from "./reviewed.ts";
 import { closingCommitsRefusal, filesRefusal, pullRequestChoice, shipLocalRefusal, staleShipId } from "./ship-refusals.ts";
 
@@ -90,6 +91,8 @@ async function freshnessRefusal(s: Ship): Promise<CheckRefusal | undefined> {
 	if (staleness.kind === "missing") return { refused: `${staleness.reason}; request the ship gate again.` };
 	const id = staleShipId(staleness, gateCommentId);
 	if (!s.state.marked.some((m) => m.kind === "stale" && m.id === id)) {
+		const legacy = await freshLegacyRefusal(s.w.forge, n, "change_ship");
+		if (legacy) return { refused: legacy };
 		await s.w.forge.createComment(n, staleComment(id, { reason: staleness.reason, phases: [SHIP_PHASE] }));
 		await afterForgeWrite(s.w.session, n);
 	}
@@ -114,6 +117,11 @@ async function polledState(w: WriteContext, poll: ShipPoll): Promise<{ state: Ch
 export async function checkShip(poll: ShipPoll): Promise<Checked | CheckRefusal> {
 	const w = await prepareWrite();
 	if (!w.ok) return { refused: w.message };
+	const first = requireChange(w.session);
+	if (first.ok) {
+		const legacy = await freshLegacyRefusal(w.forge, first.state.issue.number, "change_ship");
+		if (legacy) return { refused: legacy };
+	}
 	const polled = await polledState(w, poll);
 	if ("refused" in polled) return polled;
 	const { state } = polled;

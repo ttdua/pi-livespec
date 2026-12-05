@@ -11,7 +11,7 @@ import { publishSurface } from "./publish-surface.ts";
 import { closingRefusal, failPush, okPush, PUSH_TOOL, type PushBranch, refusePush } from "./push-common.ts";
 import { renderSurfaces, surfaceNote } from "./render-surface.ts";
 import { pullRequestChoice } from "./ship-refusals.ts";
-import { writePrLine } from "./ship-writes.ts";
+import { freshLegacyRefusal, writePrLine } from "./ship-writes.ts";
 
 /** The refusals before anything is pushed: the Base line, closing references since Base, a foreign pull request. */
 async function openRefusal(w: WriteContext, state: ChangeState, login: string): Promise<string | undefined> {
@@ -31,7 +31,7 @@ export async function openDraftMode(w: WriteContext, state: ChangeState, push: P
 	const n = state.issue.number;
 	const { branch, head } = state.git;
 	const { login } = await w.forge.whoami();
-	const refusal = await openRefusal(w, state, login);
+	const refusal = (await freshLegacyRefusal(w.forge, n, PUSH_TOOL)) ?? await openRefusal(w, state, login);
 	if (refusal !== undefined) return refusePush(refusal);
 	const project = w.session.config.project;
 	const base = project === null ? undefined : await integrationBranch(project, w.session.git);
@@ -39,6 +39,8 @@ export async function openDraftMode(w: WriteContext, state: ChangeState, push: P
 	const pushFailure = await push(branch);
 	if (pushFailure !== undefined) return refusePush(pushFailure);
 	const rendered = await renderSurfaces(w.forge, state);
+	const legacy = await freshLegacyRefusal(w.forge, n, PUSH_TOOL);
+	if (legacy) return failPush(`the branch ${branch} was pushed, but ${legacy}`);
 	const opened = await openOrAdoptPullRequest({ forge: w.forge, login, change: n, head: branch, base, title: rendered.title, body: rendered.body, draft: true });
 	// Both are found after the push, so neither says "nothing was pushed" (pull-request-surface "Pull request rendering on push").
 	if ("refused" in opened) return failPush(`the branch ${branch} was pushed, but ${opened.refused} The draft was not opened; run ${PUSH_TOOL} again once that is resolved.`);

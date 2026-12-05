@@ -89,7 +89,7 @@ function faultyForge(inner: Forge, faults: Faults): Forge {
 		return inner.createComment(n, text);
 	};
 	const updateIssueBody: Forge["updateIssueBody"] = async (n, body, version) =>
-		faults.has(BODY_CONFLICT) ? { status: "conflict", current: version, changed: ["body"] } : inner.updateIssueBody(n, body, version);
+		(faults.has(BODY_CONFLICT) || (faults.has("status") && body.includes("<!-- livespec:status -->"))) ? { status: "conflict", current: version, changed: ["body"] } : inner.updateIssueBody(n, body, version);
 	return new Proxy(inner, {
 		get(target, prop) {
 			if (prop === "createComment") return createComment;
@@ -148,6 +148,20 @@ describe("change_sync", () => {
 		expect(cardState(h).step.next).not.toContain("change_sync");
 	});
 
+	test("refuses legacy before merge or regression writes", async () => {
+		const h = await harness();
+		await siblingMerges(h, { "sibling.txt": "sibling\n" });
+		const legacy = `${await h.world.bodyOf(h.n)}\n## Units\n`;
+		await h.world.editBodyBehindBack(h.n, legacy);
+		const head = h.git("rev-parse", "HEAD");
+		const out = await h.call("change_sync");
+		expect(out.isError, textOf(out)).toBe(true);
+		expect(textOf(out)).toContain(`/livespec migrate-comments #${h.n}`);
+		expect(await h.world.bodyOf(h.n)).toBe(legacy);
+		expect(h.git("rev-parse", "HEAD")).toBe(head);
+		expect(await ofKind(h, "regression")).toEqual([]);
+	});
+
 	test("Regression receipts", async () => {
 		const h = await harness();
 		const oldBase = (await header(h)).base;
@@ -203,6 +217,17 @@ describe("change_sync", () => {
 		expect(stale[0]?.data).toMatchObject({ units: ["U2"], phases: ["review", "ship", "close"], after_plan: false });
 		expect(await labels(h)).toContain("livespec:phase/build");
 		expect(await labels(h)).not.toContain("livespec:phase/review");
+		expect(await doneUnits(h)).toEqual(["U1"]);
+		expect(await h.world.bodyOf(h.n)).toContain("**Phase:** build");
+	});
+
+	test("a status conflict is reported without undoing the ledger untick", async () => {
+		const h = await harness({ phase: "review", faults: new Set(["status"]) });
+		await siblingMerges(h, { "sibling.txt": "s\n" });
+		const out = await h.call("change_sync");
+		expect(out.isError, textOf(out)).toBeFalsy();
+		expect(textOf(out)).toContain("changed twice while its status note was written");
+		expect(cardState(h).state.warnings.join("\n")).toContain("changed twice while its status note was written");
 		expect(await doneUnits(h)).toEqual(["U1"]);
 	});
 

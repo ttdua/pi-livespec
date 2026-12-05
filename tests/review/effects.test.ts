@@ -75,6 +75,15 @@ async function world(findings: AggregateFinding[], extra: (key: (i: number) => s
 }
 
 describe("applyRoutes", () => {
+	test("refuses a legacy body that appeared before rebuild writes", async () => {
+		const t = await world([agg({ route: "unit", routeUnit: "U2" })]);
+		const state = await t.state();
+		await t.w.editBodyBehindBack(t.n, `${await t.w.bodyOf(t.n)}\n## Units\n`);
+		await expect(applyRoutes(t.deps(), state, t.agg)).rejects.toThrow(`/livespec migrate-comments #${t.n}`);
+		expect(t.order).toEqual([]);
+		expect((await t.change()).units.find((u) => u.id === "U2")?.done).toBe(true);
+	});
+
 	test("Unit unticked: rebuild before untick, both idempotent", async () => {
 		const t = await world([agg({ route: "unit", routeUnit: "U2" })], (k) => [verifier(k(0))]);
 		const first = await applyRoutes(t.deps(), await t.state(), t.agg);

@@ -41,6 +41,20 @@ describe("change_resume", () => {
 		expect(await labels(h)).toContain("livespec:parked");
 	});
 
+	test("refuses legacy before syncing a parked change", async () => {
+		const h = await parked();
+		await h.mergePrereq({ "other.txt": "o\n" });
+		const legacy = `${await h.world.bodyOf(h.n)}\n## Questions\n`;
+		await h.world.editBodyBehindBack(h.n, legacy);
+		const head = h.git("rev-parse", "HEAD");
+		const out = await h.resume();
+		expect(out.isError, textOf(out)).toBe(true);
+		expect(textOf(out)).toContain(`/livespec migrate-comments #${h.n}`);
+		expect(h.git("rev-parse", "HEAD")).toBe(head);
+		expect(await h.ofKind("regression")).toEqual([]);
+		expect(await labels(h)).toContain("livespec:parked");
+	});
+
 	test("Resume with two lanes keeps all work", async () => {
 		const h = await parked();
 		const u2Wip = h.git("rev-parse", wip("U2"));

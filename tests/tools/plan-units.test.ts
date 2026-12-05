@@ -405,6 +405,17 @@ describe("plan_units", () => {
 		expect(baseConfig(h)).toBe(upstream);
 	});
 
+	test("refuses legacy before repairing livespecBase", async () => {
+		const h = await planning();
+		h.git("config", BASE_KEY, "old-config");
+		await h.world.editBodyBehindBack(h.n, `${await issueBody(h)}\n## Units\n`);
+		const out = await h.plan();
+		expect(out.isError, textOf(out)).toBe(true);
+		expect(textOf(out)).toContain(`/livespec migrate-comments #${h.n}`);
+		expect(baseConfig(h)).toBe("old-config");
+		expect((await h.session.ledger.read(h.n)).entries).toEqual([]);
+	});
+
 	test("refuses outside plan", async () => {
 		const h = await planning("define");
 		const out = await h.plan();

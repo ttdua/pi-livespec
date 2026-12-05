@@ -80,6 +80,8 @@ async function runPlan(w: WriteContext, state: ChangeState, units: UnitInput[], 
 	if (!classifiedOrRefusal.ok) return refuse(classifiedOrRefusal.message);
 	const classified = classifiedOrRefusal.plan;
 	const issue = await w.forge.getIssue(n);
+	const legacy = legacyBodyRefusal("plan_units", issue.body, n);
+	if (legacy) return refuse(legacy);
 	const valid = validatePlan(issue.body, classified.units);
 	if (!valid.ok) return refuse(valid.message);
 	const project = w.session.config.project;
@@ -107,8 +109,11 @@ export async function runPlanUnits(p: PlanUnitsParams, ctx: ApproverCtx): Promis
 	const change = requireChange(w.session);
 	if (!change.ok) return refuse(change.message);
 	const { state } = change;
+	const n = state.issue.number;
+	const legacy = legacyBodyRefusal("plan_units", (await w.forge.getIssue(n)).body, n);
+	if (legacy) return refuse(legacy);
 	if (await reconcileBase(w.session.git, state.git.branch, state.change.header.base)) await w.session.refresh();
-	const refusal = planRefusal(w, state) ?? legacyBodyRefusal("plan_units", (await w.forge.getIssue(state.issue.number)).body, state.issue.number);
+	const refusal = planRefusal(w, state);
 	if (refusal) return refuse(refusal);
 	if (!Array.isArray(p.units) || p.units.length === 0) return refuse("plan_units refused: give at least one unit.");
 	return runPlan(w, state, p.units.map(normalizeUnitInput), ctx);

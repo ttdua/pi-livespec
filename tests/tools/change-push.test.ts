@@ -329,6 +329,17 @@ const prLine = async (h: ToolHarness): Promise<string | undefined> => parseChang
 const statusComments = async (h: ToolHarness, pr: number) => (await h.world.forge.listComments(pr)).filter((c) => c.body.includes("livespec:surface:status"));
 
 describe("change_push from build", () => {
+	test("refuses legacy before the feedback poll, push or draft open", async () => {
+		const h = await building();
+		await h.world.editBodyBehindBack(h.n, `${await h.world.bodyOf(h.n)}\n## Units\n`);
+		const before = originRefs(h.origin, { ignoreLedger: true });
+		const { out, text } = await push(h);
+		expect(out.isError, text).toBe(true);
+		expect(text).toContain(`/livespec migrate-comments #${h.n}`);
+		expect(originRefs(h.origin, { ignoreLedger: true })).toBe(before);
+		expect(await openPulls(h)).toEqual([]);
+	});
+
 	test("Draft opened at build", async () => {
 		const h = await building();
 		const { out, text } = await push(h);

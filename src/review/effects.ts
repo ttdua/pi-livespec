@@ -2,6 +2,7 @@
 // a `question` finding raises one non-blocking question, and every non-`DISPUTED` finding but `record` becomes
 // one pull request review comment when a pull request is open. Each effect is skipped when already applied.
 
+import { legacyBodyRefusal } from "../core/legacy-body.ts";
 import { readChange } from "../core/read-change.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import { asReceiptRecord, asStartRecord, rebuildComment } from "../evidence/records.ts";
@@ -21,7 +22,7 @@ import { findingState } from "./status.ts";
 export type Aggregate = { commentId: string; data: FindingSummaryData };
 
 export type EffectDeps = {
-	forge: Pick<Forge, "getIssue" | "updateIssueBody" | "createComment" | "listPullRequests" | "listReviewComments" | "createReviewComment">;
+	forge: Pick<Forge, "getIssue" | "createComment" | "listPullRequests" | "listReviewComments" | "createReviewComment">;
 	/** The change ledger: units and questions are read from it, a rebuild's `unit-done` is appended to it. */
 	ledger: Pick<Ledger, "read" | "append">;
 	issue: number;
@@ -54,9 +55,11 @@ async function postOnce(deps: EffectDeps, state: ChangeState, id: string, body: 
 /** A `unit-done` entry with `done: false` for a unit that is done; skipped when the ledger already reads it not done. */
 async function untick(deps: EffectDeps, state: ChangeState, unit: string, out: RouteEffects): Promise<void> {
 	const [issue, ledger] = await Promise.all([deps.forge.getIssue(deps.issue), deps.ledger.read(deps.issue)]);
+	const legacy = legacyBodyRefusal("spec_review", issue.body, deps.issue);
+	if (legacy) throw new Error(legacy);
 	if (readChange(issue.body, ledger.entries, state.marked).units.find((u) => u.id === unit)?.done !== true) return;
 	const after = lastForgeRef(state.marked);
-	if (!(await appendUnitDone(deps.ledger, deps.issue, unit, false, { fallback: true, ...(after === undefined ? {} : { after }) }))) return;
+	if (!(await appendUnitDone(deps.ledger, deps.issue, unit, false, after === undefined ? {} : { after }))) return;
 	await deps.afterWrite();
 	out.posted.push(`untick ${unit}`);
 }
@@ -155,6 +158,8 @@ async function postPrComments(deps: EffectDeps, items: { key: string; finding: A
 
 /** Applies the route effects of every non-`DISPUTED` finding of `aggregate` (no pull request comments for a feedback round: the human wrote them); question errors are thrown after the rest. */
 export async function applyRoutes(deps: EffectDeps, state: ChangeState, aggregate: Aggregate, opts: { postReviewComments: boolean } = { postReviewComments: true }): Promise<RouteEffects> {
+	const legacy = legacyBodyRefusal("spec_review", (await deps.forge.getIssue(deps.issue)).body, deps.issue);
+	if (legacy) throw new Error(legacy);
 	const out: RouteEffects = { posted: [], rejected: [] };
 	const round = aggregate.data.round;
 	const live = (aggregate.data.findings as AggregateFinding[])

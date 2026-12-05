@@ -117,6 +117,10 @@ describe("nextStage refusals", () => {
 		return r.reason ?? "";
 	};
 
+	test("refuses legacy before starting a review round", () => {
+		expect(reason(at([], { legacyBody: true }, READY))).toContain("/livespec migrate-comments #7");
+	});
+
 	test("wrong phase", () => {
 		expect(reason(stateFor("build", {}, READY))).toContain("review");
 	});

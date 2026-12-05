@@ -6,6 +6,7 @@
 // delete refuses and a rerun completes it. It pushes nothing else.
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { legacyBodyRefusal } from "../core/legacy-body.ts";
 import { parkedComment, wipBranch } from "../deps/parked.ts";
 import type { ParkedUnit } from "../engine/deps-facts.ts";
 import { type Git, GitError } from "../engine/git.ts";
@@ -129,7 +130,7 @@ async function deleteWips(w: WriteContext, state: ChangeState, core: ParkedCore)
 
 async function resume(w: WriteContext, state: ChangeState, core: ParkedCore, signal?: AbortSignal): Promise<ToolResult<ChangeResumeDetails>> {
 	const n = state.issue.number;
-	const synced = await syncChange({ session: w.session, forge: w.forge, state, ...(signal ? { signal } : {}) });
+	const synced = await syncChange({ session: w.session, forge: w.forge, state, tool: TOOL, ...(signal ? { signal } : {}) });
 	if ("refused" in synced) {
 		await afterForgeWrite(w.session, n);
 		return refuse(`${synced.refused} The change stays parked.`);
@@ -167,7 +168,7 @@ export async function runChangeResume(params: ChangeResumeParams, ctx: ToolCtx, 
 		const change = requireChange(w.session);
 		if (!change.ok) return refuse(change.message);
 		const { state } = change;
-		const refused = stateRefusal(state, params.issue);
+		const refused = legacyBodyRefusal(TOOL, (await w.forge.getIssue(state.issue.number)).body, state.issue.number) ?? stateRefusal(state, params.issue);
 		if (refused !== undefined) return refuse(refused);
 		const core = state.parkedCore as ParkedCore;
 		const waiting = await waitRefusal(w, state, core);

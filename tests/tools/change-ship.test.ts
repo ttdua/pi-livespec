@@ -30,6 +30,38 @@ async function expectNothingShipped(h: ToolHarness, before: string): Promise<voi
 }
 
 describe("change_ship", () => {
+	test("refuses legacy before shipping", async () => {
+		const h = await shipReady();
+		const before = originRefs(h.origin, { ignoreLedger: true });
+		await h.world.editBodyBehindBack(h.n, `${await h.world.bodyOf(h.n)}\n## Questions\n`);
+		const out = await h.call("change_ship");
+		expect(out.isError, textOf(out)).toBe(true);
+		expect(textOf(out)).toContain(`/livespec migrate-comments #${h.n}`);
+		await expectNothingShipped(h, before);
+	});
+
+	test("refuses legacy at the PR write after the push", async () => {
+		let n = 0;
+		const h = await shipReady({ forge: (world) => new Proxy(world.forge, {
+			get(target, prop) {
+				if (prop === "createPullRequest") return async (...args: Parameters<Forge["createPullRequest"]>) => {
+					const pr = await target.createPullRequest(...args);
+					await world.editBodyBehindBack(n, `${await world.bodyOf(n)}\n## Questions\n`);
+					return pr;
+				};
+				const value = Reflect.get(target, prop, target);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		}) });
+		n = h.n;
+		const out = await h.call("change_ship");
+		expect(out.isError, textOf(out)).toBe(true);
+		expect(textOf(out)).toContain(`/livespec migrate-comments #${h.n}`);
+		expect(await openPulls(h)).toHaveLength(1);
+		expect(parseChange(await h.world.bodyOf(h.n)).header.pr).toBeUndefined();
+		expect(await ofKind(h, "ship")).toEqual([]);
+	});
+
 	test("One pull request", async () => {
 		const h = await shipReady();
 		const head = h.git("rev-parse", "HEAD");
@@ -171,6 +203,22 @@ describe("change_ship", () => {
 		expect(await openPulls(h)).toHaveLength(1);
 		expect(parseChange(await h.world.bodyOf(h.n)).header.pr).toBe(`#${pulls[0]?.number}`);
 		expect(await ofKind(h, "ship")).toHaveLength(1);
+	});
+
+	test("partial ship refreshes the note once the PR line is recorded", async () => {
+		const h = await shipReady({ forge: (world) => new Proxy(world.forge, {
+			get(target, prop) {
+				if (prop === "updatePullRequest") return async () => { throw new Error("surface unavailable"); };
+				const value = Reflect.get(target, prop, target);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		}) });
+		const pr = await h.world.seedPullRequest({ head: branchOf(h), author: BOT_LOGIN, body: `Refs #${h.n}\n\nOld surface` });
+		const out = await h.call("change_ship");
+		expect(out.isError, textOf(out)).toBe(true);
+		expect(textOf(out)).toContain("surface unavailable");
+		expect(await h.world.bodyOf(h.n)).toContain(`**Pull request:** [#${pr}]`);
+		expect(await ofKind(h, "ship")).toEqual([]);
 	});
 
 	test("Human comment after the ship gate", async () => {
