@@ -3,7 +3,7 @@
 // failure re-runs safely; no comment is edited, deleted or re-marked.
 
 import { type Change } from "../core/change.ts";
-import { readChange } from "../core/read-change.ts";
+import { questionAnswers, readChange } from "../core/read-change.ts";
 import type { LedgerKind } from "../core/record-kinds.ts";
 import { phaseFromLabels } from "../engine/snapshot.ts";
 import { LABEL_LIVESPEC } from "../forge/labels.ts";
@@ -47,7 +47,7 @@ export async function runMigrateComments(n: number, d: MigrateDeps): Promise<Mig
 	await refuseWhenRequestPending(n, d, comments, login);
 	const run: Run = { n, d, appended: Object.fromEntries(MIGRATED_KINDS.map((k) => [k, 0])), skipped: [] };
 	await appendCommentEntries(run, comments, login);
-	await appendBodyEntries(run, issue.body);
+	await appendBodyEntries(run, issue.body, comments, login);
 	// A skipped comment is a record the ledger does not hold yet; the body stays so the change can be migrated again once it is fixed.
 	const bodyRewritten = run.skipped.length === 0 && (await rewriteIssueBody(run, issue));
 	return { appended: run.appended, bodyRewritten, skipped: run.skipped };
@@ -119,7 +119,7 @@ function skip(run: Run, id: string, reason: string): void {
 }
 
 /** Block lines of a legacy unit: after the heading, before the status line (`Unit.block` holds the heading first). */
-function blockOf(_change: Change, u: Change["units"][number]): string[] {
+function blockOf(u: Change["units"][number]): string[] {
 	return (u.block ?? []).slice(1);
 }
 
@@ -130,19 +130,25 @@ async function appendBody(run: Run, kind: LedgerKind, id: string, data: unknown,
 }
 
 /** Step 3: unit and question entries from the legacy body sections, each only when the ledger holds none of its kind and id. */
-async function appendBodyEntries(run: Run, body: string): Promise<void> {
+async function appendBodyEntries(run: Run, body: string, comments: Comment[], login: string): Promise<void> {
 	const change = readChange(body, []);
 	const entries = (await run.d.ledger.read(run.n)).entries;
 	const has = (kind: LedgerKind, id: string) => (es: LedgerEntry[]): boolean => es.some((e) => e.kind === kind && e.id === id);
 	const held = (kind: LedgerKind, id: string): boolean => has(kind, id)(entries);
 	for (const u of change.units) {
 		if (!held("unit-plan", u.id)) {
-			const data = { unit: u.id, title: u.title, ...(u.difficulty === undefined ? {} : { difficulty: u.difficulty }), ...(u.tags === undefined ? {} : { tags: u.tags }), block: blockOf(change, u) };
+			const data = { unit: u.id, title: u.title, ...(u.difficulty === undefined ? {} : { difficulty: u.difficulty }), ...(u.tags === undefined ? {} : { tags: u.tags }), block: blockOf(u) };
 			await appendBody(run, "unit-plan", u.id, data, has("unit-plan", u.id));
 		}
 		if (u.done && !held("unit-done", u.id)) await appendBody(run, "unit-done", u.id, { unit: u.id, done: true }, has("unit-done", u.id));
 	}
+	const answered = questionAnswers(comments.flatMap((c) => (c.author === login ? [parseMarked(c.body)] : [])).filter((m): m is MarkedComment => m !== null));
 	for (const q of change.questions) {
+		// The ledger does not carry the body's answer; a question answered only in the body would come back open.
+		if (q.checked && !answered.has(q.id)) {
+			skip(run, `question ${q.id}`, "answered in the body without a `question` result comment");
+			continue;
+		}
 		if (!held("question-open", q.id)) await appendBody(run, "question-open", q.id, { class: q.kind, text: q.text }, has("question-open", q.id));
 	}
 }

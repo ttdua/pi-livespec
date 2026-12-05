@@ -20,7 +20,7 @@ ADR 0002 makes the issue both the human surface and the state store, and ADR 000
 
 **Comments.** Human-facing comments (gate, question, blocked, close summary, status) come from fixed templates in `src/forge/templates.ts`. Agent text fills only named prose slots, through `quoteAgentText`. Without alert support, `> [!NOTE]` falls back to `> **Note:**` (`supportsAlerts`: GitHub always, Gitea from 1.22.0).
 
-**Legacy body.** A body with `## Units` or `## Questions` is read but refused by every writing tool, which names `/livespec migrate-comments <#issue>`. The migration is idempotent: ledger entries first (skipped when a `from` already holds the comment id), body rewrite last. Old comments are left untouched. It refuses while a gate or amendment request is pending, while any comment is skipped, and for a closed or read-only change.
+**Legacy body.** A body with `## Units` or `## Questions` is read but refused by every writing tool, which names `/livespec migrate-comments <#issue>`. The migration is idempotent: ledger entries first (skipped when a `from` already holds the comment id), body rewrite last. Old comments are left untouched. It refuses while a gate or amendment request is pending and for a closed or read-only change; a comment or question that cannot become an entry is reported as skipped, the other entries are appended and the body is not rewritten until none is skipped.
 
 ## Consequences
 

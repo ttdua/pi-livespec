@@ -38,7 +38,7 @@ describe("migrate-comments", () => {
 	});
 
 	test("Entries anchored in comment order: after is the latest own comment before it", async () => {
-		const l = await legacyChange();
+		const l = await legacyChange({ answerQ2: false });
 		const ids = await seedComments(l);
 		await runMigrateComments(l.n, deps(l));
 		const after = Object.fromEntries((await entries(l)).filter((e) => e.from !== undefined).map((e) => [e.from, e.after]));
@@ -253,6 +253,15 @@ describe("migrate-comments", () => {
 			expect(r.skipped.map((s) => s.id)).toEqual([id]);
 			expect(r.bodyRewritten).toBe(false);
 			expect((await entries(l)).filter((e) => e.from !== undefined)).toEqual([]);
+		});
+
+		test("a question answered in the body without a question result comment is skipped and the body is kept", async () => {
+			const l = await legacyChange({ answerQ2: false });
+			const r = await runMigrateComments(l.n, deps(l));
+			expect(r.skipped).toEqual([{ id: "question Q2", reason: expect.stringMatching(/without a `question` result comment/) }]);
+			expect(r.bodyRewritten).toBe(false);
+			expect(await bodyOf(l)).toBe(LEGACY_BODY);
+			expect((await entries(l)).some((e) => e.kind === "question-open" && e.id === "Q2")).toBe(false);
 		});
 
 		test("fixing the comment lets the next run rewrite the body", async () => {

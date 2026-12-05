@@ -17,12 +17,15 @@ export const LEGACY_BODY = FIXTURE_BODY;
 
 export type Legacy = { world: MemoryWorld; forge: Forge; ledger: Ledger; clone: string; n: number; comments: string[] };
 
-export async function legacyChange(o: { body?: string; labels?: string[]; state?: "open" | "closed"; ledger?: (clone: string) => Ledger } = {}): Promise<Legacy> {
+export async function legacyChange(o: { body?: string; labels?: string[]; state?: "open" | "closed"; ledger?: (clone: string) => Ledger; answerQ2?: boolean } = {}): Promise<Legacy> {
 	const { a } = await twoClones();
 	const world = new MemoryWorld();
 	const n = await world.seedIssue({ title: "per-ip-cap", body: o.body ?? LEGACY_BODY, labels: o.labels ?? ["livespec", "livespec:phase/build"], ...(o.state === undefined ? {} : { state: o.state }), author: BOT_LOGIN });
 	const ledger = o.ledger?.(a) ?? createLedger(defaultGitExec, a);
-	return { world, forge: world.forge, ledger, clone: a, n, comments: [] };
+	const l: Legacy = { world, forge: world.forge, ledger, clone: a, n, comments: [] };
+	// The fixture's Q2 is answered in the body; its `question` result comment is what keeps it answered after the migration.
+	if (o.answerQ2 !== false && /\[x\] Q2/.test(o.body ?? LEGACY_BODY)) await world.postComment(n, BOT_LOGIN, writeMarked("question", "Q2.req", { answer: "yes" }));
+	return l;
 }
 
 /** Posts own comments in order and returns their ids. */

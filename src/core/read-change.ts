@@ -56,7 +56,7 @@ function ledgerUnits(entries: LedgerEntry[], bodyUnits: Unit[]): Unit[] {
 }
 
 /** The latest non-empty answer per question id from own `question` results. */
-function answers(records: MarkedComment[]): Map<string, string> {
+export function questionAnswers(records: MarkedComment[]): Map<string, string> {
 	const out = new Map<string, string>();
 	for (const m of records) {
 		if (m.kind !== QUESTION_RESULT) continue;
@@ -68,7 +68,7 @@ function answers(records: MarkedComment[]): Map<string, string> {
 }
 
 function ledgerQuestions(entries: LedgerEntry[], records: MarkedComment[], bodyQuestions: Question[]): Question[] {
-	const answered = answers(records);
+	const answered = questionAnswers(records);
 	const questions = new Map(bodyQuestions.map((q) => [q.id, q] as const));
 	for (const [id, q] of latestQuestions(entries)) {
 		const own = questions.get(id);
