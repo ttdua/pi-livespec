@@ -10,6 +10,7 @@ import type { RenderableUnit, UnitInput } from "../core/unit-render.ts";
 import { integrationBranch } from "../engine/git.ts";
 import { blockingRequests } from "../engine/request-mode.ts";
 import type { ChangeState } from "../engine/state-types.ts";
+import { repoUrlOf } from "../core/status-note.ts";
 import type { Issue } from "../forge/types.ts";
 import { lastForgeRef } from "../ledger/merge.ts";
 import { untrusted } from "../hooks/phase-card.ts";
@@ -68,7 +69,7 @@ async function recordPlan(w: WriteContext, state: ChangeState, issue: Issue, uni
 	const unappended = await appendUnitPlans(w.ledger, n, units, lastForgeRef(state.marked));
 	await afterLedgerWrite(w.session, n);
 	if (unappended) return unappended;
-	const outcome = await writePlan(w.forge, issue, plannedBody(issue.body, base));
+	const outcome = await writePlan(w.forge, issue, plannedBody(issue.body, base, repoUrlOf(issue.url)));
 	const failed = outcome.kind === "written" ? undefined : await settleWrite(w, n, units, base, outcome);
 	await afterForgeWrite(w.session, n);
 	return failed;

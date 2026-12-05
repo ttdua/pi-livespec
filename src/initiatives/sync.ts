@@ -14,6 +14,7 @@ import { parseChange } from "../core/change.ts";
 import { legacyBodyRefusal } from "../core/legacy-body.ts";
 import { readChange } from "../core/read-change.ts";
 import { setHeaderLine } from "../core/sections.ts";
+import { repoUrlOf, withAffectedSpecs } from "../core/status-note.ts";
 import { advancePhase } from "../engine/advance.ts";
 import { type Git, integrationBranch } from "../engine/git.ts";
 import type { Pack } from "../engine/pack-types.ts";
@@ -154,7 +155,7 @@ async function recordBase(s: Synced): Promise<string | undefined> {
 	const legacy = syncLegacy(s.ctx, issue.body);
 	if (legacy) return legacy;
 	if (parseChange(issue.body).header.base !== s.base) {
-		const written = await s.ctx.forge.updateIssueBody(n, setHeaderLine(issue.body, BASE_KEY, s.base), issue.version);
+		const written = await s.ctx.forge.updateIssueBody(n, withAffectedSpecs(setHeaderLine(issue.body, BASE_KEY, s.base), repoUrlOf(issue.url)), issue.version);
 		if (written.status === "conflict") return `#${n} changed while Base was written (${written.changed.join(", ")}); Base is unchanged, rerun change_sync.`;
 	}
 	await s.git.configSet(livespecBaseKey(s.ctx.state.change.header.branch as string), s.base);

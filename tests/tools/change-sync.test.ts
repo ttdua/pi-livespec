@@ -2,6 +2,7 @@ import { ledgerChange } from "../helpers/legacy-to-ledger.ts";
 import { appendSeed } from "../helpers/ledger.ts";
 import { afterEach, describe, expect, test } from "vitest";
 import { parseChange } from "../../src/core/change.ts";
+import { sectionText } from "../../src/core/sections.ts";
 import { resetGatesForTests } from "../../src/engine/gates.ts";
 import "../../src/initiatives/facts.ts";
 import { unitDigest } from "../../src/core/digest.ts";
@@ -182,6 +183,7 @@ describe("change_sync", () => {
 			],
 		});
 		expect((await header(h)).base).toBe(tip);
+		expect(sectionText(await h.world.bodyOf(h.n), "Affected specs")).toContain(`/compare/${tip}...livespec/per-ip-cap)`);
 		expect(h.git("config", "--get", "branch.livespec/per-ip-cap.livespecBase")).toBe(tip);
 		expect(h.git("merge-base", "--is-ancestor", "origin/main", "HEAD")).toBe("");
 		expect(await doneUnits(h)).toEqual(["U1", "U2"]);

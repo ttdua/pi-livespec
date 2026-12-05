@@ -19,6 +19,7 @@ import { reconcileBase } from "../../src/tools/plan-units-steps.ts";
 import type { MemoryWorld } from "../forge/memory-forge.ts";
 import { BOT_LOGIN } from "../forge/world.ts";
 import { CHANGE_BRANCH } from "../hooks/helpers.ts";
+import { sectionText } from "../../src/core/sections.ts";
 import { commitAll, writeIn } from "../helpers/repo.ts";
 import type { FakeUI } from "../hooks/fake-pi.ts";
 import { cleanupDirs, textOf, type ToolHarness, toolHarness } from "./helpers.ts";
@@ -159,6 +160,7 @@ describe("plan_units", () => {
 		expect((await h.plan()).isError).toBe(false);
 		const base = parseChange(await issueBody(h)).header.base;
 		expect(base).toBe(upstream);
+		expect(sectionText(await issueBody(h), "Affected specs")).toContain(`/compare/${upstream}...${CHANGE_BRANCH})`);
 		expect(isAncestor(h, upstream)).toBe(true);
 		expect(baseConfig(h)).toBe(upstream);
 		expect(h.git("status", "--porcelain")).toBe("");

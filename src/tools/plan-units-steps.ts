@@ -24,6 +24,7 @@ import type { Issue } from "../forge/types.ts";
 import { untrusted } from "../hooks/phase-card.ts";
 import { type ClassifiedUnits, classifyUnits } from "./classify-units.ts";
 import type { DecisionAsker } from "./decide-ask.ts";
+import { repoUrlOf, withAffectedSpecs } from "../core/status-note.ts";
 import { livespecBaseKey } from "./change-start.ts";
 
 const REMOTE = "origin";
@@ -152,9 +153,9 @@ export async function appendUnitPlans(ledger: Ledger, n: number, units: Renderab
 
 export type WriteOutcome = { kind: "written" } | { kind: "conflict"; changed: string[] } | { kind: "thrown"; error: unknown };
 
-/** The planned body: the body with `Base` set to the merged integration commit. */
-export function plannedBody(body: string, base: string): string {
-	return setHeaderLine(body, BASE_KEY, base);
+/** The planned body: `Base` set to the merged integration commit, and the spec diff link of `## Affected specs` re-rendered for it. */
+export function plannedBody(body: string, base: string, repoUrl?: string): string {
+	return withAffectedSpecs(setHeaderLine(body, BASE_KEY, base), repoUrl);
 }
 
 /**
