@@ -48,7 +48,8 @@ This is an overview. The detailed behavior of each part is defined by its spec i
 │              · packet readers (glossary, decisions)                               │
 │ audit/       drift detectors · scout confirmation · drift-severity rule · report  │
 │              and triage · suggestions and local audit state                       │
-│ commands/    /livespec validate · migrate-openspec · init · doctor · next ·       │
+│ commands/    /livespec validate · migrate-openspec · migrate-comments · init ·    │
+│              doctor · next ·                                                       │
 │              skills · audit                                                       │
 │ packs/       src/packs/agent-skills.yaml (default flow pack)                      │
 └───────────────────────────────────────────────────────────────────────────────────┘
@@ -78,7 +79,7 @@ specs/
 | Object | On the forge | Content |
 |---|---|---|
 | Initiative | Tracking issue, label `livespec:initiative` | Goal, capabilities, the list of change issues with `Depends` |
-| Change | Issue, labels `livespec` and `livespec:phase/<phase>` | Ownership lines, capabilities, proposal, design, questions, units, durable docs table |
+| Change | Issue, labels `livespec` and `livespec:phase/<phase>` | Ownership lines, status note (phase, units done, PR, next human action), what and why, affected specs, design, changelog, durable docs table. Units and questions are not in the body; they are ledger entries |
 | Gate decision (prose gate) | Gate comment on the change issue, or on the pull request for `review` and `ship` (`<!-- livespec:gate:<target>.<head7> -->`); the answer is a 👍 or a reply then 👍/👎 on it | Title state, settlement line, the `gate-*` entries in the ledger |
 | Gate decision, amendment (legacy request) | Tool-written comments | Who approved and when, outcome, locked digests |
 | Receipt, unit start, counter, decision record, dispatch record, finding summary | Not on the forge: entries of the [ledger](#ledger) (`refs/livespec/<issue>`) | Verify command, pre and post SHA with exit codes, output, unit digest; counter values; rule and human decisions |
@@ -91,7 +92,7 @@ specs/
 
 ## Ledger
 
-Machine records of nine kinds live in a per-change git ledger, not in issue comments ([ADR 0008](decisions/0008-machine-ledger.md)). The code is in `src/ledger/`; the guarded fetch, push and delete are in `src/guard/push.ts`.
+Machine records of twelve kinds live in a per-change git ledger, not in issue comments ([ADR 0008](decisions/0008-machine-ledger.md)). The code is in `src/ledger/`; the guarded fetch, push and delete are in `src/guard/push.ts`.
 
 | Kind | Ledger file |
 |---|---|
@@ -99,7 +100,8 @@ Machine records of nine kinds live in a per-change git ledger, not in issue comm
 | `gate-request`, `gate-answer`, `gate-result` | `gates.jsonl` |
 | `dispatch` | `dispatch.jsonl` |
 | `finding-summary` | `findings.jsonl` |
-| `unit-start`, `receipt` | `units/<U>.yaml` |
+| `unit-start`, `receipt`, `unit-plan`, `unit-done` | `units/<U>.yaml` |
+| `question-open` | `questions.jsonl` |
 | `counter` | `change.yaml` |
 
 **Layout.** The ref is `refs/livespec/<issue>`, an orphan history in the clone's common git dir, shared by every worktree and lane. `ledger.yaml` holds `{ schema: 1, issue }`. Kinds written by earlier versions as comments are ignored with a warning.

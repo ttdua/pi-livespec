@@ -543,6 +543,7 @@ livespec detects the executor by capability (`spawn`, `wait`, `resume`, `abort`,
 | `/livespec skills status\|update\|pin <sha>\|unpin\|rollback` | manages the agent-skills clone |
 | `/livespec audit [#T]` | read-only drift audit of the integration branch |
 | `/livespec migrate-openspec` | moves `openspec/specs/*/spec.md` to `specs/` |
+| `/livespec migrate-comments <#issue>` | moves an open change's old-format comments to its ledger and rewrites its issue body; run it before continuing such a change |
 
 ### Agent tools
 

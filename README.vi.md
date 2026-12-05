@@ -545,6 +545,7 @@ livespec nhận diện executor theo khả năng (`spawn`, `wait`, `resume`, `ab
 | `/livespec skills status\|update\|pin <sha>\|unpin\|rollback` | quản lý clone agent-skills |
 | `/livespec audit [#T]` | drift audit chỉ đọc trên integration branch |
 | `/livespec migrate-openspec` | chuyển `openspec/specs/*/spec.md` sang `specs/` |
+| `/livespec migrate-comments <#issue>` | chuyển comment kiểu cũ của change đang mở sang ledger và viết lại issue body; chạy trước khi tiếp tục change như vậy |
 
 ### Tool của agent
 
