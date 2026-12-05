@@ -35,12 +35,12 @@ Blocked by: 1, 2
 
 Blocked by: 3, 4
 
-- [ ] 5.1 `plan_units` appends `unit-plan` entries then writes `Base` (`src/tools/plan-units*.ts`, `classify-units.ts`); the plan gate payload shows the unit table (`src/engine/gate-payload.ts`).
-- [ ] 5.2 `unit_amend` appends `unit-plan` (with `amends`, or `dropped`) and one Changelog line (`src/tools/unit-amend.ts`); `unit_finish` appends `unit-done` (`src/tools/unit-finish.ts`); rebuild and resume append `unit-done` with `done: false`; status refresh at phase change, finish, amend, park, resume, PR open and close.
-- [ ] 5.3 `spec_question` appends `question-open` and renders through the question template; "answer later" appends a non-blocking entry; `spec_write`, `change_new` and `change_new --from-fix` use the new sections (`src/tools/spec-question.ts`, `spec-write*.ts`, `change-new.ts`, `src/core/question-lines.ts`).
-- [ ] 5.4 `change_split`, `initiative_propose`, initiative completion and the initiative card write `unit-plan` entries and the new body style with the initiative status note (`src/tools/change-split.ts`, `src/initiatives/*`).
-- [ ] 5.5 Move the remaining body writers to the ledger: `src/interaction/complete-*.ts`, `amend-body.ts`, `poll*.ts` (question class commands), `spec-cascade*.ts`, `src/tools/spec-gate.ts`, `unit-start.ts`, `change-start.ts`, `change-ship.ts`, `src/engine/locks.ts` (`gateDigest` line fields); a cascade or sync untick appends `unit-done` with `done: false`.
-- [ ] 5.6 Delete the body unit/tick code (`src/core/tick.ts`, `src/core/unit-blocks.ts`, body line fields of `Unit`) and their tests once nothing uses them.
+- [x] 5.1 `plan_units` appends `unit-plan` entries then writes `Base` (`src/tools/plan-units*.ts`, `classify-units.ts`); the plan gate payload shows the unit table (`src/engine/gate-payload.ts`).
+- [x] 5.2 `unit_amend` appends `unit-plan` (with `amends`, or `dropped`) and one Changelog line (`src/tools/unit-amend.ts`); `unit_finish` appends `unit-done` (`src/tools/unit-finish.ts`); rebuild and resume append `unit-done` with `done: false`; status refresh at phase change, finish, amend, park, resume, PR open and close.
+- [x] 5.3 `spec_question` appends `question-open` and renders through the question template; "answer later" appends a non-blocking entry; `spec_write`, `change_new` and `change_new --from-fix` use the new sections (`src/tools/spec-question.ts`, `spec-write*.ts`, `change-new.ts`, `src/core/question-lines.ts`).
+- [x] 5.4 `change_split`, `initiative_propose`, initiative completion and the initiative card write `unit-plan` entries and the new body style with the initiative status note (`src/tools/change-split.ts`, `src/initiatives/*`).
+- [x] 5.5 Move the remaining body writers to the ledger: `src/interaction/complete-*.ts`, `amend-body.ts`, `poll*.ts` (question class commands), `spec-cascade*.ts`, `src/tools/spec-gate.ts`, `unit-start.ts`, `change-start.ts`, `change-ship.ts`, `src/engine/locks.ts` (`gateDigest` line fields); a cascade or sync untick appends `unit-done` with `done: false`.
+- [x] 5.6 Delete the body unit/tick code (`src/core/tick.ts`, `src/core/unit-blocks.ts`, body line fields of `Unit`) and their tests once nothing uses them.
 
 ## 6. Close summary
 
