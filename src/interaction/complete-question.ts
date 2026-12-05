@@ -8,9 +8,9 @@ import type { Answered, QuestionClass } from "./approver.ts";
 import { snapshotOf } from "./requests.ts";
 import { type ApplyFn, currentChange } from "./complete-effects.ts";
 
-/** The class of the question's latest `question-open` entry; an answer stored before the class choice was removed may name it. */
+/** The class of the question's latest `question-open` entry; only without one, an answer stored before the class choice was removed may name it. */
 function classOf(change: Change, id: string, answer: Answered): QuestionClass {
-	return answer.questionClass ?? change.questions.find((q) => q.id === id)?.kind ?? "blocking";
+	return change.questions.find((q) => q.id === id)?.kind ?? answer.questionClass ?? "blocking";
 }
 
 export const applyQuestion: ApplyFn = async (run, record) => {

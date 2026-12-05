@@ -6,6 +6,7 @@ import { unitDigest } from "../core/digest.ts";
 import { currentDecision, decisionComment, type DecisionRecord } from "../decide/records.ts";
 import { validApproval } from "../engine/locks.ts";
 import { writeMarked } from "../forge/markers.ts";
+import { sectionText } from "../core/sections.ts";
 import { appendChangelog } from "../core/status-note.ts";
 import { appendUnitPlan } from "../ledger/unit-entries.ts";
 import { lastForgeRef } from "../ledger/merge.ts";
@@ -58,16 +59,30 @@ function dayOf(at: string, now: Date): string {
 	return (Number.isNaN(d.getTime()) ? now : d).toISOString().slice(0, 10);
 }
 
+/** Whether the Changelog section holds the line of this request (an exact entry, not a mention elsewhere in the body). */
+function hasChangelogLine(body: string, line: string): boolean {
+	return (sectionText(body, "Changelog") ?? "").split(/\r?\n/).some((l) => l.startsWith("- ") && l.endsWith(` — ${line}`));
+}
+
+/** Whether the raw ledger already holds a `unit-plan` entry of `unit` naming `request` (the applied marker of the amendment). */
+async function planApplied(run: Run, unit: string, request: string): Promise<boolean> {
+	const { entries } = await run.ctx.ledger.read(run.ctx.issue);
+	return entries.some((e) => e.kind === "unit-plan" && e.id === unit && (e.data as { amends?: string }).amends === request);
+}
+
 /**
- * The `unit-plan` entry (skipped when the latest entry already holds it), then one Changelog line, skipped when the
- * body already names this request, so a retried completion adds neither twice.
+ * The `unit-plan` entry, skipped when the ledger already holds an entry of the unit naming this request (an override
+ * of the same request counts: a retry never lays the base plan over it), then one Changelog line, skipped when the
+ * Changelog already holds this request's line, so a retried completion adds neither twice.
  */
 async function applyPlan(run: Run, s: AmendSnapshot, request: string, at: string): Promise<void> {
-	const current = (await currentChange(run)).units.find((u) => u.id === s.unit);
-	const after = lastForgeRef(run.marked);
-	await appendUnitPlan(run.ctx.ledger, run.ctx.issue, amendPlanData(s, request, current), after === undefined ? {} : { after });
+	if (!(await planApplied(run, s.unit, request))) {
+		const current = (await currentChange(run)).units.find((u) => u.id === s.unit);
+		const after = lastForgeRef(run.marked);
+		await appendUnitPlan(run.ctx.ledger, run.ctx.issue, amendPlanData(s, request, current), after === undefined ? {} : { after });
+	}
 	const line = changelogText(s, request);
-	await editBody(run, (body) => (body.includes(line) ? body : appendChangelog(body, dayOf(at, run.ctx.now()), line)));
+	await editBody(run, (body) => (hasChangelogLine(body, line) ? body : appendChangelog(body, dayOf(at, run.ctx.now()), line)));
 }
 
 export const applyAmend: ApplyFn = async (run, record) => {

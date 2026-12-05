@@ -367,6 +367,36 @@ describe("completion engine", () => {
 		const marked = await markedOf(f);
 		expect(ofKind(marked, "decision", "difficulty.U3").map((m) => (m.data as { source: string }).source)).toEqual(["rule", "human"]);
 		expect(currentDecision(marked, "difficulty", "U3", newDigest)).toMatchObject({ source: "human", outcome: "high" });
+		const u3Now = (await changeOf(f)).units.find((u) => u.id === "U3");
+		expect(u3Now).toMatchObject({ difficulty: "high", tags: ["security", "api"] });
+		const plans = (await createLedger(defaultGitExec, f.root).read(f.n)).entries.filter((e) => e.kind === "unit-plan" && e.id === "U3");
+		expect(plans.map((e) => (e.data as { amends?: string; difficulty?: string }).difficulty)).toEqual([undefined, "medium", "high"]);
+		expect(plans.at(-1)?.data).toMatchObject({ amends: record.id });
+		expect((await f.world.bodyOf(f.n)).match(new RegExp(`U3 amended by the approved amendment ${record.id}`, "g"))).toHaveLength(1);
+	});
+
+	test("a drop retried after its tombstone appends exactly one tombstone and one Changelog line", async () => {
+		const f = await fixture("build");
+		await seedLock(f);
+		const u3 = (await changeOf(f)).units[1]!;
+		const record = await prepare(f, "gate", "amend:1", { action: "drop", unit: "U3", oldDigest: unitDigest(u3), oldDone: false, records: [] });
+		const crashing = failingOnce(f.world.forge, commentOfKind("amendment"));
+		await expect(completeAnswer(await ctxOf(f, crashing), record, answer())).rejects.toThrow("injected");
+		expect((await finishApplying(await ctxOf(f))).errors).toEqual([]);
+		const plans = (await createLedger(defaultGitExec, f.root).read(f.n)).entries.filter((e) => e.kind === "unit-plan" && e.id === "U3");
+		expect(plans.filter((e) => (e.data as { dropped?: boolean }).dropped === true)).toHaveLength(1);
+		expect((await f.world.bodyOf(f.n)).match(/U3 dropped by the approved amendment/g)).toHaveLength(1);
+	});
+
+	test("the Changelog dedupe ignores a mention of the request elsewhere in the body", async () => {
+		const f = await fixture("build");
+		await seedLock(f);
+		const u3 = (await changeOf(f)).units[1]!;
+		const record = await prepare(f, "gate", "amend:1", { action: "drop", unit: "U3", oldDigest: unitDigest(u3), oldDone: false, records: [] });
+		await f.world.editBodyBehindBack(f.n, `${await f.world.bodyOf(f.n)}\n## Design\nU3 dropped by the approved amendment ${record.id}\n`);
+		await completeAnswer(await ctxOf(f), record, answer());
+		const changelog = (await f.world.bodyOf(f.n)).split("## Changelog")[1] ?? "";
+		expect(changelog).toContain(`U3 dropped by the approved amendment ${record.id}`);
 	});
 
 	test("Unit finished while the drop was pending", async () => {
@@ -425,11 +455,11 @@ describe("completion engine", () => {
 		expect(await f.world.bodyOf(f.n)).not.toContain("## Questions");
 	});
 
-	test("an old answer that stored a questionClass still completes with it", async () => {
+	test("the latest question-open class wins over a stored answer questionClass", async () => {
 		const f = await fixture("define", q1Open);
 		const record = await prepare(f, "question", "question:Q1", { id: "Q1", text: "header?" });
 		await completeAnswer(await ctxOf(f), record, answer({ answer: "X-Forwarded-For", questionClass: "non-blocking" }));
-		expect(ofKind((await stateOf(f)).state.marked, "question").find((m) => m.id.startsWith("Q1."))?.data).toMatchObject({ class: "non-blocking" });
+		expect(ofKind((await stateOf(f)).state.marked, "question").find((m) => m.id.startsWith("Q1."))?.data).toMatchObject({ class: "blocking" });
 	});
 
 	test("A stored snapshot that still carries requirements completes", async () => {
