@@ -20,10 +20,10 @@ const THEN = /^\s*[-*]\s+\*\*THEN\*\*\s*(.*?)\s*$/;
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})\s*$/;
 
-type Fence = { char: string; len: number };
+export type Fence = { char: string; len: number };
 
 /** Opens a fenced code block; a backtick fence's info string may not contain backticks. */
-function openFence(t: string): Fence | undefined {
+export function openFence(t: string): Fence | undefined {
 	const m = FENCE_OPEN.exec(t);
 	if (!m) return undefined;
 	const marker = m[1] ?? "";
@@ -32,7 +32,7 @@ function openFence(t: string): Fence | undefined {
 }
 
 /** A closing fence uses the same character, at least the opening length, and nothing else. */
-function closesFence(t: string, f: Fence): boolean {
+export function closesFence(t: string, f: Fence): boolean {
 	const m = FENCE_CLOSE.exec(t);
 	return m !== null && m[1]?.[0] === f.char && (m[1]?.length ?? 0) >= f.len;
 }

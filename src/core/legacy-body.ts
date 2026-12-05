@@ -1,9 +1,28 @@
 // A legacy change body still holds its units or questions as sections; the migration moves them to the ledger.
 
-const LEGACY_HEADING = /^## (Units|Questions)\s*$/m;
+import { closesFence, type Fence, openFence } from "./spec.ts";
+
+const LEGACY_HEADING = /^## (Units|Questions)\s*$/;
+
+/** The line indices of the legacy `## Units` / `## Questions` headings outside fenced code blocks; one reader for detection and the digest. */
+export function legacyHeadings(texts: string[]): { name: "Units" | "Questions"; index: number }[] {
+	const out: { name: "Units" | "Questions"; index: number }[] = [];
+	let fence: Fence | undefined;
+	texts.forEach((t, index) => {
+		if (fence) {
+			if (closesFence(t, fence)) fence = undefined;
+			return;
+		}
+		fence = openFence(t);
+		if (fence) return;
+		const m = LEGACY_HEADING.exec(t);
+		if (m) out.push({ name: m[1] as "Units" | "Questions", index });
+	});
+	return out;
+}
 
 export function isLegacyBody(body: string): boolean {
-	return LEGACY_HEADING.test(body);
+	return legacyHeadings(body.split(/\r?\n/)).length > 0;
 }
 
 /** Whether the snapshot reports a legacy body (flow-engine rule 9a); on since the writers write the ledger. */

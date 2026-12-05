@@ -85,7 +85,8 @@ export function renderAffectedSpecs(change: Change, repoUrl?: string): string {
 
 /** Re-renders the derived section after its ownership lines change. */
 export function withAffectedSpecs(body: string, repoUrl: string | undefined): string {
-	const content = renderAffectedSpecs(parseChange(body), repoUrl);
+	const change = parseChange(body);
+	const content = renderAffectedSpecs(change, repoUrl);
 	return sectionText(body, "Affected specs") === content ? body : replaceSection(body, "Affected specs", content);
 }
 

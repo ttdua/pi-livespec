@@ -9,7 +9,7 @@ import { unitDigest } from "../core/digest.ts";
 import { checkDoneMapsScenarios, validateUnits } from "../core/validate-units.ts";
 import { runChecks } from "../engine/checks.ts";
 import { gateRefusal, gateValidator, namedGate } from "../engine/gates.ts";
-import { gateDigest } from "../engine/locks.ts";
+import { digestUnder } from "../engine/locks.ts";
 import { deriveCommentFacts, phaseFromLabels, readGitFacts, sectionPresence } from "../engine/snapshot.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import type { Issue } from "../forge/types.ts";
@@ -51,8 +51,16 @@ async function stateNow(ctx: CompletionCtx, issue: Issue): Promise<ChangeState> 
 /** Why the answer no longer matches HEAD or the issue body; a gate with a proposer is bound to neither. */
 async function headBoundReason(ctx: CompletionCtx, req: RequestRecord, issue: Issue): Promise<string | undefined> {
 	if ((await ctx.git.head()) !== req.head_sha) return "HEAD moved since the request";
-	if (req.gate_digest !== undefined && gateDigest(issue.body) !== req.gate_digest) return "the issue changed since the request";
+	if (req.gate_digest !== undefined && digestUnder(req, issue.body) !== req.gate_digest) return "the issue changed since the request";
 	return undefined;
+}
+
+/** Why the plan's units are no longer the ones the plan gate displayed (a request without the map is not checked). */
+async function unitsChanged(ctx: CompletionCtx, shown: Record<string, string> | undefined, issue: Issue): Promise<string | undefined> {
+	if (shown === undefined) return undefined;
+	const now = new Map(readChange(issue.body, (await ctx.ledger.read(ctx.issue)).entries, ctx.marked).units.map((u) => [u.id, unitDigest(u)]));
+	const differing = [...new Set([...Object.keys(shown), ...now.keys()])].filter((id) => shown[id] !== now.get(id));
+	return differing.length === 0 ? undefined : `the units changed since the plan was shown (${untrusted(differing.join(", "))})`;
 }
 
 async function validateGate(ctx: CompletionCtx, req: RequestRecord, ans: Answered, issue: Issue): Promise<Verdict> {
@@ -65,6 +73,8 @@ async function validateGate(ctx: CompletionCtx, req: RequestRecord, ans: Answere
 	const proposer = !isPhase && namedGate(target)?.proposer !== undefined;
 	const moved = proposer ? undefined : await headBoundReason(ctx, req, issue);
 	if (moved !== undefined) return superseded(moved);
+	const changed = target === "plan" ? await unitsChanged(ctx, typed.snapshot.units, issue) : undefined;
+	if (changed !== undefined) return superseded(changed);
 	const refusal = gateRefusal(await stateNow(ctx, issue), ctx.pack, target, req.id, { proposer });
 	if (refusal !== undefined) return superseded(refusal);
 	// Like a refusal, a validator's reason wraps the forge text it quotes itself.

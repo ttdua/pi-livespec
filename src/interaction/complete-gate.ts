@@ -63,7 +63,9 @@ async function writeStale(run: Run, request: RequestRecord, target: string): Pro
 	await postOnce(run, "stale", request.id, staleComment(request.id, { reason: `${request.subject} changes requested`, phases }));
 }
 
-async function lockedDigests(run: Run): Promise<Record<string, string>> {
+/** The digests the plan gate displayed when it recorded them; a request stored before that locks the current units. */
+async function lockedDigests(run: Run, shown: Record<string, string> | undefined): Promise<Record<string, string>> {
+	if (shown !== undefined) return { ...shown };
 	const units = (await currentChange(run)).units;
 	return Object.fromEntries(units.map((u) => [u.id, unitDigest(u)]));
 }
@@ -95,7 +97,7 @@ export const applyGate: ApplyFn = async (run, record: AnswerData) => {
 	if (shown !== undefined) input.findings = shown;
 	if (superseded) input.superseded = true;
 	if (approvedPlan) {
-		input.locked = await lockedDigests(run);
+		input.locked = await lockedDigests(run, snapshot.units);
 		if (run.ctx.agentSkills !== undefined) input.agentSkills = run.ctx.agentSkills;
 		// Recorded at the request's HEAD by `spec_gate`; a request stored before that release has neither.
 		if (snapshot.requirements !== undefined) input.requirements = snapshot.requirements;

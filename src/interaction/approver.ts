@@ -51,6 +51,8 @@ export interface GateSnapshot {
 	drafts?: unknown;
 	/** Plan gate only: requirement id to content digest at the request's `head_sha`, the cascade baseline. */
 	requirements?: Record<string, string>;
+	/** Plan gate only: unit id to digest of the units the request displayed; the answer is checked against the ledger and locks from it. */
+	units?: Record<string, string>;
 	/** Plan gate only: the capabilities `requirements` scanned. */
 	requirement_scope?: string[];
 }
@@ -96,6 +98,8 @@ export interface RequestRecord {
 	briefing?: Briefing;
 	head_sha: string;
 	gate_digest?: string;
+	/** 2 when `gate_digest` follows the ledger-era rules (status region and Changelog left out); absent on a request made before. */
+	digest_version?: number;
 	snapshot: RequestSnapshot;
 	summary: string;
 }

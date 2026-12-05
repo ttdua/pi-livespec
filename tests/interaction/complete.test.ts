@@ -17,7 +17,7 @@ import type { CommentsCache } from "../../src/engine/comments-cache.ts";
 import { defaultGitExec } from "../../src/engine/git-exec.ts";
 import { createGit } from "../../src/engine/git.ts";
 import { createLedger, type Ledger } from "../../src/ledger/index.ts";
-import { deriveLocks, validApproval } from "../../src/engine/locks.ts";
+import { deriveLocks, digestUnder, gateDigest, validApproval } from "../../src/engine/locks.ts";
 import { registerCheck } from "../../src/engine/registry.ts";
 import { nextStep } from "../../src/engine/next-step.ts";
 import { loadPack } from "../../src/engine/pack-load.ts";
@@ -186,6 +186,31 @@ function failingOnce<T extends object>(inner: T, failsOn: (op: string, args: unk
 const commentOfKind = (kind: string) => (op: string, args: unknown[]) => op === "createComment" && String(args[1]).startsWith(`<!-- livespec:${kind}:`);
 
 describe("completion engine", () => {
+	test("the plan gate locks the digests it displayed and supersedes when a unit changed since", async () => {
+		const f = await fixture("plan");
+		await seedClassification(f);
+		const units = (await changeOf(f)).units;
+		const shown = Object.fromEntries(units.map((u) => [u.id, unitDigest(u)]));
+		const record = await prepare(f, "gate", "gate:plan", { ...gateSnapshot("plan"), units: shown });
+		const u1 = units[0]!;
+		await appendEntry(defaultGitExec, f.root, f.n, { kind: "unit-plan", id: "U1", data: { unit: "U1", title: u1.title, block: (u1.block ?? []).slice(1).map((l) => (l.startsWith("Difficulty:") ? "Difficulty: high" : l)) } });
+		const out = await completeAnswer(await ctxOf(f), record, answer());
+		expect(out.status).toBe("superseded");
+		expect(out.result).toContain("U1");
+		expect(ofKind(await markedOf(f), "gate").at(-1)?.data).not.toHaveProperty("locked");
+	});
+
+	test("a request made before the upgrade keeps its old digest rules; a new one is marked version 2", async () => {
+		const f = await fixture("plan");
+		const body = await f.world.bodyOf(f.n);
+		const record = await prepare(f, "gate", "gate:plan", gateSnapshot("plan"));
+		expect(record.digest_version).toBe(2);
+		const old = { ...record, digest_version: undefined, gate_digest: gateDigest(`${body}\n## Questions\n- [ ] Q1 (blocking): x?\n`) };
+		delete (old as { digest_version?: number }).digest_version;
+		expect(digestUnder(old, `${body}\n## Questions\n- [x] Q1 (blocking): x?\n`)).toBe(old.gate_digest);
+		expect(digestUnder(record, `${body}\n## Questions\n- [x] Q1 (blocking): x?\n`)).not.toBe(digestUnder(record, body));
+	});
+
 	test("Plan gate locks digests", async () => {
 		const f = await fixture("plan");
 		await seedClassification(f);

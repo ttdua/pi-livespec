@@ -868,9 +868,9 @@ describe("named gates with a proposer", () => {
 
 describe("gateRequest overridable.current", () => {
 	const units = [
-		{ id: "U1", difficulty: "high", tags: ["security"] },
-		{ id: "U2", difficulty: "odd" },
-		{ id: "U3" },
+		{ id: "U1", difficulty: "high", tags: ["security"], raw: {} },
+		{ id: "U2", difficulty: "odd", raw: {} },
+		{ id: "U3", raw: {} },
 	];
 	const state = { git: { head: "abc" }, phase: { kind: "ok", id: "plan" }, issue: { number: 7 }, change: { units } } as unknown as ChangeState;
 	const plan: GatePlan = { mode: "human", isPhase: true, failingWaivable: [], options: [] };

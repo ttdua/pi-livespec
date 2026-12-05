@@ -137,6 +137,7 @@ export function gateRequest(
 		failingWaivable: plan.failingWaivable,
 		...(input.payload.findings.length === 0 ? {} : { findings: input.payload.findings }),
 		...(input.drafts === undefined ? {} : { drafts: input.drafts }),
+		...(target === PLAN ? { units: unitDigests(state) } : {}),
 		...(input.requirements === undefined ? {} : { requirements: input.requirements.requirements, requirement_scope: input.requirements.scope }),
 	};
 	const subject: Subject = `gate:${target}`;

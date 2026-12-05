@@ -3,6 +3,7 @@ import { withoutLegacySections } from "../helpers/legacy-to-ledger.ts";
 import { appendChangelog, writeStatusNote } from "../../src/core/status-note.ts";
 import { type Change, parseChange } from "../../src/core/change.ts";
 import { unitDigest } from "../../src/core/digest.ts";
+import { isLegacyBody } from "../../src/core/legacy-body.ts";
 import { deriveLocks, gateDigest, validApproval } from "../../src/engine/locks.ts";
 import type { MarkedComment } from "../../src/forge/markers.ts";
 import { FIXTURE_BODY } from "../helpers/change-state.ts";
@@ -287,6 +288,22 @@ describe("gateDigest", () => {
 		expect(gateDigest(BODY.replace("- [x] done", "- [ ] pending"))).toBe(base);
 		expect(gateDigest(BODY.replace("Tags: [security, api]", "Tags: [api]"))).not.toBe(base);
 		expect(gateDigest(BODY.replace(/\n/g, "\r\n"))).toBe(base);
+	});
+});
+
+describe("gateDigest legacy detection", () => {
+	const fenced = `${withoutLegacySections(BODY).trimEnd()}\n\n## Design\n\`\`\`md\n## Units\n- [ ] kept\n\`\`\`\n`;
+
+	test("a fenced ## Units is neither a legacy body nor dropped from the digest", () => {
+		expect(isLegacyBody(fenced)).toBe(false);
+		expect(gateDigest(fenced)).not.toBe(gateDigest(fenced.replace("- [ ] kept", "- [x] kept")));
+	});
+
+	test("a heading with trailing space counts in detection and digest alike", () => {
+		const body = `${withoutLegacySections(BODY).trimEnd()}\n\n## Questions \n- [ ] Q1 (blocking): a?\n`;
+		expect(isLegacyBody(body)).toBe(true);
+		expect(gateDigest(body)).toBe(gateDigest(body.replace("- [ ] Q1", "- [x] Q1")));
+		expect(gateDigest(body, { v2: true })).not.toBe(gateDigest(body.replace("- [ ] Q1", "- [x] Q1"), { v2: true }));
 	});
 });
 
