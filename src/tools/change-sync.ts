@@ -4,7 +4,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { withEvidenceLock } from "../evidence/lock.ts";
 import { syncChange } from "../initiatives/sync.ts";
-import { afterForgeWrite, prepareWrite, requireChange, type ToolResult, toolResult } from "./guard.ts";
+import { afterForgeWrite, afterStatusChange, prepareWrite, requireChange, type ToolResult, toolResult } from "./guard.ts";
 import { registerLivespecTool } from "./register.ts";
 import { withStep } from "./request-flow.ts";
 import { childRefusal, type ToolCtx } from "./subagent-target.ts";
@@ -31,6 +31,7 @@ export async function runChangeSync(ctx: ToolCtx, signal?: AbortSignal): Promise
 		const n = change.state.issue.number;
 		const result = await syncChange({ session: w.session, forge: w.forge, state: change.state, ...(signal ? { signal } : {}) });
 		await afterForgeWrite(w.session, n);
+		if (!("refused" in result)) await afterStatusChange(w.session, n);
 		if ("refused" in result) return refuse(result.refused);
 		return toolResult(withStep(w.session, syncedText(n, result.base, result.stale)), { base: result.base, stale: result.stale });
 	});

@@ -168,6 +168,7 @@ describe("pollFeedback rounds", () => {
 		const h = await shipped();
 		await h.world.seedStatus(h.pushedHead, { name: "ci/test", state: "failure", url: "https://ci.example/9" });
 		expect(await pollFeedback(h.session)).toEqual({ ingested: 1 });
+		expect(await h.world.bodyOf(h.n)).toContain("**Phase:** review");
 		const own = await marked(h);
 		const run = own.findIndex((m) => m.kind === "review-run");
 		const stale = own.findIndex((m) => m.kind === "stale" && m.id === "stale.feedback.1");

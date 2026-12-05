@@ -76,6 +76,8 @@ export type StatusSession = {
 	card: { kind: string; state?: ChangeState };
 	forge?: Pick<Forge, "getIssue" | "updateIssueBody" | "supportsAlerts"> & { isReadOnly(): boolean };
 	record(step: string, error: unknown): string;
+	/** The last failed status write, shown on the card and in tool results until a status write succeeds. */
+	statusWarning?: string | undefined;
 };
 
 /**
@@ -90,7 +92,8 @@ export async function refreshStatusNote(session: StatusSession, issue: number): 
 	if (forge === undefined || forge.isReadOnly()) return;
 	try {
 		await refreshStatus(forge, issue, state);
+		session.statusWarning = undefined;
 	} catch (error) {
-		session.record("status", error);
+		session.statusWarning = session.record("status", error);
 	}
 }

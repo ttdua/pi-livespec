@@ -18,7 +18,8 @@ import { afterForgeWrite, afterStatusChange, currentChange, type ToolResult, too
 /** The card's next step after a write, so the agent sees where the change stands. */
 export function withStep(session: Session, text: string): string {
 	const current = currentChange(session);
-	return current.kind === "change" ? `${text}\n\n${formatStep(current.step, current.state)}` : text;
+	const warned = session.statusWarning === undefined ? text : `${text}\n\nWarning: ${session.statusWarning}`;
+	return current.kind === "change" ? `${warned}\n\n${formatStep(current.step, current.state)}` : warned;
 }
 
 export type SendOptions = {
