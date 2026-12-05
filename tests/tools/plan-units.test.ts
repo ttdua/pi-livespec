@@ -204,6 +204,18 @@ describe("plan_units", () => {
 		expect(baseConfig(h)).toBe(h.base);
 	});
 
+	test("a failed status write is visible in the tool result", async () => {
+		const h = await planning();
+		const inner = h.session.forge!.updateIssueBody.bind(h.session.forge);
+		h.session.forge!.updateIssueBody = async (n, body, version) =>
+			body.includes("<!-- livespec:status -->") ? { status: "conflict", current: version, changed: ["body"] } : inner(n, body, version);
+		const out = await h.plan();
+		expect(out.isError, textOf(out)).toBe(false);
+		expect(textOf(out)).toContain("Planned 2 units");
+		expect(textOf(out)).toContain("Warning:");
+		expect(textOf(out)).toContain("changed twice while its status note was written");
+	});
+
 	test("unknown outcome that the re-read confirms reports success", async () => {
 		const h = await planning();
 		const upstream = await advanceIntegration(h);

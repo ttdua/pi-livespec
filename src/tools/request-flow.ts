@@ -15,10 +15,15 @@ import { formatStep } from "./format-step.ts";
 import { dispatchGate } from "./gate-flow.ts";
 import { afterForgeWrite, afterStatusChange, currentChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
 
+/** The text, with the last failed status write when one is not repaired yet. */
+export function withWarning(session: Session, text: string): string {
+	return session.statusWarning === undefined ? text : `${text}\n\nWarning: ${session.statusWarning}`;
+}
+
 /** The card's next step after a write, so the agent sees where the change stands. */
 export function withStep(session: Session, text: string): string {
 	const current = currentChange(session);
-	const warned = session.statusWarning === undefined ? text : `${text}\n\nWarning: ${session.statusWarning}`;
+	const warned = withWarning(session, text);
 	return current.kind === "change" ? `${warned}\n\n${formatStep(current.step, current.state)}` : warned;
 }
 

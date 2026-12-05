@@ -16,6 +16,7 @@ import { untrusted } from "../hooks/phase-card.ts";
 import type { ApproverCtx } from "./approver-for.ts";
 import { normalizeUnitInput } from "./classify-units.ts";
 import { createDecisionAsker } from "./decide-ask.ts";
+import { withStep } from "./request-flow.ts";
 import { afterForgeWrite, afterLedgerWrite, afterStatusChange, prepareWrite, requireChange, type ToolResult, toolResult, type WriteContext } from "./guard.ts";
 import {
 	appendUnitPlans,
@@ -100,7 +101,7 @@ async function runPlan(w: WriteContext, state: ChangeState, units: UnitInput[], 
 	await setLivespecBase(git, state.git.branch, merged.base);
 	await afterStatusChange(w.session, n);
 	const list = classified.units.map((u) => `${u.id} (${u.difficulty}, [${u.tags.join(", ")}])`).join(", ");
-	return toolResult(`Planned ${classified.units.length} units on #${n}: ${list}. Base is ${merged.base}.`, undefined);
+	return toolResult(withStep(w.session, `Planned ${classified.units.length} units on #${n}: ${list}. Base is ${merged.base}.`), undefined);
 }
 
 export async function runPlanUnits(p: PlanUnitsParams, ctx: ApproverCtx): Promise<ToolResult<undefined>> {

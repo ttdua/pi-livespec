@@ -2,9 +2,10 @@
 // message check.
 
 import { messageOf } from "../core/messages.ts";
+import type { Session } from "../hooks/session.ts";
 import { untrusted } from "../hooks/phase-card.ts";
 import { type ToolResult, toolResult, type WriteContext } from "../tools/guard.ts";
-import { withStep } from "../tools/request-flow.ts";
+import { withStep, withWarning } from "../tools/request-flow.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import { closingCommitsRefusal } from "./ship-refusals.ts";
 
@@ -15,7 +16,7 @@ export const PUSH_TOOL = "change_push";
 export const REMOTE = "origin";
 
 export const refusePush = (message: string): ToolResult<undefined> => toolResult(`${PUSH_TOOL} refused: ${message} Nothing was pushed.`, undefined, true);
-export const failPush = (message: string): ToolResult<undefined> => toolResult(`${PUSH_TOOL} failed: ${message}`, undefined, true);
+export const failPush = (message: string, session?: Session): ToolResult<undefined> => toolResult(session === undefined ? `${PUSH_TOOL} failed: ${message}` : withWarning(session, `${PUSH_TOOL} failed: ${message}`), undefined, true);
 export const okPush = (w: WriteContext, text: string): ToolResult<undefined> => toolResult(withStep(w.session, text), undefined);
 
 /** The refusal when HEAD does not descend from the pushed head (or that cannot be checked); undefined when it does. */

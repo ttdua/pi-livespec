@@ -6,7 +6,7 @@ import { messageOf } from "../core/messages.ts";
 import { untrusted } from "../hooks/phase-card.ts";
 import type { PullRequest } from "../forge/types.ts";
 import { afterStatusChange, requireChange, type ToolResult, toolResult } from "../tools/guard.ts";
-import { withStep } from "../tools/request-flow.ts";
+import { withStep, withWarning } from "../tools/request-flow.ts";
 import { durableDocsRule } from "./durable-docs.ts";
 import { baseOf } from "./linked-pull-request.ts";
 import { openOrAdoptPullRequest } from "./open-pull-request.ts";
@@ -20,7 +20,7 @@ const TOOL = "change_ship";
 
 const refuse = (message: string): ToolResult<undefined> => toolResult(`${TOOL} refused: ${message} Nothing was pushed or opened.`, undefined, true);
 /** A failure after the branch was pushed: names the push and the step left. */
-const failed = (s: Ship, message: string): ToolResult<undefined> => toolResult(`${TOOL} failed: ${s.branch} was pushed at ${s.state.git.head.slice(0, 7)}, but ${message}; run ${TOOL} again.`, undefined, true);
+const failed = (s: Ship, message: string): ToolResult<undefined> => toolResult(withWarning(s.w.session, `${TOOL} failed: ${s.branch} was pushed at ${s.state.git.head.slice(0, 7)}, but ${message}; run ${TOOL} again.`), undefined, true);
 
 type Target = { pr: PullRequest; verb: string };
 
@@ -77,7 +77,7 @@ export async function publishShip(s: Ship, linked: PullRequest | undefined): Pro
 	}
 	const record = await postShipRecord(s.w.forge, n, { pr: pr.number, pushedHead: s.state.git.head, confirmed: durableDocsRule(s.context.facts).confirm });
 	await afterStatusChange(s.w.session, n);
-	if (!record.ok) return toolResult(`${TOOL} failed: ${s.branch} was pushed and #${pr.number} is ready, but ${record.message}`, undefined, true);
+	if (!record.ok) return toolResult(withWarning(s.w.session, `${TOOL} failed: ${s.branch} was pushed and #${pr.number} is ready, but ${record.message}`), undefined, true);
 	const status = await statusAfterRecord(s, pr.number);
 	const reviewers = promoted.reviewersFailed === undefined ? "" : ` Requesting reviewers failed (${promoted.reviewersFailed}); request them on the forge.`;
 	return toolResult(withStep(s.w.session, `Pushed ${s.branch} at ${s.state.git.head.slice(0, 7)}. ${target.verb} pull request #${pr.number} (ready for review) and recorded the ship record on #${n}.${reviewers}${status}`), undefined);
