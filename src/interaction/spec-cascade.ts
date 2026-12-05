@@ -116,14 +116,13 @@ async function postStale(r: Run, marked: MarkedComment[], plan: Extract<SpecCasc
 }
 
 /** One `unit-done` entry with `done: false` per planned unit still done; a unit the ledger already reads not done is skipped. */
-async function untickUnits(r: Run, input: CascadeInput, units: string[]): Promise<boolean> {
+async function untickUnits(r: Run, input: CascadeInput, units: string[]): Promise<void> {
 	const n = r.state.issue.number;
 	const done = new Set(input.change.units.filter((u) => u.done).map((u) => u.id));
 	const after = lastForgeRef(input.marked);
 	for (const unit of units.filter((u) => done.has(u))) {
 		if (await appendUnitDone(r.session.ledger, n, unit, false, { fallback: true, ...(after === undefined ? {} : { after }) })) r.wrote = true;
 	}
-	return true;
 }
 
 async function moveBack(r: Run): Promise<void> {
@@ -136,7 +135,7 @@ async function moveBack(r: Run): Promise<void> {
 async function applyCascade(r: Run, input: CascadeInput, plan: SpecCascadePlan): Promise<boolean> {
 	if (plan.kind === "none") return false;
 	if (plan.kind !== "complete") await postStale(r, input.marked, plan);
-	if (plan.kind !== "legacy-missing" && !(await untickUnits(r, input, plan.untick))) return false;
+	if (plan.kind !== "legacy-missing") await untickUnits(r, input, plan.untick);
 	if (plan.moveBack) await moveBack(r);
 	return true;
 }

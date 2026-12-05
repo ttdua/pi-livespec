@@ -9,7 +9,7 @@ import type { Placed } from "./source-types.ts";
 const COVERS = /^(.+?)\/Requirement:\s*(.+)$/;
 
 /** The unit's block, verbatim: its ledger `unit-plan` lines, or its lines in a legacy body. */
-export const unitText = (cx: Cx, unit: Unit): string => unitLines(cx.ctx.state.change, unit).join("\n");
+export const unitText = (cx: Cx, unit: Unit): string => unitLines(unit).join("\n");
 
 /** The requirement blocks of `spec` named in `names`, as written in the spec file. */
 function requirementBlocks(text: string, capability: string, names: Set<string>): string {

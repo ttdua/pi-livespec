@@ -83,11 +83,11 @@ function ledgerQuestions(entries: LedgerEntry[], records: MarkedComment[], bodyQ
 }
 
 /** The unit's lines, heading first, without a status line. */
-export function unitLines(_change: Change, unit: Unit): string[] {
+export function unitLines(unit: Unit): string[] {
 	return unit.block ?? [];
 }
 
 /** Every unit's lines, blank-line separated. */
 export function unitsText(change: Change): string {
-	return change.units.map((u) => unitLines(change, u).join("\n")).join("\n\n");
+	return change.units.map((u) => unitLines(u).join("\n")).join("\n\n");
 }

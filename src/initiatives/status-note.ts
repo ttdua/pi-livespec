@@ -13,7 +13,7 @@ import { dependencyFact, dependencyNumbers, mergedOn } from "./readiness.ts";
 /** The facts of the note of `initiative`, read from the forge: open changes, and the states of the entries' dependencies. */
 export async function initiativeNoteFacts(forge: Pick<Forge, "searchIssues" | "getIssue" | "getPullRequest">, initiative: Initiative): Promise<InitiativeNoteFacts> {
 	const open = new Map((await forge.searchIssues({ labels: [LABEL_LIVESPEC], state: "open" })).map((i) => [i.number, i]));
-	const merged = mergedOn(forge as Forge);
+	const merged = mergedOn(forge);
 	const ready: InitiativeNoteFacts["ready"] = [];
 	for (const e of initiative.changes) {
 		const issue = open.get(e.number);

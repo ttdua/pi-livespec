@@ -32,7 +32,7 @@ export class DependencyReadError extends Error {
 export type DependencyIssues = { initiative?: { issue: Issue; parsed: Initiative }; issues: Issue[] };
 
 export const mergedOn =
-	(forge: Forge): MergedRead =>
+	(forge: Pick<Forge, "getPullRequest">): MergedRead =>
 	async (pr) =>
 		(await forge.getPullRequest(pr)).merged;
 

@@ -303,11 +303,20 @@ describe("spec_question", () => {
 
 	test("answer later writes no body: a concurrent body edit does not stop the deferral", async () => {
 		const h: Q = await change("define", { config: BOTH_CHAIN, ui: human({ later: true }) });
-		await h.world.editBodyBehindBack(h.n, (await h.world.bodyOf(h.n)).replace("Limit each client IP.", "Limit each client IP address."));
-		const before = await h.world.bodyOf(h.n);
+		const append = h.session.ledger.append.bind(h.session.ledger);
+		let edited = "";
+		// The concurrent edit lands during the deferral: right before its `question-open` class update.
+		h.session.ledger.append = async (n, input) => {
+			if (input.kind === "question-open" && input.id === "Q3" && edited === "" && (input.data as { class: string }).class === "non-blocking") {
+				edited = (await h.world.bodyOf(h.n)).replace("Limit each client IP.", "Limit each client IP address.");
+				await h.world.editBodyBehindBack(h.n, edited);
+			}
+			return append(n, input);
+		};
 		const out = await h.ask(asked("Which store keeps the counters?"));
 		expect(out.isError).toBe(false);
-		expect(await h.world.bodyOf(h.n)).toBe(before);
+		expect(edited).not.toBe("");
+		expect(await h.world.bodyOf(h.n)).toBe(edited);
 		expect(await lineOf(h, "Q3")).toBe("- [ ] Q3 (non-blocking): Which store keeps the counters?");
 		expect((await ofKind(h, "request"))[0]?.data).toMatchObject({ subject: "question:Q3", mode: "async" });
 	});

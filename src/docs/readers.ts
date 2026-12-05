@@ -23,7 +23,7 @@ export const mentions = (text: string, term: string): boolean => new RegExp(`(?<
 /** The unit's block for a unit-scoped target, every unit otherwise. */
 function scopeText(ctx: PacketContext, target: Target | undefined): string {
 	const unit = target?.unit;
-	return unit === undefined ? unitsText(ctx.state.change) : unitLines(ctx.state.change, unit).join("\n");
+	return unit === undefined ? unitsText(ctx.state.change) : unitLines(unit).join("\n");
 }
 
 export const glossaryReader: SourceProvider = async (ctx, target) => {

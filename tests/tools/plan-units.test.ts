@@ -183,11 +183,18 @@ describe("plan_units", () => {
 		expect((await h.session.ledger.read(h.n)).entries).toEqual(beforeRetry);
 	});
 
-	test("an unchanged base needs no body write: the units are recorded and the plan succeeds", async () => {
+	test("an unchanged base is not written: no body write is attempted and the plan succeeds", async () => {
 		const h = await planning();
-		h.fault.next = "lost";
+		const bases: (string | undefined)[] = [];
+		const inner = h.session.forge!.updateIssueBody.bind(h.session.forge);
+		h.session.forge!.updateIssueBody = async (n, body, version) => {
+			bases.push(parseChange(body).header.base);
+			return inner(n, body, version);
+		};
 		const out = await h.plan();
 		expect(out.isError, textOf(out)).toBe(false);
+		// Only the status note may be rewritten; the Base line is never written when it is unchanged.
+		expect(bases.filter((b) => b !== h.base)).toEqual([]);
 		expect((await unitPlans(h)).map((e) => e.id)).toEqual(["U1", "U2"]);
 		expect(baseConfig(h)).toBe(h.base);
 	});

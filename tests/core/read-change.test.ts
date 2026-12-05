@@ -58,11 +58,11 @@ describe("readChange", () => {
 
 	test("unit lines come from the ledger block", () => {
 		const c = ledgerFixtureChange();
-		expect(unitLines(c, c.units[0]!)[0]).toBe("### U1 — Request context");
+		expect(unitLines(c.units[0]!)[0]).toBe("### U1 — Request context");
 		expect(unitsText(c)).toContain("### U3 — Rate limit per IP\nCovers: rate-limit/Requirement: Per-IP cap");
 		const legacy = parseChange(FIXTURE_BODY);
 		// A legacy body unit's lines stop before its status line: the done state is not part of the unit's text.
-		expect(unitLines(legacy, legacy.units[0]!).at(-1)).toBe("Verify: `npm test -- context`");
+		expect(unitLines(legacy.units[0]!).at(-1)).toBe("Verify: `npm test -- context`");
 		expect(legacy.units[0]?.done).toBe(true);
 	});
 });

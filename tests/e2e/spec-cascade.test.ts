@@ -465,13 +465,19 @@ describe("spec-diff cascade through other triggers", () => {
 		ok(await h.call("unit_start", { unit: "U2" }), "unit_start U2");
 		await editSpec(h, CAP_EDIT);
 		const before = await own(h);
+		const ledgerBefore = (await h.session.ledger.read(h.n)).entries.length;
 		const [gate, finish] = await Promise.all([h.call("spec_gate", { target: "build", briefing: BRIEFING }), h.call("unit_finish", { unit: "U2" })]);
 		expect(gate.isError).toBe(true);
 		expect(finish.isError).toBe(true);
 		const cascades = await stales(h, "spec.");
 		expect(cascades).toHaveLength(1);
 		// Neither tool wrote a record of its own (no gate, receipt or progress): only the cascade's stale and its untick.
-		expect((await newComments(h, before)).filter(([kind]) => kind !== "unit-done")).toEqual([["stale", cascades[0]?.id]]);
+		const forgeNew = (await own(h)).filter((m) => m.source === "forge" && !before.some((b) => b.ref === m.ref));
+		expect(forgeNew.map((m) => [m.kind, m.id])).toEqual([["stale", cascades[0]?.id]]);
+		// The ledger delta is exactly the cascade's untick(s): no receipt, progress or second cascade entry.
+		const delta = (await h.session.ledger.read(h.n)).entries.slice(ledgerBefore);
+		expect(delta.map((e) => [e.kind, (e.data as { done?: boolean }).done])).toEqual(delta.map(() => ["unit-done", false]));
+		expect(new Set(delta.map((e) => e.id)).size).toBe(delta.length);
 		expect(await iterations(h)).toBe(1);
 		expect(await phaseOf(h)).toEqual(DEFINE);
 	});
