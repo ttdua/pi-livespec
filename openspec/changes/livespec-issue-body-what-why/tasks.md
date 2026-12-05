@@ -59,4 +59,4 @@ Blocked by: 1, 2, 4
 
 Blocked by: 5, 6, 7
 
-- [ ] 8.1 `docs/decisions/0009-forge-human-surface.md` (refines 0002 and 0008), `docs/decisions/README.md`, `docs/architecture.md`, `README.md`/`README.vi.md`, `CHANGELOG.md`.
+- [x] 8.1 `docs/decisions/0009-forge-human-surface.md` (refines 0002 and 0008), `docs/decisions/README.md`, `docs/architecture.md`, `README.md`/`README.vi.md`, `CHANGELOG.md`.
