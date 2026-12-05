@@ -169,7 +169,7 @@ describe("nextStep", () => {
 	test("Missing output", () => {
 		const sections = { Capabilities: true, Proposal: false, Design: true, Units: true };
 		const step = nextStep(pack, state("define", NO_QUESTION, { sections }));
-		expect(step.next).toBe("Write Proposal with spec_write.");
+		expect(step.next).toBe("Write What changes with spec_write.");
 	});
 
 	test("missing Capabilities comes first in output order", () => {

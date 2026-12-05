@@ -194,7 +194,7 @@ describe("gatePayload", () => {
 				"Capabilities: new [], modified [rate-limit]",
 				"Product impact: none — internal limit only",
 				"",
-				"Proposal:",
+				"What changes:",
 				"Limit each client IP.",
 				`Full text: ${FACTS.issueUrl}`,
 				"",
@@ -219,7 +219,7 @@ describe("gatePayload", () => {
 	test("long proposal is cut to its first lines", () => {
 		const long = NO_QUESTION.replace("Limit each client IP.", ["l1", "l2", "l3", "l4", "l5", "l6", "l7"].join("\n"));
 		const summary = gatePayload(ready("define", {}, long), pack, "define", { specsStat: "", specsFiles: [], specsDiff: "" }).summary;
-		expect(summary).toContain("Proposal:\nl1\nl2\nl3\nl4\nl5\n…\n\nSpec diff");
+		expect(summary).toContain("What changes:\nl1\nl2\nl3\nl4\nl5\n…\n\nSpec diff");
 	});
 
 	test("ship payload lists the durable docs table", () => {

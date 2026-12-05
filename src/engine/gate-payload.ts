@@ -44,7 +44,7 @@ function headerLine(state: ChangeState, key: string): string | undefined {
 function proposalSection(body: string, issueUrl: string | undefined): string[] {
 	const text = (sectionText(body, "Proposal") ?? "").split("\n");
 	const shown = text.length > PROPOSAL_LINES ? [...text.slice(0, PROPOSAL_LINES), "…"] : text;
-	const out = ["Proposal:", ...shown];
+	const out = ["What changes:", ...shown];
 	if (issueUrl !== undefined) out.push(`Full text: ${issueUrl}`);
 	return out;
 }

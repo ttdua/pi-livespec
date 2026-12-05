@@ -48,7 +48,7 @@ describe("renderCard", () => {
 			Required skills: spec-driven-development
 			Redirects:
 			- Write requirements into specs/<capability>/spec.md, never SPEC.md
-			- Proposal and design go to the change issue via livespec tools, never a local file
+			- What changes and design go to the change issue via livespec tools, never a local file
 			Blocking questions:
 			- Q1: <untrusted>Which header carries the client IP behind the proxy?</untrusted>"
 		`);
