@@ -297,7 +297,7 @@ describe("I7 change_ship publish is resumable", () => {
 				get: (t, k) => {
 					const v = Reflect.get(t, k) as unknown;
 					if (k !== "updateIssueBody") return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
-					return async (n: number, body: string, version: string) => (body.includes("<!-- livespec:status -->") && state.on ? { status: "conflict", current: version, changed: ["body"] } : inner.updateIssueBody(n, body, version));
+					return async (n: number, body: string, version: Parameters<Forge["updateIssueBody"]>[2]) => (body.includes("<!-- livespec:status -->") && state.on ? { status: "conflict", current: version, changed: ["body"] } : inner.updateIssueBody(n, body, version));
 				},
 			});
 		};

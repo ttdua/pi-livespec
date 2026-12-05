@@ -3,6 +3,7 @@
 
 import type { Change } from "../core/change.ts";
 import { declaredCapabilities, parseChange } from "../core/change.ts";
+import { messageOf } from "../core/messages.ts";
 import { parseInitiative } from "../core/initiative.ts";
 import { isLegacyBody } from "../core/legacy-body.ts";
 import { joinLines } from "../core/lines.ts";
@@ -17,7 +18,7 @@ import { parseSurface, registerKind, writeSurface } from "../forge/markers.ts";
 import type { Forge } from "../forge/types.ts";
 import { renderTemplate } from "../forge/templates.ts";
 import { CLOSE_PHASE } from "./phase.ts";
-import { escapeBlock } from "./surface-escape.ts";
+import { escapeBlock, neutralizeClosing } from "./surface-escape.ts";
 import { writeBodyWithRetry } from "./versioned-write.ts";
 
 export const CLOSE_SUMMARY_KIND = "close-summary";
@@ -163,16 +164,19 @@ async function initiativeChanges(forge: Forge, changes: ReturnType<typeof parseI
 			const n = issue === undefined ? undefined : /^#(\d+)$/.exec((parseChange(issue.body).header.pr ?? "").trim())?.[1];
 			if (issue !== undefined && n !== undefined) pr = { number: Number(n), ...(issue.url === undefined ? {} : { url: issue.url.replace(/\/issues\/\d+\/?$/, `/issues/${n}`) }) };
 		}
-		lines.push(`- #${c.number} ${c.name} — ${prLink(pr)}`);
+		lines.push(`- #${c.number} ${neutralizeClosing(c.name)} — ${prLink(pr)}`);
 	}
 	return lines.join("\n");
 }
 
 /** Ticks the entry; closes the tracking issue (after its own summary) once every entry is checked. Returns the initiative-closed event data when its summary exists. */
-export async function closeInitiative(forge: Forge, tracking: number, change: number, data: CloseSummary): Promise<CloseEvents["initiativeClosed"]> {
+export async function closeInitiative(forge: Forge, tracking: number, change: number, data: CloseSummary, warnings: string[] = []): Promise<CloseEvents["initiativeClosed"]> {
 	const body = await tickEntry(forge, tracking, change);
 	// A separate write: the tick flipped only the checkbox; the note's counts, Ready and Next follow from the new list.
-	await refreshInitiativeNote(forge, tracking);
+	// A conflict twice does not stop the close: the next initiative write repairs the note.
+	await refreshInitiativeNote(forge, tracking).catch((error: unknown) => {
+		warnings.push(messageOf(error));
+	});
 	const changes = parseInitiative(body).changes;
 	if (!changes.every((c) => c.checked)) return undefined;
 	let summarized = await hasSummary(forge, tracking, INITIATIVE_SUMMARY_ID);

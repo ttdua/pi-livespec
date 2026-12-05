@@ -116,6 +116,33 @@ describe("change_close", () => {
 		expect(body).not.toContain("Shipped");
 	});
 
+	test("follow-ups are the open non-blocking questions of the ledger, not the body", async () => {
+		const h = await closeReady();
+		const ledger = h.session.ledger;
+		await ledger.append(h.n, { kind: "question-open", id: "Q1", data: { class: "non-blocking", text: "rename the flag later?" } });
+		await ledger.append(h.n, { kind: "question-open", id: "Q2", data: { class: "blocking", text: "blocking one" } });
+		await ledger.append(h.n, { kind: "question-open", id: "Q3", data: { class: "non-blocking", text: "other later?" } });
+		await ledger.append(h.n, { kind: "question-open", id: "Q3", data: { class: "blocking", text: "other later?" } });
+		await h.world.editBodyBehindBack(h.n, `${await h.world.bodyOf(h.n)}\n## Design\n- [ ] Q9: body only (non-blocking)\n`);
+		await h.session.refresh();
+		const out = await h.call("change_close", {});
+		expect(out.isError, textOf(out)).toBeFalsy();
+		const body = (await summariesOf(h, h.n))[0]?.body ?? "";
+		expect(body).toContain("Q1: rename the flag later?");
+		expect(body).not.toContain("blocking one");
+		expect(body).not.toContain("other later?");
+		expect(body).not.toContain("body only");
+	});
+
+	test("a closing keyword in an initiative change name does not survive in the initiative summary", async () => {
+		const h = await closeReady({ initiative: true, others: ["- [x] #99 fixes:#123 — Depends: —"] });
+		await h.call("change_close", {});
+		const body = (await h.world.forge.listComments(h.tracking as number)).find((c) => c.body.includes("close-summary.initiative"))?.body ?? "";
+		expect(body).toContain("#99");
+		expect(body).not.toMatch(/fixes\s*:?\s*#123/i);
+		expect(body).toContain("Refs #123");
+	});
+
 	test("Not merged", async () => {
 		const h = await closeReady({ pr: "open" });
 		const out = await h.call("change_close", {});
@@ -181,6 +208,34 @@ describe("change_close", () => {
 		expect(await h.world.bodyOf(t)).toBe(bodyAfterFirst);
 		expect(await issueState(h, h.n)).toBe("closed");
 		expect(emits(h).map((c) => c[0])).toEqual(["livespec:change-closed"]);
+	});
+
+	test("an initiative note that conflicts twice does not stop the close; it is reported and a rerun stays idempotent", async () => {
+		const target = { n: -1, conflict: true };
+		const conflicting = (world: MemoryWorld): Forge =>
+			new Proxy(world.forge, {
+				get: (t, k) => {
+					if (k === "updateIssueBody") {
+						return async (n: number, body: string, version: Parameters<Forge["updateIssueBody"]>[2]) =>
+							target.conflict && n !== target.n && body.includes("<!-- livespec:status -->") ? { status: "conflict" as const, current: version, changed: ["body"] } : t.updateIssueBody(n, body, version);
+					}
+					const v = Reflect.get(t, k) as unknown;
+					return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+				},
+			});
+		const h = await closeReady({ initiative: true, forge: conflicting });
+		target.n = h.n;
+		const out = await h.call("change_close", {});
+		expect(out.isError, textOf(out)).toBeFalsy();
+		expect(textOf(out)).toContain("changed twice while its status note was written");
+		expect(await issueState(h, h.n)).toBe("closed");
+		expect(await issueState(h, h.tracking as number)).toBe("closed");
+		expect(parseInitiative(await h.world.bodyOf(h.tracking as number)).changes.every((c) => c.checked)).toBe(true);
+		expect(emits(h).map((c) => c[0])).toEqual(["livespec:change-closed", "livespec:initiative-closed"]);
+		target.conflict = false;
+		const again = await h.call("change_close", {});
+		expect((await h.world.forge.listComments(h.tracking as number)).filter((c) => c.body.includes("close-summary.initiative"))).toHaveLength(1);
+		expect(again.isError).toBeTruthy();
 	});
 
 	test("a closeIssue that stores the close but throws still emits the close events", async () => {
