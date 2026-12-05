@@ -30,9 +30,9 @@ A [pi](https://github.com/earendil-works/pi) extension that keeps a coding agent
 In long sessions agents forget steps: they skip verification or review, lose state, or declare work done without proof. A skill that only *asks* the agent to behave does not stop this. livespec moves the workflow into the extension:
 
 - **The extension owns the flow.** A flow pack (YAML) defines the phases `shape → define → plan → build → review → ship → close`. livespec computes the next step, shows it on a **phase card** every turn, and refuses tools the state does not allow.
-- **The change lives on an issue.** The issue body holds the proposal, design, questions and units. Tool-written comments hold gate decisions; receipts and review findings live in a git ledger. Each change ships as exactly one pull request.
+- **The change lives on an issue.** The issue body holds what and why (the proposal, design, a status note and a changelog); units and questions are ledger entries, not body text. Tool-written comments hold gate decisions; receipts and review findings live in the git ledger. Each change ships as exactly one pull request.
 - **The living spec lives in the repo.** `specs/<capability>/spec.md` is edited in place on the change branch, so the spec delta is part of the pull request diff.
-- **Evidence is collected by the extension, not claimed by the agent.** Each unit has one `Verify` command. livespec runs it, requires it to fail before the work and pass after, and records a receipt. Only livespec ticks a unit done.
+- **Evidence is collected by the extension, not claimed by the agent.** Each unit has one `Verify` command. livespec runs it, requires it to fail before the work and pass after, and records a receipt. Only livespec marks a unit done.
 - **Humans approve gates.** Approvals, questions and stuck reports reach you through a dialog in pi or a comment on the issue. No tool takes an "approved" parameter, so the agent cannot approve its own work.
 - **Guards block the shortcuts.** Direct `git push`, direct forge writes (`gh`, `tea`, `curl` to the forge) and edits to `.pi/livespec/` are blocked; livespec tools push only after checking the state.
 
@@ -148,7 +148,7 @@ Use this for any change that adds or changes behavior. One change = one issue = 
 | `shape` | agent interviews you | self gate (checks only) |
 | `define` | agent writes the proposal and the spec delta | **human gate** |
 | `plan` | agent splits the work into units | self gate, **human** when it escalates |
-| `build` | agent (or implementer children) builds unit by unit; the draft pull request opens at the first push | every unit ticked with a receipt |
+| `build` | agent (or implementer children) builds unit by unit; the draft pull request opens at the first push | every unit done with a receipt |
 | `review` | reviewers, verifier, agent fixes | self gate (`review-clean`) |
 | `ship` | agent fills the durable docs table and marks the draft pull request ready | **human gate**, then `change_ship` |
 | `close` | you merge the PR; agent closes the issue | `change_close` |
@@ -171,13 +171,13 @@ Once the change is past `shape`, the card says `Run change_start #<n>`. The agen
 
 ### 3. Define: proposal and spec
 
-The agent writes, through `spec_write`, the `Capabilities`, `Product impact`, `Proposal` and `Design` of the issue, and edits `specs/<capability>/spec.md` on the branch (requirements with SHALL/MUST and WHEN/THEN scenarios). A spec reviewer may run as advice. When the checks pass, it requests the **define gate**: see [Define gate](#define-gate-is-this-the-right-behavior).
+The agent writes, through `spec_write`, the `Capabilities`, `Product impact`, `What changes` and `Design` of the issue, and edits `specs/<capability>/spec.md` on the branch (requirements with SHALL/MUST and WHEN/THEN scenarios). A spec reviewer may run as advice. When the checks pass, it requests the **define gate**: see [Define gate](#define-gate-is-this-the-right-behavior).
 
 Questions the agent cannot answer itself become `spec_question` requests ([Question](#question-answer-what-the-agent-cannot-know)). A blocking question keeps every gate closed until you answer.
 
 ### 4. Plan: units
 
-The agent writes the `## Units` section with `plan_units`. Each unit looks like this:
+The agent plans the units with `plan_units`, which appends one `unit-plan` entry per unit to the ledger (the body keeps no `## Units` section). Each unit's contract looks like this:
 
 ```markdown
 ### U3 — Rate limit per IP
@@ -191,7 +191,6 @@ Scenarios:
 - [cap] test/ratelimit.test.ts › rejects 101st request
 Depends: U1
 Verify: `bun test ratelimit`
-- [ ] pending
 ```
 
 `Difficulty` and `Tags` are set by rules, not by the agent. Before the gate, livespec runs every unit's `Verify` on `Base` in a temporary worktree (`verify-red-on-base`): a normal unit must fail there, which proves the test checks something new. Then it requests the **plan gate**: see [Plan gate](#plan-gate-is-this-the-right-way-to-build-it). Approval **locks** each unit's digest; later edits to a unit need `unit_amend` and your approval.
@@ -202,7 +201,7 @@ For each ready unit the card says `Build U<n>`. The loop is:
 
 1. `unit_start U<n>` checks the tree is clean and dependencies are done, runs `Verify` and records a `unit-start` receipt. `Verify` must be **red**.
 2. The agent (or an implementer child) writes the test and code within the unit's `Files` and commits.
-3. `unit_finish U<n>` runs `Verify` again. When it is **green**, livespec records a receipt with both SHAs and exit codes and ticks the unit.
+3. `unit_finish U<n>` runs `Verify` again. When it is **green**, livespec records a receipt with both SHAs and exit codes and appends a `unit-done` entry.
 
 **The draft pull request.** The approved plan gate is the permission to push. The first `change_push` in `build` pushes the branch, opens a draft pull request (on Gitea the title gets a `WIP: ` prefix), writes `PR: #<n>` on the issue and posts the status comment. Later pushes happen at milestones, not per commit: after a unit is finished (the card names the push while a done unit is unpushed), or whenever you want CI on the work in progress.
 
@@ -222,7 +221,7 @@ When the session tries to end with a started unit or a dirty tree, livespec asks
 
 The agent runs `spec_review`. It runs every `Verify` at `HEAD`, launches reviewers (the whole-change reviewer always; security, performance and test personas by tags), merges their findings, sends findings to a verifier, and routes each one:
 
-- a finding in a unit's `Files` unticks that unit and returns the change to `build`;
+- a finding in a unit's `Files` reopens that unit (a `unit-done` entry with `done: false`) and returns the change to `build`;
 - a finding that needs your decision becomes a question;
 - an out-of-scope finding never blocks; it is listed for you at the ship gate as a follow-up;
 - lowered standards (an added `skip`/`only`, `@ts-ignore`, a deleted test) are always CRITICAL.
@@ -239,7 +238,7 @@ After you approve, the agent runs `change_ship`. It pushes the reviewed commit, 
 
 ### 8. Close
 
-**You merge the pull request on the forge.** livespec never merges. On the next refresh the card says to move to `close`, and the agent runs `change_close`: it posts a summary, ticks the change in its initiative (if any) and closes the issue.
+**You merge the pull request on the forge.** livespec never merges. On the next refresh the card says to move to `close`, and the agent runs `change_close`: it posts a summary, marks the change done in its initiative (if any) and closes the issue.
 
 To abandon a change instead, close its pull request without merging and ask the agent to run `change_close --abandon <reason>`. `change_close --abandon` closes the change's own draft pull request only after a dropped dependency (option D). Otherwise, and for a ready pull request, close it yourself first. A change dropped through option D of [Workflow 4](#workflow-4-a-dependency-found-mid-build) can be abandoned without a pull request.
 
@@ -369,11 +368,11 @@ Rules that decide whether your comment counts:
 
 ### Define gate: is this the right behavior?
 
-**You see:** the `Capabilities` line, the `Product impact` line, the Proposal (or its start with a link), the list and stat of changed files under `specs/`, and glossary warnings plus any glossary entries the diff adds.
+**You see:** the `Capabilities` line, the `Product impact` line, `What changes` (or its start with a link), the list and stat of changed files under `specs/`, and glossary warnings plus any glossary entries the diff adds.
 
 **Read:**
 
-1. The **Proposal** on the issue: is the problem and scope what you asked for? Anything missing or out of scope?
+1. **What changes** on the issue: is the problem and scope what you asked for? Anything missing or out of scope?
 2. The **spec diff** (`git diff <Base>..HEAD -- specs/` on the branch): each requirement must be testable, each scenario a concrete WHEN/THEN. These scenarios become tests.
 3. **Capabilities**: new vs modified names match the diff.
 4. **Product impact**: `updated` or `none — <reason>`. A new capability with `none` is wrong.
@@ -465,7 +464,7 @@ Use this when one goal needs several changes that ship separately and depend on 
    Approve, or request changes with notes. Cycles and duplicate names are refused before you see them.
 4. **On approval** livespec creates the tracking issue (label `livespec:initiative`), the new change issues in `shape`, and links the current change.
 5. **Work the changes** one by one with [Workflow 1](#workflow-1-a-full-change). The card lists the initiative's progress and the changes ready to start. A change whose dependency has not merged shows "waits for #A"; once it merges, **you tell the agent** to run `change_start #N`.
-6. **Keep branches current.** When a sibling merges, the card asks for `change_sync`: it merges the integration branch, re-runs every done unit's `Verify` and unticks units that regressed or whose requirement the sibling changed.
+6. **Keep branches current.** When a sibling merges, the card asks for `change_sync`: it merges the integration branch, re-runs every done unit's `Verify` and reopens units that regressed or whose requirement the sibling changed.
 7. **Closing the last change** closes the initiative with a summary.
 
 To add, edit or drop changes later, ask the agent to amend the initiative; the same `initiative` gate comes to you. To move pending units of a too-big change into a new change: `change_split #N --units U5,U6 --into <name>`.
