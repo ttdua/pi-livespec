@@ -32,7 +32,7 @@ Every entry SHALL hold `ref`, `kind`, `id`, `seq`, `at`, optional `after`, optio
 
 #### Scenario: Entry data
 - **WHEN** entries of the new kinds are appended
-- **THEN** `unit-plan` data is `{ unit, title, difficulty?, tags?, block, dropped?, amends? }`, `unit-done` data is `{ unit, done }`, where `unit` equals the entry id (the unit id, which routes the entry to `units/<unit>.yaml`), and `question-open` data is `{ class, text }` under the question id, and an entry of another shape is refused
+- **THEN** `unit-plan` data is `{ unit, title, difficulty?, tags?, block, dropped?, amends?, splitInto? }` (`splitInto` names the change a `change_split` moved the unit to, on the `dropped` entry of the source), `unit-done` data is `{ unit, done }`, where `unit` equals the entry id (the unit id, which routes the entry to `units/<unit>.yaml`), and `question-open` data is `{ class, text }` under the question id, and an entry of another shape is refused
 
 #### Scenario: Class change by latest entry
 - **WHEN** a blocking Q2 has a later `question-open` entry for `Q2` with `class: non-blocking`
