@@ -183,18 +183,23 @@ describe("plan_units", () => {
 		expect((await h.session.ledger.read(h.n)).entries).toEqual(beforeRetry);
 	});
 
-	test("an unchanged base is not written: no body write is attempted and the plan succeeds", async () => {
+	test("an unchanged base is not written: no body write touches the Base line and the plan succeeds", async () => {
 		const h = await planning();
-		const bases: (string | undefined)[] = [];
+		const writes: { prev: string; next: string }[] = [];
 		const inner = h.session.forge!.updateIssueBody.bind(h.session.forge);
 		h.session.forge!.updateIssueBody = async (n, body, version) => {
-			bases.push(parseChange(body).header.base);
+			writes.push({ prev: await issueBody(h), next: body });
 			return inner(n, body, version);
 		};
 		const out = await h.plan();
 		expect(out.isError, textOf(out)).toBe(false);
-		// Only the status note may be rewritten; the Base line is never written when it is unchanged.
-		expect(bases.filter((b) => b !== h.base)).toEqual([]);
+		// Only the status note may be rewritten: every written body keeps the Base of the body it replaces, and no Base line changes.
+		for (const { prev, next } of writes) {
+			expect(parseChange(next).header.base).toBe(parseChange(prev).header.base);
+			const before = prev.split("\n");
+			const changed = next.split("\n").filter((line) => !before.includes(line));
+			expect(changed.filter((line) => /^Base:/i.test(line))).toEqual([]);
+		}
 		expect((await unitPlans(h)).map((e) => e.id)).toEqual(["U1", "U2"]);
 		expect(baseConfig(h)).toBe(h.base);
 	});
@@ -239,6 +244,7 @@ describe("plan_units", () => {
 		// The entries stay; a rerun appends no entry again and writes Base.
 		expect((await unitPlans(h)).map((e) => e.id)).toEqual(["U1", "U2"]);
 		const originalDecisions = await decisions(h);
+		expect(originalDecisions.length).toBeGreaterThan(0);
 		await h.session.refresh();
 		expect((await h.plan()).isError).toBe(false);
 		expect(await decisions(h)).toEqual(originalDecisions);

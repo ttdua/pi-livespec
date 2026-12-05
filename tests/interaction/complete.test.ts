@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { sectionText } from "../../src/core/sections.ts";
 import { readOwnRecords } from "../../src/ledger/records.ts";
 import { appendEntry } from "../../src/ledger/store.ts";
 import { readFileSync } from "node:fs";
@@ -21,7 +22,6 @@ import { deriveLocks, digestUnder, gateDigest, validApproval } from "../../src/e
 import { registerCheck } from "../../src/engine/registry.ts";
 import { nextStep } from "../../src/engine/next-step.ts";
 import { loadPack } from "../../src/engine/pack-load.ts";
-import type { Pack } from "../../src/engine/pack-types.ts";
 import { readChangeSnapshot } from "../../src/engine/snapshot.ts";
 import type { ChangeState } from "../../src/engine/state-types.ts";
 import { filterMarked, type MarkedComment, writeMarked } from "../../src/forge/markers.ts";
@@ -420,8 +420,8 @@ describe("completion engine", () => {
 		const record = await prepare(f, "gate", "amend:1", { action: "drop", unit: "U3", oldDigest: unitDigest(u3), oldDone: false, records: [] });
 		await f.world.editBodyBehindBack(f.n, `${await f.world.bodyOf(f.n)}\n## Design\nU3 dropped by the approved amendment ${record.id}\n`);
 		await completeAnswer(await ctxOf(f), record, answer());
-		const changelog = (await f.world.bodyOf(f.n)).split("## Changelog")[1] ?? "";
-		expect(changelog).toContain(`U3 dropped by the approved amendment ${record.id}`);
+		const changelog = sectionText(await f.world.bodyOf(f.n), "Changelog") ?? "";
+		expect(changelog.split(`U3 dropped by the approved amendment ${record.id}`)).toHaveLength(2);
 	});
 
 	test("Unit finished while the drop was pending", async () => {

@@ -476,7 +476,7 @@ describe("spec-diff cascade through other triggers", () => {
 		expect(forgeNew.map((m) => [m.kind, m.id])).toEqual([["stale", cascades[0]?.id]]);
 		// The ledger delta is exactly the cascade's untick(s): no receipt, progress or second cascade entry.
 		const delta = (await h.session.ledger.read(h.n)).entries.slice(ledgerBefore);
-		expect(delta.map((e) => [e.kind, (e.data as { done?: boolean }).done])).toEqual(delta.map(() => ["unit-done", false]));
+		expect(delta.map((e) => [e.kind, e.id, (e.data as { done?: boolean }).done])).toEqual([["unit-done", "U3", false]]);
 		expect(new Set(delta.map((e) => e.id)).size).toBe(delta.length);
 		expect(await iterations(h)).toBe(1);
 		expect(await phaseOf(h)).toEqual(DEFINE);

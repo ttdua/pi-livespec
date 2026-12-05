@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { initiativeBody, parseInitiative } from "../../src/core/initiative.ts";
 import { renderInitiativeNote } from "../../src/core/initiative-note.ts";
-import { joinLines, splitLines } from "../../src/core/lines.ts";
+import { splitLines } from "../../src/core/lines.ts";
 import { sectionText } from "../../src/core/sections.ts";
 import { writeStatusNote } from "../../src/core/status-note.ts";
 import { tickChange } from "../../src/core/tick.ts";
