@@ -211,10 +211,10 @@ describe("spec_write", () => {
 	test("After a write tool", async () => {
 		const h = await defineChange((head) => newBody(head).replace("Limit each client IP.\n", ""));
 		await h.session.refresh();
-		expect(await cardText(h.pi, h.ctx)).toContain("Write Proposal with spec_write.");
+		expect(await cardText(h.pi, h.ctx)).toContain("Write What changes with spec_write.");
 		const out = await h.call("spec_write", { section: "Proposal", content: PROPOSAL });
 		expect(out.isError).toBe(false);
-		expect(await cardText(h.pi, h.ctx)).not.toContain("Write Proposal with spec_write.");
+		expect(await cardText(h.pi, h.ctx)).not.toContain("Write What changes with spec_write.");
 	});
 });
 
