@@ -73,7 +73,7 @@ function ledgerQuestions(entries: LedgerEntry[], records: MarkedComment[], bodyQ
 	for (const [id, q] of latestQuestions(entries)) {
 		const own = questions.get(id);
 		const answer = answered.get(id) ?? own?.answer;
-		questions.set(id, { id, kind: q.class, text: q.text, checked: answer !== undefined || own?.checked === true, line: own?.line ?? -1, ...(answer === undefined ? {} : { answer }) });
+		questions.set(id, { id, kind: q.class, text: q.text, checked: answer !== undefined || own?.checked === true, ...(answer === undefined ? {} : { answer }) });
 	}
 	for (const [id, q] of questions) {
 		const answer = answered.get(id);

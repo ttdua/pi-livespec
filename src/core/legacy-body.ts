@@ -25,8 +25,6 @@ export function isLegacyBody(body: string): boolean {
 	return legacyHeadings(body.split(/\r?\n/)).length > 0;
 }
 
-/** Whether the snapshot reports a legacy body (flow-engine rule 9a); on since the writers write the ledger. */
-export const LEGACY_BODY_GATE = true;
 
 /** The refusal of a writing tool on a legacy body (change-issue-format "Legacy body refusal"), or undefined. */
 export function legacyBodyRefusal(tool: string, body: string, issue: number): string | undefined {

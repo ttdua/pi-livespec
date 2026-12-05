@@ -3,7 +3,7 @@
 // of truth: every call rebuilds the state.
 
 import type { Change } from "../core/change.ts";
-import { isLegacyBody, LEGACY_BODY_GATE } from "../core/legacy-body.ts";
+import { isLegacyBody } from "../core/legacy-body.ts";
 import { readChange } from "../core/read-change.ts";
 import { sectionText } from "../core/sections.ts";
 import { phaseLabel } from "../forge/labels.ts";
@@ -190,7 +190,7 @@ export async function readChangeSnapshot(d: SnapshotDeps, n: number): Promise<Om
 		phase: phaseFromLabels(issue.labels),
 		change,
 		sections: sectionPresence(issue.body, change),
-		...(LEGACY_BODY_GATE && isLegacyBody(issue.body) ? { legacyBody: true } : {}),
+		...(isLegacyBody(issue.body) ? { legacyBody: true } : {}),
 		counters: comments.counters,
 		skillNotes: comments.skillNotes,
 		incomplete: comments.incomplete,

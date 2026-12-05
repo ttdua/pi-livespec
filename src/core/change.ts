@@ -8,7 +8,6 @@ export type Question = {
 	text: string;
 	checked: boolean;
 	answer?: string;
-	line: number;
 };
 
 const DIFFICULTIES = ["low", "medium", "high"] as const;
@@ -102,7 +101,7 @@ function parseHeader(lines: Line[], end: number): Change["header"] {
 	return header;
 }
 
-function parseQuestion(text: string, line: number): Question | undefined {
+function parseQuestion(text: string): Question | undefined {
 	const m = QUESTION.exec(text);
 	if (!m) return undefined;
 	const rest = m[4] as string;
@@ -112,7 +111,6 @@ function parseQuestion(text: string, line: number): Question | undefined {
 		kind: m[3] as Question["kind"],
 		text: (at === -1 ? rest : rest.slice(0, at)).trim(),
 		checked: m[1] === "x",
-		line,
 	};
 	if (at !== -1) q.answer = rest.slice(at + ANSWER_SEP.length).trim();
 	return q;
@@ -153,7 +151,7 @@ export function parseChange(text: string): Change {
 	const questions: Question[] = [];
 	const [qs, qe] = range("Questions");
 	for (let i = qs; i < qe; i++) {
-		const q = parseQuestion((lines[i] as Line).text, i);
+		const q = parseQuestion((lines[i] as Line).text);
 		if (q) questions.push(q);
 	}
 	const durableDocs: Change["durableDocs"] = [];

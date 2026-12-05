@@ -42,7 +42,7 @@
 | `renderAlert(kind: "note" \| "warning", text: string, alerts: boolean): string` | new | `src/forge/alerts.ts`; `> [!NOTE]` or `> **Note:**` | no |
 | `renderTemplate(name: TemplateName, slots: Record<string, string>): string` / `quoteAgentText(text: string): string` | new | `src/forge/templates.ts`; unknown slot throws; `quoteAgentText` applies `neutralizeClosing` first | no |
 | `TemplateName` | new | `"gate" \| "question" \| "blocked" \| "close-summary" \| "initiative-summary" \| "status"` | no |
-| `/livespec migrate-comments <#issue>` | new | result `{ appended: Record<string, number>; bodyRewritten: boolean }` | yes (CLI) |
+| `/livespec migrate-comments <#issue>` | new | result `{ appended: Record<string, number>; bodyRewritten: boolean; skipped: { id: string; reason: string }[] }` | yes (CLI) |
 | `close-summary` comment | modified | slots: `shipped` (prose), PR link and merge time, specs updated, `followUps` (prose); initiative variant lists changes with PR links | yes (comment) |
 | gate digest | modified | body digest excludes the status region and `## Changelog` | no |
 

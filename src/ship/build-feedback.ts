@@ -146,8 +146,8 @@ async function routingQuestion(p: SpecQuestionParams): Promise<string | undefine
 
 /**
  * One non-blocking routing question per `needs-decision` finding of `entries` that no question names, raised as the
- * route stage raises one (finding-routing "Route effects"). A question that cannot be sent stays in `## Questions` and
- * is recorded; it is not asked again here (the next step says to send it with `spec_question`).
+ * route stage raises one (finding-routing "Route effects"). A question that cannot be sent is recorded and
+ * not asked again here (the next step says to send it with `spec_question`).
  */
 async function raiseQuestions(t: Target, entries: MarkedComment[]): Promise<void> {
 	const deps = { forge: t.forge, ledger: t.session.ledger, issue: t.state.issue.number, ask: routingQuestion, reask: routingQuestion };
