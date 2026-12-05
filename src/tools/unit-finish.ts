@@ -5,6 +5,8 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { unitDigest } from "../core/digest.ts";
+import { unitFromBlock } from "../core/unit-parse.ts";
+import type { UnitPlanData } from "../ledger/records.ts";
 import { legacyStateRefusal } from "../core/legacy-body.ts";
 import { decisionComment } from "../decide/records.ts";
 import { decide } from "../decide/seam.ts";
@@ -39,7 +41,7 @@ const RETRY = "Debug the failure with the debugging-and-error-recovery skill, co
 
 // --- tick ---------------------------------------------------------------------------------
 
-type TickOutcome = "ticked" | "already" | "cancelled" | { moved: string };
+type TickOutcome = "ticked" | "already" | "cancelled" | "dropped" | { moved: string };
 
 /**
  * Appends the `unit-done` entry of `unit` (unit-evidence "Unit finish tool"), unless the ledger already holds it done.
@@ -54,7 +56,12 @@ async function tick(c: UnitCall): Promise<TickOutcome> {
 	if (c.cancelled() !== undefined) return "cancelled";
 	const now = requireChange(c.w.session);
 	const after = lastForgeRef(now.ok ? now.state.marked : c.state.marked);
-	return (await appendUnitDone(c.w.ledger, n, c.unit.id, true, after === undefined ? {} : { after })) ? "ticked" : "already";
+	let planMoved = false;
+	// A unit dropped or changed between Verify and this append must not get `unit-done`: the check runs over the entries at append time.
+	const stale = (plan: UnitPlanData | undefined): boolean => plan !== undefined && (plan.dropped === true || unitDigest(unitFromBlock(c.unit.id, plan.title, plan.block)) !== unitDigest(c.unit));
+	const appended = await appendUnitDone(c.w.ledger, n, c.unit.id, true, { ...(after === undefined ? {} : { after }), stale, onStale: () => { planMoved = true; } });
+	if (planMoved) return "dropped";
+	return appended ? "ticked" : "already";
 }
 
 const tickText = (unit: string): string => `${unit} is ticked done.`;
@@ -127,6 +134,7 @@ async function green(c: UnitCall, start: StartRecord, pre: Pre, run: VerifyRun, 
 	await afterLedgerWrite(w.session, state.issue.number);
 	const ticked = await tick(c);
 	if (typeof ticked === "object") return c.refuse(`${ticked.moved} The receipt for ${u.id} is recorded; run unit_finish ${u.id} again in a per: unit phase to tick it.`);
+	if (ticked === "dropped") return c.refuse(`${u.id} was dropped or amended after Verify ran, so it is not ticked; the receipt stays recorded. Check the plan with unit_amend.`);
 	if (ticked === "cancelled") return c.refuse(`the call was cancelled after the receipt for ${u.id} was recorded, before the tick; run unit_finish ${u.id} again to tick it.`);
 	await afterStatusChange(w.session, state.issue.number);
 	return c.done(`Verify passed at ${state.git.head.slice(0, 7)}: receipt recorded for ${u.id}. ${tickText(u.id)}\n${unitResult(run.output)}`);
@@ -174,6 +182,7 @@ export async function failed(c: UnitCall, start: StartRecord, run: VerifyRun, po
 async function reconcile(c: UnitCall): Promise<ToolResult<undefined>> {
 	const ticked = await tick(c);
 	if (typeof ticked === "object") return c.refuse(ticked.moved);
+	if (ticked === "dropped") return c.refuse(`${c.unit.id} was dropped or amended, so it is not ticked.`);
 	if (ticked === "cancelled") return c.refuse(invalidText({ invalid: "aborted" }, { exit: null }));
 	await afterStatusChange(c.w.session, c.state.issue.number);
 	return c.done(`${c.unit.id} already has a receipt; no Verify was run. ${tickText(c.unit.id)}`);

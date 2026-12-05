@@ -16,6 +16,11 @@ function latestOf<T>(entries: LedgerEntry[], kind: LedgerEntry["kind"], id: stri
 	return out;
 }
 
+/** The latest `unit-plan` of `unit`, a tombstone included (`dropped: true`); undefined when the ledger holds none. */
+function latestPlanOf(entries: LedgerEntry[], unit: string): UnitPlanData | undefined {
+	return latestOf<UnitPlanData>(entries, "unit-plan", unit);
+}
+
 const sameLines = (a: string[], b: string[]): boolean => a.length === b.length && a.every((l, i) => l === b[i]);
 
 /** Whether `data` equals the latest `unit-plan` of its unit: same title, block, dropped state, classification and `amends`. */
@@ -51,15 +56,20 @@ export function appendUnitPlan(ledger: Pick<Ledger, "append">, n: number, data: 
 	return appendUnless(ledger, n, { kind: "unit-plan", id: data.unit, data, refuseIf, ...anchored(o) });
 }
 
-/** The done state of `unit` the ledger holds; a unit without a `unit-done` entry is not done. */
-export const ledgerDone = (entries: LedgerEntry[], unit: string): boolean => latestOf<{ done: boolean }>(entries, "unit-done", unit)?.done === true;
-
 /**
  * Appends a `unit-done` entry unless the ledger already gives `unit` that state (`undone` on a unit that `fallback`
- * reads as not done is skipped too). `fallback` is the done state a legacy body gives a unit with no entry.
+ * reads as not done is skipped too). `fallback` is the done state a legacy body gives a unit with no entry. `stale`,
+ * checked over the entries at append time, refuses the append when the unit's current plan is no longer the one the
+ * caller verified (dropped or changed since); `onStale` is told when that was the reason.
  */
-export function appendUnitDone(ledger: Pick<Ledger, "append">, n: number, unit: string, done: boolean, o: Anchor & { fallback?: boolean } = {}): Promise<boolean> {
-	const refuseIf = (entries: LedgerEntry[]): boolean => (latestOf<{ done: boolean }>(entries, "unit-done", unit)?.done ?? o.fallback ?? false) === done;
+export function appendUnitDone(ledger: Pick<Ledger, "append">, n: number, unit: string, done: boolean, o: Anchor & { fallback?: boolean; stale?: (plan: UnitPlanData | undefined) => boolean; onStale?: () => void } = {}): Promise<boolean> {
+	const refuseIf = (entries: LedgerEntry[]): boolean => {
+		if (o.stale?.(latestPlanOf(entries, unit))) {
+			o.onStale?.();
+			return true;
+		}
+		return (latestOf<{ done: boolean }>(entries, "unit-done", unit)?.done ?? o.fallback ?? false) === done;
+	};
 	return appendUnless(ledger, n, { kind: "unit-done", id: unit, data: { unit, done }, refuseIf, ...anchored(o) });
 }
 

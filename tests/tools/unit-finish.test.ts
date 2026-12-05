@@ -371,15 +371,38 @@ describe("Review Focus 4", () => {
 		expect(textOf(outs[1]!)).toContain("nothing to finish");
 	});
 
+	/** Runs `before` once, right before the session's first `unit-done` append: after the tool read the ledger. */
+	function beforeFirstDone(h: Awaited<ReturnType<typeof started>>, before: () => Promise<void>): void {
+		const append = h.session.ledger.append.bind(h.session.ledger);
+		let ran = false;
+		h.session.ledger.append = async (n, input) => {
+			if (input.kind === "unit-done" && !ran) {
+				ran = true;
+				await before();
+			}
+			return append(n, input);
+		};
+	}
+
 	test("a unit-done another writer appended first is not appended again", async () => {
-		const h = await started({ done: (call) => (call === 1 ? "throw" : undefined) });
+		const h = await started();
 		await h.commit({ "src/u1.ts": "x\n" });
-		await expect(h.finish("U1")).rejects.toThrow("transport failed");
-		await h.seed("unit-done", "U1", { unit: "U1", done: true });
+		beforeFirstDone(h, () => h.seed("unit-done", "U1", { unit: "U1", done: true }));
+		const out = await h.finish("U1");
+		expect(out.isError, textOf(out)).toBeFalsy();
+		expect((await h.ofKind("unit-done")).map((m) => m.data)).toEqual([{ unit: "U1", done: true }]);
+	});
+
+	test("a unit dropped between Verify and the append gets no unit-done", async () => {
+		const h = await started();
+		const u1 = (await h.units())[0]!;
+		await h.commit({ "src/u1.ts": "x\n" });
+		beforeFirstDone(h, () => h.seed("unit-plan", "U1", { unit: "U1", title: u1.title, block: (u1.block ?? []).slice(1), dropped: true }));
 		const out = await h.finish("U1");
 		expect(out.isError).toBe(true);
-		expect(textOf(out)).toContain("nothing to finish");
-		expect((await h.ofKind("unit-done")).map((m) => m.data)).toEqual([{ unit: "U1", done: true }]);
+		expect(textOf(out)).toContain("dropped or amended");
+		expect(await h.ofKind("unit-done")).toEqual([]);
+		expect(await h.ofKind("receipt")).toHaveLength(1);
 	});
 });
 
