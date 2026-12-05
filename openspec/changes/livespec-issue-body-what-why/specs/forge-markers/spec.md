@@ -1,10 +1,12 @@
 ## ADDED Requirements
 
 ### Requirement: Fixed comment templates
-Every comment a tool renders for people (gate, question, blocked, close summary and the status comment; data comments such as `stale`, `incomplete`, `stuck` and `ship` stay as they are) SHALL be built from a fixed template in code, with named slots. A slot is either computed by code or a prose slot that an agent or a person fills; the template text outside the slots MUST NOT depend on agent text. A prose slot SHALL accept one agent text only through `quoteAgentText`, and no tool SHALL concatenate agent text into a comment outside a slot.
+The close summary and the initiative close summary SHALL be built from a fixed template in code with named slots. A slot is either computed by code or a prose slot that an agent or a person fills; the template text outside the slots MUST NOT depend on agent text. A prose slot SHALL accept one agent text only through `quoteAgentText`, and no tool SHALL concatenate agent text into these comments outside a slot. The gate comment and the blocked (request) comment SHALL be rendered through the `gate` and `blocked` templates with computed slots only: their agent text (briefing, question text, options) keeps going through the existing neutralizers (`neutraliseGateText`, `inert` and the request-briefing text rules), which `quoteAgentText` also applies first, so one escaping rule set exists. A question request renders through the `blocked` template. The `question` and `status` templates MAY be defined without a caller until a later change moves those comments onto them; the status comment of a pull request keeps its own renderer (pull-request-surface "Status comment"). Data comments such as `stale`, `incomplete`, `stuck` and `ship` stay as they are.
+
+**Reason for the narrower scope (apply, final review I1):** moving gate and blocked text into prose slots would change comment text that existing tests and stored gate digests rely on, with no change in escaping strength.
 
 #### Scenario: Prose only in slots
-- **WHEN** a question comment is rendered with agent text in its `text` slot
+- **WHEN** a close summary is rendered with agent text in its `shipped` slot
 - **THEN** the template lines outside the slot equal the template, and the text appears only inside the slot
 
 #### Scenario: Unknown slot refused
