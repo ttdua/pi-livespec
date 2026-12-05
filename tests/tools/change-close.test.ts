@@ -145,6 +145,7 @@ describe("change_close", () => {
 		const t = h.tracking as number;
 		expect(await issueState(h, t)).toBe("open");
 		expect(emits(h).map((c) => c[0])).toEqual(["livespec:change-closed"]);
+		expect(await h.world.bodyOf(t)).toContain("**Changes:** 1 of 2 changes done");
 	});
 
 	test("Retry after a partial close", async () => {

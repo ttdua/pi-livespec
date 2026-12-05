@@ -54,16 +54,11 @@ describe("initiative status note", () => {
 		expect(parsed.changes).toHaveLength(1);
 	});
 
-	it("Tick rewrites the note", () => {
+	it("Tick flips only the checkbox; the note is rewritten by a separate refresh", () => {
 		const changes = ["- [x] #34 add-request-context — Depends: —", "- [ ] #35 rate-limit — Depends: #34", "- [ ] #36 audit-log — Depends: #35"];
 		const body = writeStatusNote(trackingBody(changes), renderInitiativeNote({ checked: 1, total: 3, ready: [{ number: 35, name: "rate-limit" }] }, true));
 		const out = tickChange(body, 35);
-		const before = splitLines(body);
-		const after = splitLines(out);
-		expect(after).toHaveLength(before.length);
-		const changed = after.flatMap((l, i) => (l.text === before[i]?.text ? [] : [l.text]));
-		expect(changed).toEqual([expect.stringContaining("2 of 3 changes done"), "- [x] #35 rate-limit — Depends: #34"]);
-		expect(joinLines(after)).toBe(out);
+		expect(out).toBe(body.replace("- [ ] #35", "- [x] #35"));
 	});
 
 	it("a body without a region keeps every byte on a tick", () => {

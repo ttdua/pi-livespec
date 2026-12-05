@@ -10,6 +10,7 @@ import { sectionText } from "../core/sections.ts";
 import { statusFacts } from "../core/status-refresh.ts";
 import { renderStatusNote, writeStatusNote } from "../core/status-note.ts";
 import { tickChange } from "../core/tick.ts";
+import { refreshInitiativeNote } from "../initiatives/status-note.ts";
 import { latestDependencyChoice } from "../engine/deps-facts.ts";
 import type { ChangeState } from "../engine/state-types.ts";
 import { parseSurface, registerKind, writeSurface } from "../forge/markers.ts";
@@ -170,6 +171,8 @@ async function initiativeChanges(forge: Forge, changes: ReturnType<typeof parseI
 /** Ticks the entry; closes the tracking issue (after its own summary) once every entry is checked. Returns the initiative-closed event data when its summary exists. */
 export async function closeInitiative(forge: Forge, tracking: number, change: number, data: CloseSummary): Promise<CloseEvents["initiativeClosed"]> {
 	const body = await tickEntry(forge, tracking, change);
+	// A separate write: the tick flipped only the checkbox; the note's counts, Ready and Next follow from the new list.
+	await refreshInitiativeNote(forge, tracking);
 	const changes = parseInitiative(body).changes;
 	if (!changes.every((c) => c.checked)) return undefined;
 	let summarized = await hasSummary(forge, tracking, INITIATIVE_SUMMARY_ID);
