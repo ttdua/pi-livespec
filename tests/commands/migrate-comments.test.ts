@@ -275,6 +275,14 @@ describe("migrate-comments", () => {
 		});
 	});
 
+	test("append ignores `from` and `at`: only appendMigrated sets them", async () => {
+		const l = await legacyChange();
+		const input = { kind: "decision", id: "d9", data: { choice: "A" }, from: "501", at: "2001-01-01T00:00:00.000Z" };
+		const e = await l.ledger.append(l.n, input as never);
+		expect(e.from).toBeUndefined();
+		expect(e.at).not.toBe(input.at);
+	});
+
 	test("at is ISO 8601 UTC even for an offset creation time", async () => {
 		const l = await legacyChange();
 		const [id] = await post(l, [DECISION("d1")]);

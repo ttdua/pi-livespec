@@ -73,7 +73,11 @@ export function createLedger(exec: GitExec, root: string): Ledger {
 	return {
 		read: (n) => readLedger(exec, root, n),
 		ensureFetched,
-		append: (n, input) => appendWith(n, input),
+		// `from` and `at` belong to the migration: an input carrying them through `append` loses them.
+		append: (n, input) => {
+			const { from: _from, at: _at, ...plain } = input as AppendInput & { from?: unknown; at?: unknown };
+			return appendWith(n, plain);
+		},
 		appendMigrated: (n, input) => appendWith(n, input),
 		sync: trackedSync,
 		pending: (n) => isPending(exec, root, n),
